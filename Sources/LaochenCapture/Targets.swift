@@ -1,0 +1,231 @@
+import AppKit
+import AVFoundation
+import CoreGraphics
+import Foundation
+import LaochenCore
+import ScreenCaptureKit
+
+// MARK: - Listing
+
+public struct DisplayTarget: Codable, Equatable, Sendable {
+    public var id: UInt32
+    public var name: String?
+    /// x, y, width, height in global screen points (origin top-left of the main display).
+    public var frame: [Double]
+    /// Native pixel size.
+    public var pixelSize: [Int]
+    public var scale: Double
+    public var isMain: Bool
+}
+
+public struct WindowTarget: Codable, Equatable, Sendable {
+    public var id: UInt32
+    public var title: String?
+    public var app: String?
+    public var bundleId: String?
+    public var pid: Int32?
+    public var frame: [Double]
+    public var onScreen: Bool
+    public var display: UInt32?
+}
+
+public struct MicrophoneTarget: Codable, Equatable, Sendable {
+    public var id: String
+    public var name: String
+    public var isDefault: Bool
+}
+
+public struct TargetListing: Codable, Equatable, Sendable {
+    public var displays: [DisplayTarget]
+    public var windows: [WindowTarget]
+    public var microphones: [MicrophoneTarget]
+    public var cameras: [CameraTarget] = []
+}
+
+/// What to record, as given on the command line.
+public enum CaptureTargetSpec: Sendable, Equatable {
+    case display(id: UInt32?)
+    /// A window id (digits) or a case-insensitive part of its title or app name.
+    case window(String)
+    /// x, y, width, height in points relative to the display's top-left corner.
+    case area(x: Double, y: Double, width: Double, height: Double, display: UInt32?)
+}
+
+/// A target resolved to something ScreenCaptureKit can capture, plus the geometry the cursor log needs.
+public struct ResolvedTarget: @unchecked Sendable {
+    public var filter: SCContentFilter
+    /// Display-local points to capture, for `area` targets.
+    public var sourceRect: CGRect?
+    /// Captured area in global points.
+    public var areaRect: CGRect
+    public var pixelSize: CGSize
+    public var scale: Double
+    public var windowID: CGWindowID?
+    public var summary: String
+}
+
+public enum CaptureTargets {
+    // MARK: List
+
+    @MainActor
+    public static func list() async throws -> TargetListing {
+        guard CGPreflightScreenCaptureAccess() else { throw Permissions.screenRecordingDenied() }
+        let content = try await shareableContent()
+        let displays = content.displays.map(displayTarget).sorted { $0.id < $1.id }
+        let myPID = ProcessInfo.processInfo.processIdentifier
+        let windows: [WindowTarget] = content.windows.compactMap { w in
+            guard w.windowLayer == 0, w.frame.width >= 40, w.frame.height >= 40,
+                  w.owningApplication?.processID != myPID else { return nil }
+            let center = CGPoint(x: w.frame.midX, y: w.frame.midY)
+            let display = content.displays.first { $0.frame.contains(center) }
+            return WindowTarget(id: w.windowID, title: w.title, app: w.owningApplication?.applicationName,
+                                bundleId: w.owningApplication?.bundleIdentifier, pid: w.owningApplication?.processID,
+                                frame: rectArray(w.frame), onScreen: w.isOnScreen, display: display?.displayID)
+        }.sorted { ($0.app ?? "", $0.title ?? "", $0.id) < ($1.app ?? "", $1.title ?? "", $1.id) }
+        return TargetListing(displays: displays, windows: windows, microphones: microphones(), cameras: CameraDevices.list())
+    }
+
+    public static func microphones() -> [MicrophoneTarget] {
+        let session = AVCaptureDevice.DiscoverySession(deviceTypes: [.microphone, .external], mediaType: .audio, position: .unspecified)
+        let defaultID = AVCaptureDevice.default(for: .audio)?.uniqueID
+        return session.devices.map { MicrophoneTarget(id: $0.uniqueID, name: $0.localizedName, isDefault: $0.uniqueID == defaultID) }
+    }
+
+    // MARK: Resolve
+
+    @MainActor
+    public static func resolve(_ spec: CaptureTargetSpec) async throws -> ResolvedTarget {
+        guard CGPreflightScreenCaptureAccess() else { throw Permissions.screenRecordingDenied() }
+        let content = try await shareableContent()
+        switch spec {
+        case .display(let id):
+            let display = try pickDisplay(content, id: id)
+            let t = displayTarget(display)
+            return ResolvedTarget(
+                filter: SCContentFilter(display: display, excludingWindows: ownHUDWindows(content)),
+                sourceRect: nil, areaRect: display.frame, pixelSize: evenSize(Double(t.pixelSize[0]), Double(t.pixelSize[1])),
+                scale: t.scale, windowID: nil, summary: "display \(display.displayID)")
+
+        case .area(let x, let y, let w, let h, let displayID):
+            let display = try pickDisplay(content, id: displayID)
+            let t = displayTarget(display)
+            let bounds = CGRect(x: 0, y: 0, width: display.frame.width, height: display.frame.height)
+            let requested = CGRect(x: x, y: y, width: w, height: h)
+            let clipped = requested.intersection(bounds)
+            guard w > 0, h > 0, !clipped.isNull, clipped.width >= 16, clipped.height >= 16 else {
+                throw LaochenError(.invalidValue, "The area \(Int(x)),\(Int(y)),\(Int(w)),\(Int(h)) is outside display \(display.displayID) (\(Int(bounds.width))x\(Int(bounds.height)) points).",
+                                   hint: "Use x,y,w,h in points from the display's top-left corner. See `laochen record list-targets`.")
+            }
+            let global = clipped.offsetBy(dx: display.frame.minX, dy: display.frame.minY)
+            return ResolvedTarget(
+                filter: SCContentFilter(display: display, excludingWindows: ownHUDWindows(content)),
+                sourceRect: clipped, areaRect: global, pixelSize: evenSize(clipped.width * t.scale, clipped.height * t.scale),
+                scale: t.scale, windowID: nil,
+                summary: "area \(Int(clipped.minX)),\(Int(clipped.minY)),\(Int(clipped.width)),\(Int(clipped.height)) of display \(display.displayID)")
+
+        case .window(let query):
+            let window = try pickWindow(content, query: query)
+            let center = CGPoint(x: window.frame.midX, y: window.frame.midY)
+            let display = content.displays.first { $0.frame.contains(center) } ?? content.displays.first
+            let scale = display.map { displayTarget($0).scale } ?? 2
+            let label = [window.owningApplication?.applicationName, window.title].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " - ")
+            return ResolvedTarget(
+                filter: SCContentFilter(desktopIndependentWindow: window),
+                sourceRect: nil, areaRect: window.frame,
+                pixelSize: evenSize(window.frame.width * scale, window.frame.height * scale),
+                scale: scale, windowID: window.windowID, summary: "window \(window.windowID) (\(label))")
+        }
+    }
+
+    // MARK: Helpers
+
+    /// Titles of the app's own recording HUD and area overlay. They never appear in a recording.
+    public static let hudWindowTitles: Set<String> = ["LaochenRecordHUD", "LaochenAreaOverlay", "LaochenCameraPreview"]
+
+    private static func ownHUDWindows(_ content: SCShareableContent) -> [SCWindow] {
+        let myPID = ProcessInfo.processInfo.processIdentifier
+        return content.windows.filter { $0.owningApplication?.processID == myPID && hudWindowTitles.contains($0.title ?? "") }
+    }
+
+    private static func shareableContent() async throws -> SCShareableContent {
+        do {
+            return try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        } catch {
+            throw mapCaptureError(error)
+        }
+    }
+
+    /// Turns ScreenCaptureKit failures into stable errors. A declined permission is `permission_denied`.
+    public static func mapCaptureError(_ error: Error) -> LaochenError {
+        if let e = error as? LaochenError { return e }
+        let ns = error as NSError
+        if ns.domain == SCStreamErrorDomain, ns.code == SCStreamError.userDeclined.rawValue {
+            return Permissions.screenRecordingDenied()
+        }
+        return LaochenError(.captureFailed, "Screen capture failed: \(ns.localizedDescription) (\(ns.domain) \(ns.code)).")
+    }
+
+    private static func pickDisplay(_ content: SCShareableContent, id: UInt32?) throws -> SCDisplay {
+        if let id {
+            guard let d = content.displays.first(where: { $0.displayID == id }) else {
+                throw LaochenError(.targetNotFound, "No display with id \(id).", hint: "Run `laochen record list-targets`.")
+            }
+            return d
+        }
+        // No display named: the one the pointer is on (where the person is working), else the main one.
+        if let mouse = CGEvent(source: nil)?.location, let d = content.displays.first(where: { $0.frame.contains(mouse) }) {
+            return d
+        }
+        let main = CGMainDisplayID()
+        guard let d = content.displays.first(where: { $0.displayID == main }) ?? content.displays.first else {
+            throw LaochenError(.targetNotFound, "No display is available to record.")
+        }
+        return d
+    }
+
+    private static func pickWindow(_ content: SCShareableContent, query: String) throws -> SCWindow {
+        let myPID = ProcessInfo.processInfo.processIdentifier
+        let candidates = content.windows.filter { $0.windowLayer == 0 && $0.owningApplication?.processID != myPID }
+        if let id = UInt32(query.trimmingCharacters(in: .whitespaces)) {
+            guard let w = candidates.first(where: { $0.windowID == id }) else {
+                throw LaochenError(.targetNotFound, "No window with id \(id).", hint: "Run `laochen record list-targets`. Window ids change when windows are closed and reopened.")
+            }
+            return w
+        }
+        let needle = query.lowercased()
+        let exact = candidates.filter { ($0.title ?? "").lowercased() == needle }
+        let matches = !exact.isEmpty ? exact : candidates.filter {
+            ($0.title ?? "").lowercased().contains(needle) || ($0.owningApplication?.applicationName ?? "").lowercased().contains(needle)
+        }
+        let onScreen = matches.filter(\.isOnScreen)
+        let pool = onScreen.isEmpty ? matches : onScreen
+        guard let first = pool.first else {
+            throw LaochenError(.targetNotFound, "No window matches \"\(query)\".", hint: "Run `laochen record list-targets` and pass a window id.")
+        }
+        if pool.count > 1 {
+            let list = pool.prefix(5).map { "\($0.windowID) (\($0.owningApplication?.applicationName ?? "?"): \($0.title ?? ""))" }.joined(separator: ", ")
+            throw LaochenError(.targetNotFound, "\"\(query)\" matches \(pool.count) windows: \(list).", hint: "Pass the window id instead.")
+        }
+        return first
+    }
+
+    static func displayTarget(_ d: SCDisplay) -> DisplayTarget {
+        var pixel = [Int(d.width), Int(d.height)]
+        var scale = 1.0
+        if let mode = CGDisplayCopyDisplayMode(d.displayID), mode.width > 0 {
+            pixel = [mode.pixelWidth, mode.pixelHeight]
+            scale = Double(mode.pixelWidth) / Double(mode.width)
+        }
+        let name = NSScreen.screens.first {
+            ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == d.displayID
+        }?.localizedName
+        return DisplayTarget(id: d.displayID, name: name, frame: rectArray(d.frame), pixelSize: pixel, scale: scale,
+                             isMain: d.displayID == CGMainDisplayID())
+    }
+
+    static func rectArray(_ r: CGRect) -> [Double] { [Double(r.minX), Double(r.minY), Double(r.width), Double(r.height)].map { ($0 * 10).rounded() / 10 } }
+
+    static func evenSize(_ w: Double, _ h: Double) -> CGSize {
+        CGSize(width: max(2, (Int(w.rounded()) / 2) * 2), height: max(2, (Int(h.rounded()) / 2) * 2))
+    }
+}

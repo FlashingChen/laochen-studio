@@ -1,0 +1,341 @@
+import Foundation
+import LaochenCapture
+import LaochenCore
+import LaochenIPC
+import LaochenRender
+
+/// Maps IPC methods to model operations. Pure plumbing: all rules live in LaochenCore.
+@MainActor
+final class Router {
+    static let version = "0.4.0-m4"
+
+    private let model: AppModel
+    private let quit: @MainActor () -> Void
+    private var recording: RecordingController { model.recording }
+    private var exports: ExportManager { model.exports }
+
+    init(model: AppModel, quit: @escaping @MainActor () -> Void) {
+        self.model = model
+        self.quit = quit
+    }
+
+    func handle(_ request: IPCRequest) async -> IPCResponse {
+        do {
+            return IPCResponse(id: request.id, result: try await dispatch(request))
+        } catch let e as LaochenError {
+            return IPCResponse(id: request.id, error: IPCError(code: e.code.rawValue, message: e.message, hint: e.hint))
+        } catch let e as DecodingError {
+            return IPCResponse(id: request.id, error: IPCError(code: ErrorCode.invalidRequest.rawValue, message: describe(e)))
+        } catch {
+            return IPCResponse(id: request.id, error: IPCError(code: ErrorCode.internalError.rawValue, message: "\(error)"))
+        }
+    }
+
+    // MARK: Params
+
+    private struct NewParams: Decodable { var name: String; var directory: String; var fromVideo: String? }
+    private struct PathParams: Decodable { var path: String }
+    private struct TimesParams: Decodable { var times: [Double] }
+    private struct StepsParams: Decodable { var steps: Int? }
+    private struct CheckpointParams: Decodable { var name: String; var note: String? }
+    private struct RangeParams: Decodable { var start: Double?; var end: Double?; var source: Bool? }
+    private struct RegenerateParams: Decodable {
+        var start: Double?; var end: Double?; var source: Bool?
+        var params: AutoZoomParameters?
+    }
+    private struct RenderFrameParams: Decodable { var time: Double; var out: String; var width: Int?; var aspect: String? }
+    private struct ExportStartParams: Decodable {
+        var out: String; var codec: String?; var aspect: String?; var aspects: [String]?; var resolution: String?; var fps: Double?
+        var start: Double?; var end: Double?
+        /// Also write the whole camera picture (same cuts, speed and range) to this file.
+        var cameraOut: String?
+    }
+    private struct JobParams: Decodable { var job: String? }
+    private struct IdleParams: Decodable {
+        var start: Double?; var end: Double?; var source: Bool?
+        var mode: String?; var minDuration: Double?; var factor: Double?; var padding: Double?; var list: Bool?
+    }
+
+    private func params<T: Decodable>(_ request: IPCRequest, _ type: T.Type) throws -> T {
+        do { return try (request.params ?? .object([:])).decoded(T.self) }
+        catch let e as DecodingError { throw LaochenError(.invalidRequest, describe(e)) }
+    }
+
+    private func describe(_ e: DecodingError) -> String {
+        switch e {
+        case .keyNotFound(let k, _): "Missing parameter \"\(k.stringValue)\"."
+        case .typeMismatch(_, let c), .valueNotFound(_, let c), .dataCorrupted(let c): "Invalid parameters: \(c.debugDescription)"
+        @unknown default: "Invalid parameters."
+        }
+    }
+
+    private func encode<T: Encodable>(_ v: T) throws -> JSONValue {
+        do { return try JSONValue(encoding: v) }
+        catch { throw LaochenError(.internalError, "Could not encode result: \(error)") }
+    }
+
+    /// A writable output file path; its folder must exist.
+    private func outputURL(_ path: String) throws -> URL {
+        let url = URL(fileURLWithPath: path).standardizedFileURL
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: url.deletingLastPathComponent().path, isDirectory: &isDir), isDir.boolValue else {
+            throw LaochenError(.ioError, "The folder for \(url.path) does not exist.", hint: "Create it first.")
+        }
+        return url
+    }
+
+    /// An optional user time range, as a source range. Both ends or neither.
+    private func sourceRange(_ session: ProjectSession, start: Double?, end: Double?, source: Bool?) throws -> ClosedRange<Double>? {
+        switch (start, end) {
+        case (nil, nil): return nil
+        case (let s?, let e?): return try session.project.sourceRange(start: s, end: e, source: source ?? false)
+        default: throw LaochenError(.missingArgument, "Give both start and end, or neither.")
+        }
+    }
+
+    // MARK: Dispatch
+
+    private func dispatch(_ request: IPCRequest) async throws -> JSONValue {
+        switch request.method {
+        case "ping":
+            return ["pong": true, "pid": .number(Double(ProcessInfo.processInfo.processIdentifier))]
+
+        case "app.status":
+            return [
+                "running": true,
+                "pid": .number(Double(ProcessInfo.processInfo.processIdentifier)),
+                "version": .string(Self.version),
+                "socket": .string(IPCPaths.socketURL.path),
+                "startedAt": try encode(model.startedAt),
+                "openProjects": .array(model.openPaths.map(JSONValue.string)),
+                "currentProject": model.currentPath.map(JSONValue.string) ?? .null,
+                "gui": .bool(model.ui.showsWindows),
+                "windows": .number(Double(model.ui.windowCount)),
+                "activationPolicy": .string(model.ui.activationPolicy),
+                "menus": .array(model.ui.menuTitles.map(JSONValue.string)),
+            ]
+
+        case "app.quit":
+            if exports.hasRunning {
+                throw LaochenError(.exportFailed, "An export is running.", hint: "Wait for it (`laochen export status`) or cancel it, so the file is not lost.")
+            }
+            if recording.isActive {
+                throw LaochenError(.recordingActive, "A recording is running.", hint: "Run `laochen record stop` first, so the recording is saved.")
+            }
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(150))
+                self.quit()
+            }
+            return ["quitting": true]
+
+        case "project.new":
+            let p = try params(request, NewParams.self)
+            guard let video = p.fromVideo else {
+                throw LaochenError(.videoRequired, "Creating a project needs a source video for now.",
+                                   hint: "Pass --from-video <file>, or run `laochen record start` to record into a new project.")
+            }
+            let session = try await model.createProject(name: p.name, directory: p.directory, fromVideo: video)
+            return try encode(session.info())
+
+        case "project.open":
+            let p = try params(request, PathParams.self)
+            return try encode(model.open(path: p.path).info())
+
+        case "project.info":
+            return try encode(model.session(for: request.project).info())
+
+        case "project.tracks":
+            let s = try model.session(for: request.project)
+            return try encode(s.package.tracks(for: s.project))
+
+        case "project.close":
+            let closed = try model.close(path: request.project)
+            return ["closed": .string(closed)]
+
+        case "record.permissions":
+            return try encode(PermissionStatus.current())
+
+        case "record.list-targets":
+            return try encode(await CaptureTargets.list())
+
+        case "record.start":
+            let status = try await recording.start(try params(request, RecordingController.StartParams.self))
+            return try encode(status)
+
+        case "record.status":
+            return try encode(recording.status())
+
+        case "record.pause":
+            return try encode(try recording.pause())
+
+        case "record.resume":
+            return try encode(try recording.resume())
+
+        case "record.stop":
+            let outcome = try await recording.stop()
+            var result: [String: JSONValue] = [
+                "project": try encode(outcome.project.info()),
+                "recording": try encode(outcome.status),
+                "warnings": .array(outcome.warnings.map(JSONValue.string)),
+            ]
+            if let z = outcome.autoZoom { result["autoZoom"] = try encode(z) }
+            return .object(result)
+
+        case "zoom.regenerate":
+            let p = try params(request, RegenerateParams.self)
+            let session = try model.session(for: request.project)
+            let range = try sourceRange(session, start: p.start, end: p.end, source: p.source)
+            return try encode(session.regenerateZooms(range: range, params: p.params ?? AutoZoomParameters(), author: EditAuthor.parse(request.author)))
+
+        case "edit.idle":
+            let p = try params(request, IdleParams.self)
+            let session = try model.session(for: request.project)
+            var idle = IdleParameters()
+            if let m = p.mode {
+                guard let mode = IdleMode(rawValue: m) else {
+                    throw LaochenError(.invalidValue, "mode must be speed-up or cut.")
+                }
+                idle.mode = mode
+            }
+            if let v = p.minDuration { idle.minDuration = v }
+            if let v = p.factor { idle.factor = v }
+            if let v = p.padding { idle.padding = v }
+            let range = try sourceRange(session, start: p.start, end: p.end, source: p.source)
+            return try encode(session.compressIdle(range: range, params: idle, listOnly: p.list ?? false, author: EditAuthor.parse(request.author)))
+
+        case "render.frame":
+            let p = try params(request, RenderFrameParams.self)
+            let session = try model.session(for: request.project)
+            let project = session.project, url = session.package.url
+            let base = try OutputSizing.resolve(aspect: p.aspect, resolution: nil, defaults: project.export)
+            let canvas = try OutputSizing.resolve(aspect: p.aspect, resolution: nil, width: p.width ?? (base.width > base.height ? 1280 : 720),
+                                                  defaults: project.export)
+            let out = try outputURL(p.out)
+            return try encode(try await RenderService.renderFrame(project: project, packageURL: url, time: p.time, canvas: canvas, output: out))
+
+        case "export.start":
+            let p = try params(request, ExportStartParams.self)
+            let session = try model.session(for: request.project)
+            let project = session.project
+            var range: ClosedRange<Double>?
+            switch (p.start, p.end) {
+            case (nil, nil): break
+            case (let s?, let e?):
+                guard s >= 0, e > s, e <= project.timelineDuration + 1e-6 else {
+                    throw LaochenError(.invalidRange, "Export range must be within 0...\(String(format: "%.3f", project.timelineDuration)) and end after it starts.")
+                }
+                range = s...e
+            default: throw LaochenError(.missingArgument, "Give both range start and end, or neither.")
+            }
+            var cameraOut: URL?
+            var cameraSize: [Int]?
+            if let path = p.cameraOut {
+                cameraOut = try outputURL(path)
+                if let source = project.sources.camera, source.size == nil {
+                    cameraSize = try await VideoProbe.probe(session.package.url.appendingPathComponent(source.file)).size
+                }
+            }
+            let plan = try ExportPlan.resolve(project: project, output: try outputURL(p.out), codec: p.codec, aspect: p.aspect,
+                                              aspects: p.aspects, resolution: p.resolution, fps: p.fps, range: range,
+                                              cameraOut: cameraOut, cameraSize: cameraSize)
+            let job = try exports.start(project: project, packageURL: session.package.url, plan: plan)
+            return try encode(job.status())
+
+        case "export.status":
+            return try encode(try exports.job(try params(request, JobParams.self).job).status())
+
+        case "export.cancel":
+            let job = try exports.job(try params(request, JobParams.self).job)
+            job.cancel.cancel()
+            return try encode(job.status())
+
+        case "timemap.segments":
+            return try encode(model.session(for: request.project).project.segmentsListing)
+
+        case "timemap.to-timeline":
+            let p = try params(request, TimesParams.self)
+            return ["results": try encode(model.session(for: request.project).project.timelineTimes(forSource: p.times))]
+
+        case "timemap.to-source":
+            let p = try params(request, TimesParams.self)
+            return ["results": try encode(model.session(for: request.project).project.sourceTimes(forTimeline: p.times))]
+
+        case "edit.list":
+            return ["clips": try encode(model.session(for: request.project).project.clipListings)]
+        case "zoom.list":
+            return ["zooms": try encode(model.session(for: request.project).project.zoomListings)]
+        case "tilt.list":
+            return ["tilts": try encode(model.session(for: request.project).project.tiltListings)]
+        case "camera.list":
+            return try encode(model.session(for: request.project).project.cameraList)
+        case "cursor.get":
+            return try encode(model.session(for: request.project).project.cursor)
+        case "style.get":
+            let style = try model.session(for: request.project).project.style
+            var result = try encode(style)
+            var effective: [String: JSONValue] = [:]
+            for a in ExportSettings.aspectOrder { effective[a] = .number(style.effectivePadding(aspect: a)) }
+            if case .object(var o) = result { o["effectivePadding"] = .object(effective); result = .object(o) }
+            return result
+        case "style.wallpapers":
+            return ["wallpapers": try encode(Wallpapers.list())]
+        case "style.wallpaper":
+            struct P: Decodable { var wallpaper: String }
+            let p = try params(request, P.self)
+            let session = try model.session(for: request.project)
+            let report = try session.setWallpaper(try Wallpapers.resolve(p.wallpaper), author: EditAuthor.parse(request.author))
+            return try encode(report)
+
+        case "apply":
+            let session = try model.session(for: request.project)
+            let body = request.params ?? .object([:])
+            guard let opsValue = body["ops"], opsValue.arrayValue != nil else {
+                throw LaochenError(.invalidOp, "The batch needs an \"ops\" array.",
+                                   hint: "Example: { \"label\": \"rough cut\", \"ops\": [ { \"op\": \"edit.split\", \"time\": 4 } ] }")
+            }
+            let data = try JSONEncoder().encode(JSONValue.object(["ops": opsValue]))
+            let ops = try EditOp.decodeList(from: data)
+            let report = try session.apply(label: body["label"]?.stringValue, ops: ops, dryRun: body["dryRun"]?.boolValue ?? false,
+                                       author: EditAuthor.parse(request.author))
+            return try encode(report)
+
+        case "undo", "redo":
+            let session = try model.session(for: request.project)
+            let steps = try params(request, StepsParams.self).steps ?? 1
+            let isUndo = request.method == "undo"
+            let labels: [String]
+            if isUndo { labels = try session.undo(steps: steps) } else { labels = try session.redo(steps: steps) }
+            return [
+                "steps": .number(Double(labels.count)),
+                isUndo ? "undone" : "redone": .array(labels.map(JSONValue.string)),
+                "canUndo": .bool(session.edit.canUndo),
+                "canRedo": .bool(session.edit.canRedo),
+                "timelineDuration": .number(session.project.timelineDuration),
+            ]
+
+        case "history":
+            return try encode(model.session(for: request.project).edit.history)
+
+        case "checkpoint.create":
+            let p = try params(request, CheckpointParams.self)
+            return try encode(model.session(for: request.project).createCheckpoint(name: p.name, note: p.note))
+
+        case "checkpoint.list":
+            return ["checkpoints": try encode(model.session(for: request.project).package.listCheckpoints())]
+
+        case "checkpoint.restore":
+            let p = try params(request, CheckpointParams.self)
+            let session = try model.session(for: request.project)
+            let changed = try session.restoreCheckpoint(name: p.name, author: EditAuthor.parse(request.author))
+            return [
+                "restored": .string(p.name),
+                "changed": .bool(changed),
+                "canUndo": .bool(session.edit.canUndo),
+                "timelineDuration": .number(session.project.timelineDuration),
+            ]
+
+        default:
+            throw LaochenError(.unknownMethod, "Unknown method \"\(request.method)\".")
+        }
+    }
+}

@@ -1,0 +1,479 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Editor</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+:root{--spring:linear(0,0.006,0.025 2.8%,0.101 6.1%,0.539 18.9%,0.721 25.3%,0.849 31.5%,0.937 38.1%,0.968 41.8%,0.991 45.7%,1.006 50.1%,1.015 55%,1.017 63.5%,1.011 69.5%,1.003 84.5%,1);--snap:linear(0,0.18 5%,0.62 13%,0.94 24%,1.05 34%,1.03 44%,0.995 58%,1);--ink:#14161C;--mut:#566070;--acc:#4F46E5;--accs:#EEEEFF;--sh:0 1px 1px rgba(20,22,40,.04),0 4px 12px rgba(20,22,40,.06),0 18px 44px rgba(60,60,130,.12)}
+body{margin:0;font-family:Inter,-apple-system,system-ui,sans-serif;color:var(--ink);-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;padding:0;display:inline-flex;align-items:center;justify-content:center}
+button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+svg{display:block;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.tn{font-variant-numeric:tabular-nums}
+.caps{background:rgba(255,255,255,.82);backdrop-filter:blur(18px) saturate(1.4);-webkit-backdrop-filter:blur(18px) saturate(1.4);box-shadow:var(--sh),inset 0 0 0 1px rgba(255,255,255,.9),0 0 0 1px rgba(20,22,40,.06)}
+.ib{width:40px;height:40px;border-radius:999px;color:var(--ink);transition:transform .45s var(--snap),background .2s,color .2s}
+.ib:hover{background:rgba(79,70,229,.09);color:var(--acc)}
+.ib:active{transform:scale(.86)}
+.ib svg{width:20px;height:20px}
+.wp{position:absolute;inset:0;opacity:0;transition:opacity .8s}
+.wp.on{opacity:1}
+.seg{position:relative;display:flex;padding:4px;border-radius:999px;background:rgba(20,22,40,.06)}
+.seg .th{position:absolute;left:4px;top:4px;width:44px;height:36px;border-radius:999px;background:#fff;box-shadow:0 1px 2px rgba(20,22,40,.12),0 4px 10px rgba(60,60,130,.12);transform:translateX(calc(var(--i) * 44px));transition:transform .6s var(--spring)}
+.seg button{position:relative;z-index:1;width:44px;height:36px;border-radius:999px;color:var(--mut);transition:color .2s,transform .4s var(--snap)}
+.seg button:active{transform:scale(.88)}
+.seg button.on{color:var(--acc)}
+.seg svg{width:18px;height:18px}
+.rng{-webkit-appearance:none;appearance:none;flex:1;min-width:0;height:32px;margin:0;background:transparent;cursor:pointer}
+.rng::-webkit-slider-runnable-track{height:10px;border-radius:99px;background:linear-gradient(90deg,var(--acc) var(--p),rgba(20,22,40,.1) var(--p))}
+.rng::-moz-range-track{height:10px;border-radius:99px;background:rgba(20,22,40,.1)}
+.rng::-moz-range-progress{height:10px;border-radius:99px;background:var(--acc)}
+.rng::-webkit-slider-thumb{-webkit-appearance:none;width:22px;height:22px;margin-top:-6px;border-radius:50%;background:#fff;box-shadow:0 0 0 1px rgba(20,22,40,.1),0 3px 8px rgba(60,60,130,.3);transition:transform .4s var(--snap)}
+.rng::-moz-range-thumb{width:22px;height:22px;border:0;border-radius:50%;background:#fff;box-shadow:0 0 0 1px rgba(20,22,40,.1),0 3px 8px rgba(60,60,130,.3)}
+.rng:active::-webkit-slider-thumb{transform:scale(1.25)}
+.row{display:flex;align-items:center;gap:10px;height:36px}
+.row>svg{width:18px;height:18px;color:var(--mut);flex:none}
+.val{width:44px;text-align:right;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--ink)}
+.side{position:absolute;left:1084px;top:22px;width:334px;height:606px;border-radius:30px;overflow:hidden}
+.tabs{position:absolute;left:14px;top:14px;width:306px;height:46px;padding:4px;box-sizing:border-box;border-radius:999px;background:rgba(20,22,40,.06);display:flex}
+.tabs .th{position:absolute;left:4px;top:4px;width:108px;height:38px;border-radius:999px;background:#fff;box-shadow:0 1px 2px rgba(20,22,40,.12),0 4px 10px rgba(60,60,130,.12);transform:translateX(calc(var(--i) * 38px));transition:transform .6s var(--spring)}
+.tabb{position:relative;z-index:1;width:38px;height:38px;border-radius:999px;color:var(--mut);overflow:hidden;white-space:nowrap;transition:width .6s var(--spring),color .2s}
+.tabb svg{width:18px;height:18px;flex:none}
+.tabb .lb{max-width:0;opacity:0;overflow:hidden;font-size:12.5px;font-weight:600;transition:max-width .6s var(--spring),opacity .25s,margin .6s var(--spring)}
+.tabb.on{width:108px;color:var(--acc)}
+.tabb.on .lb{max-width:64px;opacity:1;margin-left:6px}
+.tabb:not(.on):hover{color:var(--ink)}
+.pn{position:absolute;left:0;right:0;top:70px;bottom:0;padding:6px 18px 20px;overflow-y:auto;display:flex;flex-direction:column;gap:14px;opacity:0;visibility:hidden;pointer-events:none;transform:translateX(16px) scale(.98);transition:opacity .2s,transform .6s var(--spring),visibility 0s .3s}
+.pn.bef{transform:translateX(-16px) scale(.98)}
+.pn.on{opacity:1;visibility:visible;pointer-events:auto;transform:none;transition:opacity .3s .05s,transform .6s .05s var(--spring),visibility 0s}
+.g{display:flex;flex-direction:column;gap:8px;padding:14px;border-radius:24px;background:rgba(20,22,40,.035);box-shadow:inset 0 0 0 1px rgba(20,22,40,.05)}
+.fh{display:flex;align-items:baseline;justify-content:space-between;font-size:13px;font-weight:600;color:var(--mut)}
+.fh .val{width:auto}
+.g .rng{flex:none;width:100%}
+.sg{position:relative;display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));padding:4px;border-radius:999px;background:rgba(20,22,40,.06)}
+.sg .th{position:absolute;left:4px;top:4px;width:calc((100% - 8px) / var(--n));height:36px;border-radius:999px;background:#fff;box-shadow:0 1px 2px rgba(20,22,40,.12),0 4px 10px rgba(60,60,130,.12);transform:translateX(calc(var(--i) * 100%));transition:transform .6s var(--spring)}
+.sg button{position:relative;z-index:1;height:36px;gap:6px;border-radius:999px;font-size:12.5px;font-weight:600;color:var(--mut);transition:color .2s,transform .4s var(--snap)}
+.sg button:active{transform:scale(.92)}
+.sg button.on{color:var(--acc)}
+.sg svg{width:16px;height:16px}
+.tr{display:flex;align-items:center;justify-content:space-between;height:36px;font-size:13px;font-weight:600;color:var(--mut)}
+.tgl{position:relative;width:46px;height:28px;border-radius:99px;background:#AEB5C4;transition:background .25s}
+.tgl i{position:absolute;left:3px;top:3px;width:22px;height:22px;border-radius:50%;background:#fff;box-shadow:0 2px 4px rgba(20,22,40,.25);transition:transform .6s var(--spring)}
+.tgl.on{background:var(--acc)}
+.tgl.on i{transform:translateX(18px)}
+.sr{display:flex;align-items:center;gap:10px}
+.mb{width:36px;height:36px;border-radius:50%;background:var(--accs);color:var(--acc);flex:none;transition:transform .45s var(--snap),background .2s,color .2s}
+.mb:active{transform:scale(.86)}
+.mb svg{width:18px;height:18px}
+.mb.on{background:var(--ink);color:#fff}
+.pill.full{width:100%;height:40px}
+.face{position:absolute;inset:0;gap:10px;border-radius:24px;transition:box-shadow .3s,transform .5s var(--snap)}
+.face:active{transform:scale(.94)}
+.face.act{box-shadow:inset 0 0 0 2px var(--acc)}
+.agent{position:absolute;left:488px;top:22px;width:132px;height:48px;border-radius:24px}
+.glyph{width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex:none;transition:background .3s,color .3s}
+.glyph svg{width:18px;height:18px;display:none}
+.ag-claude{background:#FBE7DD;color:#B4440F}.ag-codex{background:#E3E8FB;color:#2F3FA8}.ag-anti{background:#DDF2E8;color:#0F7A4F}
+.ag-claude .g-c,.ag-codex .g-x,.ag-anti .g-a{display:block}
+.dots{display:flex;gap:4px}.dots i{width:5px;height:5px;border-radius:50%;background:#B7BDCA}
+.run .dots i,.dots.run i{background:var(--acc);animation:bob .9s var(--snap) infinite}
+.run .dots i:nth-child(2),.dots.run i:nth-child(2){animation-delay:.12s}.run .dots i:nth-child(3),.dots.run i:nth-child(3){animation-delay:.24s}
+@keyframes bob{50%{transform:translateY(-4px)}}
+.chip{display:inline-flex;align-items:center;gap:7px;height:32px;padding:0 12px 0 10px;border-radius:99px;background:#F1F2F7;font:500 12.5px 'JetBrains Mono',ui-monospace,monospace;color:var(--ink);opacity:0;transform:translateY(8px) scale(.7);transition:opacity .25s,transform .6s var(--spring)}
+.chip.on{opacity:1;transform:none}
+.chip svg{width:14px;height:14px;color:var(--acc)}
+.chip .sp{width:12px;height:12px;border-radius:50%;border:2px solid rgba(79,70,229,.25);border-top-color:var(--acc);animation:spin .7s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.res{display:flex;align-items:center;gap:8px;opacity:0;transform:scale(.5);transform-origin:left center;pointer-events:none;transition:opacity .25s,transform .7s var(--spring)}
+.res.on{opacity:1;transform:none;pointer-events:auto}
+.pill{height:36px;padding:0 14px;border-radius:99px;font-weight:600;font-size:13px;background:var(--accs);color:var(--acc);gap:6px;transition:transform .45s var(--snap),opacity .3s}
+.pill:active{transform:scale(.9)}
+.pill svg{width:16px;height:16px}
+.pill.dim{opacity:.4;pointer-events:none}
+.tb{position:absolute;top:22px;height:48px;border-radius:24px;display:flex;align-items:center;transition:opacity .25s,transform .6s var(--spring)}
+.hide{opacity:0;transform:scale(.85);pointer-events:none}
+.exp{background:var(--acc);color:#fff;gap:8px;padding:0 20px 0 16px;font-weight:600;font-size:14px;box-shadow:0 8px 20px rgba(79,70,229,.35);transition:transform .5s var(--snap)}
+.exp:hover{transform:translateY(-1px) scale(1.03)}.exp:active{transform:scale(.94)}
+.exp svg{width:18px;height:18px}
+.card{position:absolute;inset:0;overflow:hidden;background:#FBFBFE;transition:border-radius .5s var(--spring)}
+.zm{position:absolute;left:0;top:0;width:800px;height:450px;transform-origin:0 0;transition:transform .9s var(--spring)}
+.bar{position:absolute;border-radius:99px}
+.cur{position:absolute;left:12%;top:70%;width:0;height:0;animation:cur 9s infinite}
+.cur>div{position:absolute;left:0;top:0;transform-origin:0 0;transition:transform .5s var(--spring)}
+.cur .shp{position:absolute;opacity:0;transition:opacity .25s}.cur .shp.on{opacity:1}
+@keyframes cur{0%{left:12%;top:70%}22%{left:30%;top:30%}46%,52%{left:81%;top:82%}76%{left:60%;top:42%}100%{left:12%;top:70%}}
+.rip{position:absolute;left:81%;top:82%;width:90px;height:90px;margin:-45px 0 0 -45px;border-radius:50%;border:3px solid var(--acc);opacity:0;animation:rip 9s infinite}
+@keyframes rip{0%,45%{transform:scale(.1);opacity:0}46%{opacity:.7}60%,100%{transform:scale(1);opacity:0}}
+.btnp{animation:prs 9s infinite}
+@keyframes prs{0%,46%,56%,100%{transform:scale(1)}50%{transform:scale(.94)}}
+.tl{position:absolute;left:72px;top:648px;width:1296px;height:232px;border-radius:36px}
+.ab{position:absolute;box-sizing:border-box;border-radius:99px;transition:left .8s var(--spring),width .8s var(--spring),opacity .35s,transform .7s var(--spring)}
+.clip{background:linear-gradient(180deg,#E4E6FF,#D2D6FB);box-shadow:inset 0 0 0 1px rgba(79,70,229,.18),0 3px 8px rgba(79,70,229,.14)}
+.idle{background:repeating-linear-gradient(135deg,#F4F5F9 0 5px,#E3E6EE 5px 10px);box-shadow:inset 0 0 0 1px rgba(20,22,40,.1);overflow:hidden}
+.gone{opacity:0;transform:scaleY(.3)}
+.zseg{background:#F3F2FF;color:var(--acc);box-shadow:inset 0 0 0 1px rgba(79,70,229,.2);display:flex;align-items:center;padding:0 9px;cursor:pointer}
+.zseg svg{width:16px;height:16px}
+.zseg.sel{background:var(--acc);color:#fff;transform:translateY(-4px) scale(1.04);box-shadow:0 10px 20px rgba(79,70,229,.4)}
+.kf{width:12px;height:12px;border-radius:50%;background:#fff;border:3px solid var(--acc);box-sizing:border-box}
+.ck{width:5px;height:5px;border-radius:50%;background:#7A8496}
+.wv{width:3px;background:#C5CAE8;transition:left .8s var(--spring),background .3s,opacity .35s,height .5s}
+.wv.s{background:#CBD2DC}.wv.pl{background:var(--acc)}.wv.s.pl{background:#5C6B84}
+.rowi{position:absolute;left:20px;width:18px;height:18px;color:var(--mut)}
+.ph{position:absolute;top:10px;width:2px;margin-left:-1px;height:206px;background:var(--ink);border-radius:2px;pointer-events:none}
+.ph.lin{transition:left .25s linear}.ph.spr{transition:left .8s var(--spring)}
+.phh{position:absolute;left:50%;top:-4px;width:30px;height:20px;margin-left:-15px;border-radius:99px;background:var(--ink);box-shadow:0 4px 10px rgba(20,22,40,.35);display:flex;align-items:center;justify-content:center;gap:3px}
+.phh i{width:3px;height:3px;border-radius:50%;background:#fff}
+.pres{position:absolute;top:35px;height:46px;width:70px;margin-left:-35px;border-radius:99px;background:#fff;box-shadow:var(--sh),0 0 0 1.5px var(--acc);display:flex;align-items:center;justify-content:center;gap:8px;opacity:0;transform:scale(.4) translateY(10px);pointer-events:none;transition:left 1s var(--spring),opacity .3s,transform .7s var(--spring)}
+.pres.on{opacity:1;transform:none}
+.flg{position:absolute;top:16px;width:22px;height:22px;margin-left:-11px;border-radius:50%;background:#FFE9A8;color:#8A5A00;display:flex;align-items:center;justify-content:center;transition:left .8s var(--spring)}
+.flg svg{width:12px;height:12px}
+.sw{width:32px;height:32px;border-radius:50%;box-shadow:inset 0 0 0 1px rgba(20,22,40,.12);transition:transform .5s var(--spring)}
+.rip.fill{background:rgba(79,70,229,.18)}.rip.none{display:none}
+.sw.on{transform:scale(1.18);box-shadow:0 0 0 3px #fff,0 0 0 5px var(--acc)}
+@media (prefers-reduced-motion:reduce){*{transition-duration:.01ms!important;transition-delay:0s!important;animation-duration:.01ms!important;animation-iteration-count:1!important}}
+</style>
+</helmet>
+<div style="position:relative;width:1440px;height:900px;border-radius:18px;overflow:hidden;background:#EEF0F6;box-shadow:inset 0 0 0 1px rgba(20,22,40,.1)">
+  <div class="wp {{ wp0 }}" style="background:radial-gradient(60% 70% at 18% 20%,#DDE0FF,transparent 70%),radial-gradient(50% 60% at 85% 30%,#FFE3EC,transparent 70%),radial-gradient(70% 70% at 60% 100%,#D8F0F7,transparent 70%),#F3F4FA"></div>
+  <div class="wp {{ wp1 }}" style="background:radial-gradient(60% 70% at 20% 80%,#FFE8D2,transparent 70%),radial-gradient(60% 60% at 80% 15%,#FFF4CF,transparent 70%),#FBF6F1"></div>
+  <div class="wp {{ wp2 }}" style="background:radial-gradient(60% 70% at 80% 80%,#D7F3E4,transparent 70%),radial-gradient(60% 60% at 15% 20%,#DCEBFF,transparent 70%),#F1F7F6"></div>
+  <div class="wp {{ wp3 }}" style="background:radial-gradient(60% 70% at 20% 20%,#CFE6FF,transparent 70%),radial-gradient(60% 60% at 85% 85%,#E4DCFF,transparent 70%),#F2F7FD"></div>
+  <div class="wp {{ wp4 }}" style="background:radial-gradient(60% 70% at 80% 20%,#FFD4E2,transparent 70%),radial-gradient(60% 60% at 15% 85%,#FFE9D6,transparent 70%),#FCF3F6"></div>
+  <div class="wp {{ wp5 }}" style="background:radial-gradient(60% 70% at 30% 30%,#E1E4EC,transparent 70%),radial-gradient(60% 60% at 80% 90%,#F7F8FB,transparent 70%),#F2F3F7"></div>
+
+  <div style="position:absolute;left:22px;top:30px;display:flex;gap:8px" aria-hidden="true"><i style="width:12px;height:12px;border-radius:50%;background:#FF6058;box-shadow:inset 0 0 0 .5px rgba(0,0,0,.15)"></i><i style="width:12px;height:12px;border-radius:50%;background:#FFBD2E;box-shadow:inset 0 0 0 .5px rgba(0,0,0,.15)"></i><i style="width:12px;height:12px;border-radius:50%;background:#28C940;box-shadow:inset 0 0 0 .5px rgba(0,0,0,.15)"></i></div>
+  <div class="caps tb" style="left:92px;padding:0 20px;font-weight:600;font-size:14px;border-radius:24px">Onboarding demo</div>
+
+  <!-- stage -->
+  <div style="position:absolute;left:142px;top:100px;width:800px;height:450px;perspective:{{ persp }}px">
+    <div style="position:absolute;left:40px;right:40px;bottom:-34px;height:50px;border-radius:50%;background:rgba(50,50,120,.28);filter:blur(30px);transform:scaleX(.9)"></div>
+    <div style="position:absolute;inset:0;transform:rotateX({{ rx }}deg) rotateY({{ ry }}deg) scale({{ padSc }});transform-style:preserve-3d;transition:transform 1s var(--spring)">
+      <div class="card" style="border-radius:{{ rad }}px;box-shadow:0 {{ sh1 }}px {{ sh2 }}px rgba(50,50,120,{{ shAlpha }}),0 0 0 1px rgba(20,22,40,.07)">
+        <div class="zm" style="transform:{{ zoomT }};transition:{{ zmTr }}">
+          <div class="bar" style="left:24px;top:24px;width:34px;height:34px;background:linear-gradient(135deg,#7C73FF,#4F46E5)"></div>
+          <div class="bar" style="left:24px;top:84px;width:130px;height:34px;background:#EEEEFF"></div>
+          <div class="bar" style="left:24px;top:128px;width:130px;height:34px;background:#F1F2F7"></div>
+          <div class="bar" style="left:24px;top:172px;width:130px;height:34px;background:#F1F2F7"></div>
+          <div class="bar" style="left:24px;top:216px;width:130px;height:34px;background:#F1F2F7"></div>
+          <div class="bar" style="left:200px;top:42px;width:270px;height:24px;background:#1C1F2A"></div>
+          <div class="bar" style="left:200px;top:80px;width:400px;height:12px;background:#D5D9E4"></div>
+          <div class="bar" style="left:200px;top:100px;width:320px;height:12px;background:#E4E7EF"></div>
+          <div style="position:absolute;left:200px;top:140px;width:176px;height:170px;border-radius:26px;background:linear-gradient(160deg,#FFE3EC,#FFF3F6);box-shadow:inset 0 0 0 1px rgba(20,22,40,.05)"></div>
+          <div style="position:absolute;left:392px;top:140px;width:176px;height:170px;border-radius:26px;background:linear-gradient(160deg,#DDE0FF,#F1F2FF);box-shadow:inset 0 0 0 1px rgba(20,22,40,.05)"></div>
+          <div style="position:absolute;left:584px;top:140px;width:176px;height:170px;border-radius:26px;background:linear-gradient(160deg,#D6F0F7,#EEF9FC);box-shadow:inset 0 0 0 1px rgba(20,22,40,.05)"></div>
+          <div class="bar" style="left:222px;top:260px;width:90px;height:12px;background:rgba(20,22,40,.12)"></div>
+          <div class="bar" style="left:414px;top:260px;width:90px;height:12px;background:rgba(20,22,40,.12)"></div>
+          <div class="bar" style="left:606px;top:260px;width:90px;height:12px;background:rgba(20,22,40,.12)"></div>
+          <div class="bar" style="left:200px;top:378px;width:10px;height:10px;background:var(--acc)"></div>
+          <div class="bar" style="left:218px;top:378px;width:10px;height:10px;background:#C9CCDA"></div>
+          <div class="bar" style="left:236px;top:378px;width:10px;height:10px;background:#C9CCDA"></div>
+          <div class="bar btnp" style="left:560px;top:360px;width:180px;height:46px;background:var(--acc);box-shadow:0 10px 22px rgba(79,70,229,.4);display:flex;align-items:center;justify-content:flex-end;padding-right:16px;box-sizing:border-box"><svg width="20" height="20" viewBox="0 0 24 24" style="color:#fff"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></div>
+          <div class="rip {{ ripCls }}"></div>
+          <div class="cur" style="animation-duration:{{ curDur }}s">
+            <div style="transform:scale({{ cs }})">
+              <div class="shp {{ cur0 }}"><svg width="26" height="26" viewBox="0 0 24 24" style="fill:#fff;stroke:#14161C;stroke-width:1.6;filter:drop-shadow(0 3px 4px rgba(0,0,0,.3))"><path d="M5 3l14 7-6 2-2 6z"/></svg></div>
+              <div class="shp {{ cur1 }}" style="left:-9px;top:-9px;width:18px;height:18px;border-radius:50%;background:rgba(20,22,28,.8);box-shadow:0 0 0 3px rgba(255,255,255,.9)"></div>
+              <div class="shp {{ cur2 }}" style="left:-14px;top:-14px;width:28px;height:28px;border-radius:50%;border:3px solid var(--acc);box-sizing:border-box;background:rgba(255,255,255,.5)"></div>
+            </div>
+          </div>
+        </div>
+        <div style="position:absolute;inset:0;background:linear-gradient(115deg,rgba(255,255,255,.35),transparent 35%);pointer-events:none"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- toolbar -->
+  <div class="caps tb" style="left:338px;width:140px;padding:0 6px;gap:4px;box-sizing:border-box">
+    <button class="ib" aria-label="Undo" onClick="{{ undo }}"><svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
+    <button class="ib" aria-label="Redo" onClick="{{ redo }}"><svg viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></svg></button>
+    <button class="ib" aria-label="Checkpoint" onClick="{{ addFlag }}"><svg viewBox="0 0 24 24"><path d="M5 21V4"/><path d="M5 4h12l-2.5 4L17 12H5"/></svg></button>
+  </div>
+  <div class="caps agent">
+    <button class="face {{ faceCls }} {{ faceAct }}" aria-label="Agent" onClick="{{ toggleAgent }}">
+      <span class="glyph ag-{{ agent }}"><svg class="g-c" viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6 5.6 18.4"/></svg><svg class="g-x" viewBox="0 0 24 24"><path d="m7 8 4 4-4 4M13 16h4"/></svg><svg class="g-a" viewBox="0 0 24 24"><path d="M12 5l7 13H5z"/></svg></span>
+      <span class="dots"><i></i><i></i><i></i></span>
+    </button>
+  </div>
+  <div class="caps tb" style="left:630px;border-radius:24px;background:var(--acc)">
+    <button class="exp tb" style="position:relative;top:0;left:0;height:48px;border-radius:24px" aria-label="Export" onClick="{{ noop }}"><svg viewBox="0 0 24 24"><path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M5 14v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/></svg>Export</button>
+  </div>
+
+  <div class="caps side">
+    <div class="tabs" style="--i:{{ tabIdx }}">
+      <span class="th"></span>
+      <button class="tabb {{ tb0 }}" aria-label="Zoom" onClick="{{ go0 }}"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/><path d="M11 8.5v5M8.5 11h5"/></svg><span class="lb">Zoom</span></button>
+      <button class="tabb {{ tb1 }}" aria-label="Tilt" onClick="{{ go1 }}"><svg viewBox="0 0 24 24"><path d="M4 8l8-4 8 4-8 4z"/><path d="M4 8v8l8 4 8-4V8"/></svg><span class="lb">Tilt</span></button>
+      <button class="tabb {{ tb2 }}" aria-label="Cursor" onClick="{{ go2 }}"><svg viewBox="0 0 24 24"><path d="M5 3l14 7-6 2-2 6z"/></svg><span class="lb">Cursor</span></button>
+      <button class="tabb {{ tb3 }}" aria-label="Style" onClick="{{ go3 }}"><svg viewBox="0 0 24 24"><path d="M12 3c4 4.5 6 7.5 6 10.5a6 6 0 0 1-12 0C6 10.5 8 7.5 12 3z"/></svg><span class="lb">Style</span></button>
+      <button class="tabb {{ tb4 }}" aria-label="Audio" onClick="{{ go4 }}"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span class="lb">Audio</span></button>
+      <button class="tabb {{ tb5 }}" aria-label="Agent" onClick="{{ go5 }}"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H10l-5 4v-4H4z"/></svg><span class="lb">Agent</span></button>
+    </div>
+    <div class="pn {{ pc0 }}">
+      <div class="g" style="opacity:{{ zOp }};transition:opacity .3s">
+      <div class="fh"><span>Segment</span><span class="val">{{ segTxt }}</span></div>
+      <div class="sg" style="--i:{{ segIdx }};--n:3"><span class="th"></span>
+        <button class="{{ sg0 }}" aria-label="Segment 1" onClick="{{ pickSeg0 }}">1</button>
+        <button class="{{ sg1 }}" aria-label="Segment 2" onClick="{{ pickSeg1 }}">2</button>
+        <button class="{{ sg2 }}" aria-label="Segment 3" onClick="{{ pickSeg2 }}">3</button>
+      </div>
+      <div class="fh"><span>Scale</span><span class="val">{{ zoomTxt }}</span></div>
+      <input class="rng" type="range" min="1.2" max="3" step="0.1" value="{{ zoomAmt }}" onInput="{{ setZoom }}" aria-label="Zoom scale" style="--p:{{ zoomPct }}%">
+      <div class="fh"><span>Duration</span><span class="val">{{ durTxt }}</span></div>
+      <input class="rng" type="range" min="0.2" max="1.4" step="0.1" value="{{ dur }}" onInput="{{ setDur }}" aria-label="Zoom duration" style="--p:{{ durPct }}%">
+      <div class="fh"><span>Easing</span><span class="val">{{ easeTxt }}</span></div>
+      <div class="sg" style="--i:{{ easeIdx }};--n:2"><span class="th"></span>
+        <button class="{{ e0 }}" aria-label="Soft ease" onClick="{{ ease0 }}"><svg viewBox="0 0 24 24"><path d="M3 19C10 19 14 5 21 5"/></svg>Soft</button>
+        <button class="{{ e1 }}" aria-label="Snap ease" onClick="{{ ease1 }}"><svg viewBox="0 0 24 24"><path d="M3 19h9V5h9"/></svg>Snap</button>
+      </div>
+      </div>
+      <div class="g">
+        <div class="tr"><span>Follow cursor</span><button class="tgl {{ followCls }}" role="switch" aria-checked="{{ followAria }}" aria-label="Follow cursor" onClick="{{ toggleFollow }}"><i></i></button></div>
+        <button class="pill full" onClick="{{ regen }}"><svg viewBox="0 0 24 24" style="transform:rotate({{ regRot }}deg);transition:transform .9s var(--spring)"><path d="M4 12a8 8 0 0 1 13.7-5.6L20 8.5"/><path d="M20 4v4.5h-4.5"/><path d="M20 12a8 8 0 0 1-13.7 5.6L4 15.5"/><path d="M4 20v-4.5h4.5"/></svg>Regenerate auto zooms</button>
+      </div>
+    </div>
+    <div class="pn {{ pc1 }}">
+      <div class="g">
+      <div class="fh"><span>Preset</span><span class="val">{{ presetTxt }}</span></div>
+      <div class="sg" style="--i:{{ presetIdx }};--n:3"><span class="th"></span>
+        <button class="{{ p0 }}" aria-label="Flat" onClick="{{ preset0 }}"><svg viewBox="0 0 24 24"><rect x="4" y="7" width="16" height="10" rx="3"/></svg>Flat</button>
+        <button class="{{ p1 }}" aria-label="Soft tilt" onClick="{{ preset1 }}"><svg viewBox="0 0 24 24"><path d="M5 8h14l2 9H3z"/></svg>Soft</button>
+        <button class="{{ p2 }}" aria-label="Deep tilt" onClick="{{ preset2 }}"><svg viewBox="0 0 24 24"><path d="M8 6h8l5 12H3z"/></svg>Deep</button>
+      </div>
+      <div class="fh"><span>Rotate X</span><span class="val">{{ rxTxt }}</span></div>
+      <input class="rng" type="range" min="-20" max="20" step="1" value="{{ rx }}" onInput="{{ setRx }}" aria-label="Tilt X" style="--p:{{ rxPct }}%">
+      <div class="fh"><span>Rotate Y</span><span class="val">{{ ryTxt }}</span></div>
+      <input class="rng" type="range" min="-20" max="20" step="1" value="{{ ry }}" onInput="{{ setRy }}" aria-label="Tilt Y" style="--p:{{ ryPct }}%">
+      <div class="fh"><span>Perspective</span><span class="val">{{ perspTxt }}</span></div>
+      <input class="rng" type="range" min="600" max="3000" step="100" value="{{ persp }}" onInput="{{ setPersp }}" aria-label="Perspective" style="--p:{{ perspPct }}%">
+      <div class="fh"><span>Shadow</span><span class="val">{{ depth }}</span></div>
+      <input class="rng" type="range" min="0" max="100" step="5" value="{{ depth }}" onInput="{{ setDepth }}" aria-label="Shadow depth" style="--p:{{ depth }}%">
+      </div>
+    </div>
+    <div class="pn {{ pc2 }}">
+      <div class="g">
+      <div class="fh"><span>Shape</span><span class="val">{{ shapeTxt }}</span></div>
+      <div class="sg" style="--i:{{ curIdx }};--n:3"><span class="th"></span>
+        <button class="{{ c0 }}" aria-label="Arrow" onClick="{{ cur0f }}"><svg viewBox="0 0 24 24"><path d="M5 3l14 7-6 2-2 6z"/></svg>Arrow</button>
+        <button class="{{ c1 }}" aria-label="Dot" onClick="{{ cur1f }}"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="5" fill="currentColor"/></svg>Dot</button>
+        <button class="{{ c2 }}" aria-label="Ring" onClick="{{ cur2f }}"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.5"/></svg>Ring</button>
+      </div>
+      <div class="fh"><span>Size</span><span class="val">{{ csTxt }}</span></div>
+      <input class="rng" type="range" min="0.7" max="2" step="0.1" value="{{ cs }}" onInput="{{ setCs }}" aria-label="Cursor size" style="--p:{{ csPct }}%">
+      <div class="fh"><span>Smoothing</span><span class="val">{{ smTxt }}</span></div>
+      <input class="rng" type="range" min="0" max="1" step="0.1" value="{{ smooth }}" onInput="{{ setSmooth }}" aria-label="Smoothing" style="--p:{{ smPct }}%">
+      </div>
+      <div class="g">
+      <div class="fh"><span>Click effect</span><span class="val">{{ clickTxt }}</span></div>
+      <div class="sg" style="--i:{{ clickIdx }};--n:3"><span class="th"></span>
+        <button class="{{ k0 }}" aria-label="Ripple" onClick="{{ click0 }}"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8"/></svg>Ripple</button>
+        <button class="{{ k1 }}" aria-label="Burst" onClick="{{ click1 }}"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7" fill="currentColor" fill-opacity=".25"/></svg>Burst</button>
+        <button class="{{ k2 }}" aria-label="No click effect" onClick="{{ click2 }}"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="m7 17 10-10"/></svg>Off</button>
+      </div>
+      </div>
+    </div>
+    <div class="pn {{ pc3 }}">
+      <div class="g">
+      <div class="fh"><span>Background</span><span class="val">{{ wpName }}</span></div>
+      <div style="display:flex;justify-content:space-between;padding:4px 2px">
+        <button class="sw {{ s0 }}" aria-label="Lavender background" style="background:linear-gradient(135deg,#DDE0FF,#FFE3EC)" onClick="{{ wp0f }}"></button>
+        <button class="sw {{ s1 }}" aria-label="Peach background" style="background:linear-gradient(135deg,#FFE8D2,#FFF4CF)" onClick="{{ wp1f }}"></button>
+        <button class="sw {{ s2 }}" aria-label="Mint background" style="background:linear-gradient(135deg,#D7F3E4,#DCEBFF)" onClick="{{ wp2f }}"></button>
+        <button class="sw {{ s3 }}" aria-label="Sky background" style="background:linear-gradient(135deg,#CFE6FF,#E4DCFF)" onClick="{{ wp3f }}"></button>
+        <button class="sw {{ s4 }}" aria-label="Rose background" style="background:linear-gradient(135deg,#FFD4E2,#FFE9D6)" onClick="{{ wp4f }}"></button>
+        <button class="sw {{ s5 }}" aria-label="Fog background" style="background:linear-gradient(135deg,#E1E4EC,#F7F8FB)" onClick="{{ wp5f }}"></button>
+      </div>
+      </div>
+      <div class="g">
+      <div class="fh"><span>Padding</span><span class="val">{{ padTxt }}</span></div>
+      <input class="rng" type="range" min="0" max="60" step="2" value="{{ pad }}" onInput="{{ setPad }}" aria-label="Padding" style="--p:{{ padPct }}%">
+      <div class="fh"><span>Radius</span><span class="val">{{ radTxt }}</span></div>
+      <input class="rng" type="range" min="0" max="40" step="1" value="{{ rad }}" onInput="{{ setRad }}" aria-label="Corner radius" style="--p:{{ radPct }}%">
+      <div class="fh"><span>Shadow</span><span class="val">{{ shaTxt }}</span></div>
+      <input class="rng" type="range" min="0" max="100" step="5" value="{{ sha }}" onInput="{{ setSha }}" aria-label="Shadow strength" style="--p:{{ sha }}%">
+      </div>
+    </div>
+    <div class="pn {{ pc4 }}">
+      <div class="g">
+      <div class="fh"><span>Mic</span><span class="val">{{ micTxt }}</span></div>
+      <div class="sr"><input class="rng" type="range" min="0" max="100" step="1" value="{{ micV }}" onInput="{{ setMic }}" aria-label="mic gain" style="--p:{{ micV }}%;flex:1;width:auto"><button class="mb {{ micMc }}" aria-label="Mute mic gain" aria-pressed="{{ micAria }}" onClick="{{ toggleMic }}"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button></div>
+      </div>
+      <div class="g">
+      <div class="fh"><span>System</span><span class="val">{{ sysTxt }}</span></div>
+      <div class="sr"><input class="rng" type="range" min="0" max="100" step="1" value="{{ sysV }}" onInput="{{ setSys }}" aria-label="system gain" style="--p:{{ sysV }}%;flex:1;width:auto"><button class="mb {{ sysMc }}" aria-label="Mute system gain" aria-pressed="{{ sysAria }}" onClick="{{ toggleSys }}"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/></svg></button></div>
+      </div>
+    </div>
+    <div class="pn {{ pc5 }}">
+      <div class="g">
+      <div class="fh"><span>Agent</span><span class="val">{{ agentName }}</span></div>
+      <div class="sg" style="--i:{{ agentIdx }};--n:3"><span class="th"></span>
+        <button class="{{ a0 }}" aria-label="Claude Code" onClick="{{ pickClaude }}"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6 5.6 18.4"/></svg></button>
+        <button class="{{ a1 }}" aria-label="Codex" onClick="{{ pickCodex }}"><svg viewBox="0 0 24 24"><path d="m7 8 4 4-4 4M13 16h4"/></svg></button>
+        <button class="{{ a2 }}" aria-label="Antigravity" onClick="{{ pickAnti }}"><svg viewBox="0 0 24 24"><path d="M12 5l7 13H5z"/></svg></button>
+      </div>
+      </div>
+      <div style="align-self:flex-end;max-width:240px;padding:10px 16px;border-radius:20px 20px 6px 20px;background:var(--acc);color:#fff;font-size:14px;font-weight:500">Cut the silences</div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;min-height:72px;align-content:flex-start">
+        <sc-for list="{{ chips }}" as="c" hint-placeholder-count="4">
+          <span class="chip {{ c.cls }}"><span class="sp" style="display:{{ c.spD }}"></span><svg viewBox="0 0 24 24" style="display:{{ c.chD }}"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>{{ c.label }}</span>
+        </sc-for>
+      </div>
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-top:auto;height:40px">
+        <div class="res {{ resCls }}">
+          <span class="tn" style="height:36px;display:inline-flex;align-items:center;padding:0 14px;border-radius:99px;background:var(--ink);color:#fff;font-weight:600;font-size:14px">−48s</span>
+          <button class="ib" style="background:var(--accs);color:var(--acc)" aria-label="Undo agent edit" onClick="{{ undoAgent }}"><svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
+        </div>
+        <button class="pill {{ replayCls }}" onClick="{{ runAgent }}"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 3-6.2"/><path d="M4 4v4.5h4.5"/></svg>Replay</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- transport -->
+  <div class="caps tb" style="left:402px;top:582px;width:280px;height:52px;border-radius:26px;padding:0 6px;box-sizing:border-box;gap:8px">
+    <button aria-label="Play" onClick="{{ togglePlay }}" style="position:relative;width:40px;height:40px;border-radius:50%;background:var(--acc);color:#fff;box-shadow:0 6px 14px rgba(79,70,229,.4);transition:transform .45s var(--snap)">
+      <svg viewBox="0 0 24 24" style="position:absolute;width:18px;height:18px;fill:currentColor;transition:opacity .2s,transform .5s var(--spring);opacity:{{ playOp }};transform:scale({{ playSc }})"><path d="M8 5.5v13l11-6.5z"/></svg>
+      <svg viewBox="0 0 24 24" style="position:absolute;width:18px;height:18px;fill:currentColor;transition:opacity .2s,transform .5s var(--spring);opacity:{{ pauseOp }};transform:scale({{ pauseSc }})"><rect x="6" y="5" width="4" height="14" rx="1.5"/><rect x="14" y="5" width="4" height="14" rx="1.5"/></svg>
+    </button>
+    <div class="tn" style="flex:1;display:flex;align-items:baseline;justify-content:center;gap:6px;font-size:15px;font-weight:600"><span>{{ curTime }}</span><span style="font-weight:500;color:var(--mut);font-size:13px">{{ totTime }}</span></div>
+    <button class="tn" aria-label="Speed" onClick="{{ cycleSpeed }}" style="width:56px;height:40px;border-radius:99px;background:var(--accs);color:var(--acc);font-weight:700;font-size:13px;transition:transform .45s var(--snap)">{{ speedTxt }}</button>
+  </div>
+  <div class="res {{ resCls }}" style="position:absolute;left:702px;top:584px">
+    <span class="tn caps" style="height:48px;display:inline-flex;align-items:center;padding:0 16px;border-radius:99px;font-weight:700;font-size:14px">−48s</span>
+    <button class="ib caps" aria-label="Undo agent edit" onClick="{{ undoAgent }}" style="width:48px;height:48px;color:var(--acc)"><svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
+  </div>
+
+  <!-- timeline -->
+  <div class="caps tl">
+    <svg class="rowi" style="top:49px" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="4"/></svg>
+    <svg class="rowi" style="top:91px" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg>
+    <svg class="rowi" style="top:124px" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8l8-4 8 4-8 4z"/><path d="M4 8v8l8 4 8-4V8"/></svg>
+    <svg class="rowi" style="top:156px" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+    <svg class="rowi" style="top:188px" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/></svg>
+    <div style="position:absolute;left:48px;top:0;width:1200px;height:232px;cursor:pointer" onClick="{{ seek }}">
+      <sc-for list="{{ clips }}" as="c" hint-placeholder-count="5"><div class="ab {{ c.cls }}" style="left:{{ c.l }}px;width:{{ c.w }}px;top:40px;height:38px"></div></sc-for>
+      <sc-for list="{{ zooms }}" as="z" hint-placeholder-count="3"><button class="ab zseg {{ z.cls }}" aria-label="Zoom segment" onClick="{{ z.pick }}" style="left:{{ z.l }}px;width:{{ z.w }}px;top:86px;height:28px;justify-content:flex-start"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg></button></sc-for>
+      <sc-for list="{{ kfs }}" as="k" hint-placeholder-count="4"><div class="ab kf" style="left:{{ k.l }}px;top:127px"></div></sc-for>
+      <sc-for list="{{ cks }}" as="k" hint-placeholder-count="10"><div class="ab ck {{ k.cls }}" style="left:{{ k.l }}px;top:131px"></div></sc-for>
+      <sc-for list="{{ mic }}" as="b" hint-placeholder-count="20"><div class="ab wv {{ b.cls }}" style="left:{{ b.l }}px;top:{{ b.t }}px;height:{{ b.h }}px"></div></sc-for>
+      <sc-for list="{{ sys }}" as="b" hint-placeholder-count="20"><div class="ab wv s {{ b.cls }}" style="left:{{ b.l }}px;top:{{ b.t }}px;height:{{ b.h }}px"></div></sc-for>
+      <sc-for list="{{ flags }}" as="f" hint-placeholder-count="1"><div class="flg" style="left:{{ f.l }}px"><svg viewBox="0 0 24 24"><path d="M5 21V4"/><path d="M5 4h12l-2.5 4L17 12H5"/></svg></div></sc-for>
+      <div class="pres {{ presCls }}" style="left:{{ presL }}px"><span class="glyph ag-{{ agent }}" style="width:30px;height:30px"><svg class="g-c" viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6 5.6 18.4"/></svg><svg class="g-x" viewBox="0 0 24 24"><path d="m7 8 4 4-4 4M13 16h4"/></svg><svg class="g-a" viewBox="0 0 24 24"><path d="M12 5l7 13H5z"/></svg></span><span class="dots run"><i></i><i></i><i></i></span></div>
+      <div class="ph {{ phCls }}" style="left:{{ phL }}px"><div class="phh"><i></i><i></i></div></div>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { t: 0, playing: false, spd: 1, sel: 1, zsel: 1, tab: 'zoom', agent: 'claude', step: 0, run: 'idle', cut1: false, cut2: false, presOn: false, presT: 20, undone: false, flags: [],
+      zs: this.zdefaults(), follow: true, regN: 0, rx: 8, ry: -10, preset: 1, persp: 1800, cs: 1, smooth: 0.6, cur: 0, click: 0, rad: 22, depth: 50, pad: 0, sha: 50, wp: 0,
+      mic: 80, sysG: 60, muteMic: false, muteSys: false };
+    this.timers = [];
+  }
+  zdefaults() { return { 1: { a: 1.8, d: 0.8, e: 0 }, 2: { a: 2.2, d: 0.6, e: 1 }, 3: { a: 1.6, d: 1.0, e: 0 } }; }
+  componentDidMount() { this.iv = setInterval(() => { const s = this.state; if (!s.playing) return; let t = s.t + 0.2 * [0.5, 1, 2][s.spd]; if (t >= 222) { this.setState({ t: 222, playing: false }); return; } const g = this.segs().find((q) => q.c && this.state[q.c] && t >= q.a && t < q.b); if (g) t = g.b; this.setState({ t }); }, 200); }
+  componentWillUnmount() { clearInterval(this.iv); this.timers.forEach(clearTimeout); }
+  segs() { return [{ a: 0, b: 38 }, { a: 38, b: 62, c: 'cut1' }, { a: 62, b: 120 }, { a: 120, b: 144, c: 'cut2' }, { a: 144, b: 222 }]; }
+  len(g) { const d = g.b - g.a; if (g.c) return this.state[g.c] ? 0 : d * 6.2 * 0.4; return d * 6.2; }
+  pos(t) { let x = 0; for (const g of this.segs()) { if (t >= g.b) x += this.len(g); else { if (t > g.a) x += this.len(g) * (t - g.a) / (g.b - g.a); break; } } return x; }
+  vis(t) { let v = 0; for (const g of this.segs()) { const d = g.b - g.a; const dv = g.c && this.state[g.c] ? 0 : d; if (t >= g.b) v += dv; else { if (t > g.a) v += dv * (t - g.a) / d; break; } } return v; }
+  inv(x) { let acc = 0; for (const g of this.segs()) { const l = this.len(g); if (l > 0 && x <= acc + l) return g.a + (x - acc) / l * (g.b - g.a); acc += l; } return 222; }
+  q(ms, f) { this.timers.push(setTimeout(f, ms)); }
+  runAgent = () => {
+    this.timers.forEach(clearTimeout); this.timers = [];
+    this.setState({ run: 'run', step: 0, cut1: false, cut2: false, presOn: true, presT: 14, undone: false });
+    this.q(400, () => this.setState({ step: 1, presT: 30 }));
+    this.q(1200, () => this.setState({ step: 2, presT: 50 }));
+    this.q(2000, () => this.setState({ step: 3, cut1: true, presT: 62 }));
+    this.q(2900, () => this.setState({ presT: 132 }));
+    this.q(3500, () => this.setState({ cut2: true }));
+    this.q(4200, () => this.setState({ step: 4, presT: 180 }));
+    this.q(5000, () => this.setState({ run: 'done', presOn: false }));
+  };
+  undoAgent = () => {
+    if (!this.state.cut1 && !this.state.cut2) return;
+    this.timers.forEach(clearTimeout); this.timers = [];
+    this.setState({ cut2: false, undone: true, presOn: false, run: 'idle', step: 0 });
+    this.q(250, () => this.setState({ cut1: false }));
+  };
+  toggleAgent = () => { this.setState({ tab: 'agent' }); if (this.state.run === 'idle' && !this.state.undone) this.runAgent(); };
+  setZ = (k) => (e) => { const v = +e.target.value, s = this.state, i = s.zsel; this.setState({ zs: { ...s.zs, [i]: { ...s.zs[i], [k]: v } } }); };
+  renderVals() {
+    const s = this.state, P = (t) => this.pos(t), fmt = (v) => { v = Math.max(0, Math.round(v)); return String(Math.floor(v / 60)).padStart(2, '0') + ':' + String(v % 60).padStart(2, '0'); };
+    const st = (k) => (v) => this.setState({ [k]: +v.target.value });
+    const pct = (v, a, b) => Math.round((v - a) / (b - a) * 100);
+    const on = (c) => (c ? 'on' : '');
+    const zdef = [{ id: 1, a: 8, b: 30, fx: 0.25, fy: 0.22 }, { id: 2, a: 74, b: 104, fx: 0.8125, fy: 0.85 }, { id: 3, a: 160, b: 200, fx: 0.6, fy: 0.45 }];
+    const cz = zdef.find((z) => z.id === s.sel);
+    const zi = s.zsel, zv = s.zs[zi], zc = s.zs[s.sel || zi];
+    let zoomT = 'translate(0px,0px) scale(1)';
+    if (cz) { const S = s.zs[s.sel].a, fx = s.follow ? cz.fx : 0.5, fy = s.follow ? cz.fy : 0.5, cl = (v, lo, hi) => Math.min(hi, Math.max(lo, v)); zoomT = 'translate(' + cl(800 * (0.5 - fx * S), 800 * (1 - S), 0) + 'px,' + cl(450 * (0.5 - fy * S), 450 * (1 - S), 0) + 'px) scale(' + S + ')'; }
+    const mf = (g, m) => (m ? 0.2 : Math.max(0.2, Math.min(1.15, g / 80)));
+    const bars = (sys) => { const f = sys ? mf(s.sysG, s.muteSys) : mf(s.mic, s.muteMic); const o = []; for (let i = 0; i < 148; i++) { const t = i * 1.5; const idle = (t >= 38 && t < 62) || (t >= 120 && t < 144); const amp = idle ? 0.12 : sys ? 0.2 + 0.5 * Math.abs(Math.sin(i * 0.31 + 2)) : 0.25 + 0.7 * Math.abs(Math.sin(i * 0.9) * Math.cos(i * 0.37 + 1)); const h = Math.max(3, Math.round(amp * 22 * f)); const gone = (t >= 38 && t < 62 && s.cut1) || (t >= 120 && t < 144 && s.cut2); o.push({ l: Math.round(P(t) * 10) / 10, h, t: Math.round((26 - h) / 2) + (sys ? 184 : 152), cls: (t <= s.t ? 'pl ' : '') + (gone ? 'gone' : '') }); } return o; };
+    const chipLabels = ['checkpoint', 'timemap', 'apply', 'render'];
+    const finished = s.run === 'done';
+    const agentIdx = { claude: 0, codex: 1, anti: 2 }[s.agent];
+    const tabs = ['zoom', 'tilt', 'cursor', 'style', 'audio', 'agent'];
+    const ti = tabs.indexOf(s.tab);
+    const pc = (i) => (i === ti ? 'on' : i < ti ? 'bef' : '');
+    const go = (name) => () => this.setState(name === 'zoom' ? { tab: name, sel: this.state.sel || this.state.zsel } : { tab: name });
+    const dur = 9 - s.smooth * 4;
+    const wpNames = ['Lavender', 'Peach', 'Mint', 'Sky', 'Rose', 'Fog'];
+    const sw = {}; for (let i = 0; i < 6; i++) { sw['wp' + i] = on(s.wp === i); sw['s' + i] = on(s.wp === i); sw['wp' + i + 'f'] = () => this.setState({ wp: i }); }
+    const tv = {}; tabs.forEach((n, i) => { tv['tb' + i] = on(i === ti); tv['go' + i] = go(n); tv['pc' + i] = pc(i); });
+    return {
+      ...sw, ...tv, tabIdx: ti,
+      rx: s.rx, ry: s.ry, rad: s.rad, sh1: 20 + Math.round(s.depth * 0.5), sh2: 40 + s.depth, shAlpha: (0.04 + s.sha * 0.0037).toFixed(3), padSc: ((800 - 2 * s.pad) / 800).toFixed(4), persp: s.persp,
+      zoomT, zmTr: 'transform ' + zc.d + 's ' + (zc.e ? 'var(--snap)' : 'var(--spring)'), cs: s.cs, curDur: dur.toFixed(1),
+      cur0: on(s.cur === 0), cur1: on(s.cur === 1), cur2: on(s.cur === 2), ripCls: ['', 'fill', 'none'][s.click],
+      faceCls: s.run === 'run' ? 'run' : '', faceAct: on(s.tab === 'agent'), agent: s.agent, agentIdx, agentName: ['Claude Code', 'Codex', 'Antigravity'][agentIdx],
+      a0: on(agentIdx === 0), a1: on(agentIdx === 1), a2: on(agentIdx === 2),
+      pickClaude: () => this.setState({ agent: 'claude' }), pickCodex: () => this.setState({ agent: 'codex' }), pickAnti: () => this.setState({ agent: 'anti' }),
+      toggleAgent: this.toggleAgent, runAgent: this.runAgent, undoAgent: this.undoAgent,
+      chips: chipLabels.map((label, i) => { const shown = i < s.step; const active = shown && i === s.step - 1 && s.run === 'run'; return { label, cls: on(shown), spD: active ? 'inline-block' : 'none', chD: active ? 'none' : 'block' }; }),
+      resCls: on(finished && !s.undone), replayCls: s.run === 'run' ? 'dim' : '',
+      undo: this.undoAgent, redo: () => { if (!s.cut1 && !s.cut2) { this.setState({ cut1: true, undone: false, run: 'done' }); this.q(250, () => this.setState({ cut2: true })); } },
+      addFlag: () => this.setState({ flags: s.flags.concat([s.t]).slice(-6) }), noop: () => {},
+      segIdx: zi - 1, segTxt: zi + ' of 3', sg0: on(zi === 1), sg1: on(zi === 2), sg2: on(zi === 3), zOp: s.sel ? 1 : 0.5,
+      pickSeg0: () => this.setState({ sel: 1, zsel: 1 }), pickSeg1: () => this.setState({ sel: 2, zsel: 2 }), pickSeg2: () => this.setState({ sel: 3, zsel: 3 }),
+      zoomAmt: zv.a, zoomPct: pct(zv.a, 1.2, 3), zoomTxt: zv.a.toFixed(1) + '×', setZoom: this.setZ('a'),
+      dur: zv.d, durPct: pct(zv.d, 0.2, 1.4), durTxt: zv.d.toFixed(1) + 's', setDur: this.setZ('d'),
+      easeIdx: zv.e, e0: on(zv.e === 0), e1: on(zv.e === 1), easeTxt: ['Soft', 'Snap'][zv.e], ease0: () => this.setZ('e')({ target: { value: 0 } }), ease1: () => this.setZ('e')({ target: { value: 1 } }),
+      followCls: on(s.follow), followAria: s.follow ? 'true' : 'false', toggleFollow: () => this.setState({ follow: !this.state.follow }),
+      regRot: s.regN * 360, regen: () => { this.setState({ zs: this.zdefaults(), zsel: 1, sel: 1, regN: this.state.regN + 1 }); },
+      rxPct: pct(s.rx, -20, 20), ryPct: pct(s.ry, -20, 20), rxTxt: s.rx + '°', ryTxt: s.ry + '°', setRx: (e) => this.setState({ rx: +e.target.value, preset: -1 }), setRy: (e) => this.setState({ ry: +e.target.value, preset: -1 }),
+      perspPct: pct(s.persp, 600, 3000), perspTxt: s.persp + 'px', setPersp: st('persp'),
+      presetIdx: Math.max(0, s.preset), p0: on(s.preset === 0), p1: on(s.preset === 1), p2: on(s.preset === 2), presetTxt: ['Flat', 'Soft', 'Deep'][s.preset] || 'Custom',
+      preset0: () => this.setState({ preset: 0, rx: 0, ry: 0 }), preset1: () => this.setState({ preset: 1, rx: 8, ry: -10 }), preset2: () => this.setState({ preset: 2, rx: 14, ry: -16 }),
+      csPct: pct(s.cs, 0.7, 2), csTxt: s.cs.toFixed(1) + '×', setCs: st('cs'), smooth: s.smooth, smPct: pct(s.smooth, 0, 1), smTxt: Math.round(s.smooth * 100) + '%', setSmooth: st('smooth'),
+      curIdx: s.cur, c0: on(s.cur === 0), c1: on(s.cur === 1), c2: on(s.cur === 2), cur0f: () => this.setState({ cur: 0 }), cur1f: () => this.setState({ cur: 1 }), cur2f: () => this.setState({ cur: 2 }), shapeTxt: ['Arrow', 'Dot', 'Ring'][s.cur],
+      clickIdx: s.click, k0: on(s.click === 0), k1: on(s.click === 1), k2: on(s.click === 2), clickTxt: ['Ripple', 'Burst', 'Off'][s.click], click0: () => this.setState({ click: 0 }), click1: () => this.setState({ click: 1 }), click2: () => this.setState({ click: 2 }),
+      radPct: pct(s.rad, 0, 40), radTxt: s.rad + 'px', depth: s.depth, setRad: st('rad'), setDepth: st('depth'),
+      pad: s.pad, padPct: pct(s.pad, 0, 60), padTxt: s.pad + 'px', setPad: st('pad'), sha: s.sha, shaTxt: s.sha, setSha: st('sha'), wpName: wpNames[s.wp],
+      micV: s.mic, micTxt: s.muteMic ? 'Muted' : s.mic + '%', setMic: st('mic'), micMc: on(s.muteMic), micAria: s.muteMic ? 'true' : 'false', toggleMic: () => this.setState({ muteMic: !this.state.muteMic }),
+      sysV: s.sysG, sysTxt: s.muteSys ? 'Muted' : s.sysG + '%', setSys: st('sysG'), sysMc: on(s.muteSys), sysAria: s.muteSys ? 'true' : 'false', toggleSys: () => this.setState({ muteSys: !this.state.muteSys }),
+      togglePlay: () => this.setState({ playing: !s.playing, t: s.t >= 222 ? 0 : s.t }),
+      playOp: s.playing ? 0 : 1, playSc: s.playing ? 0.3 : 1, pauseOp: s.playing ? 1 : 0, pauseSc: s.playing ? 1 : 0.3,
+      curTime: fmt(this.vis(s.t)), totTime: '/ ' + fmt(this.vis(222)), speedTxt: ['0.5×', '1×', '2×'][s.spd], cycleSpeed: () => this.setState({ spd: (s.spd + 1) % 3 }),
+      seek: (e) => { const r = e.currentTarget.getBoundingClientRect(); const x = (e.clientX - r.left) * 1200 / r.width; this.setState({ t: Math.max(0, Math.min(222, this.inv(x))) }); },
+      clips: this.segs().map((g) => ({ l: P(g.a), w: this.len(g), cls: g.c ? 'idle' + (s[g.c] ? ' gone' : '') : 'clip' })),
+      zooms: zdef.map((z) => ({ l: P(z.a), w: P(z.b) - P(z.a), cls: s.sel === z.id ? 'sel' : '', pick: (e) => { if (e && e.stopPropagation) e.stopPropagation(); this.setState({ sel: this.state.sel === z.id ? 0 : z.id, zsel: z.id, tab: 'zoom' }); } })),
+      kfs: [4, 66, 150, 210].map((t) => ({ l: P(t) - 6 })),
+      cks: [5, 12, 19, 27, 66, 75, 88, 97, 110, 150, 163, 177, 191, 205].map((t) => ({ l: P(t) - 2.5, cls: '' })),
+      mic: bars(false), sys: bars(true),
+      flags: s.flags.map((t) => ({ l: P(t) })),
+      presCls: on(s.presOn), presL: P(s.presT),
+      phCls: s.playing ? 'lin' : 'spr', phL: P(s.t)
+    };
+  }
+}
+</script>
+</body>
+</html>

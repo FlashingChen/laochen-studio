@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>History</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--spring:linear(0,0.006,0.025 2.8%,0.101 6.1%,0.539 18.9%,0.721 25.3%,0.849 31.5%,0.937 38.1%,0.968 41.8%,0.991 45.7%,1.006 50.1%,1.015 55%,1.017 63.5%,1.011 69.5%,1.003 84.5%,1);--snap:linear(0,0.18 5%,0.62 13%,0.94 24%,1.05 34%,1.03 44%,0.995 58%,1);--ink:#14161C;--mut:#566070;--acc:#4F46E5;--accs:#EEEEFF;--sh:0 1px 1px rgba(20,22,40,.04),0 4px 12px rgba(20,22,40,.06),0 18px 44px rgba(60,60,130,.12)}
+body{margin:0;font-family:Inter,-apple-system,system-ui,sans-serif;color:var(--ink);-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;padding:0;display:inline-flex;align-items:center;justify-content:center}
+button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+svg{display:block;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.tn{font-variant-numeric:tabular-nums}
+.caps{background:rgba(255,255,255,.88);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);box-shadow:var(--sh),inset 0 0 0 1px rgba(255,255,255,.9),0 0 0 1px rgba(20,22,40,.06)}
+.ib{width:40px;height:40px;border-radius:99px;transition:transform .45s var(--snap),background .2s,color .2s}
+.ib:hover{background:rgba(79,70,229,.09);color:var(--acc)}.ib:active{transform:scale(.86)}
+.ib svg{width:20px;height:20px}
+.wrap{position:relative;height:56px;margin-bottom:10px;transition:height .7s var(--spring),margin .7s var(--spring),opacity .35s,transform .7s var(--spring)}
+.wrap.gone{height:0;margin-bottom:0;opacity:0;transform:translateY(-26px) scale(.9);pointer-events:none}
+.it{position:absolute;inset:0;border-radius:28px;display:flex;align-items:center;gap:14px;padding:0 22px 0 10px;box-sizing:border-box;transition:transform .6s var(--spring),box-shadow .3s}
+.it:hover{transform:translateX(4px)}
+.bd{width:36px;height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex:none}
+.bd svg{width:19px;height:19px}
+.bd.you{background:#E6E8F5;color:#2B3350}.bd.agent{background:#FBE7DD;color:#B4440F}.bd.flag{background:#FFE9A8;color:#7A4E00}
+.act{font-size:16px;font-weight:600;flex:1;text-align:left}
+.tm{font-size:13px;font-weight:500;color:var(--mut)}
+.cp{background:linear-gradient(90deg,#FFF6D8,rgba(255,255,255,.92) 60%);padding-right:8px}
+.cp.sel{transform:translateX(10px) scale(1.02);box-shadow:var(--sh),0 0 0 2px var(--acc)}
+.cpm{flex:1;height:56px;display:flex;align-items:center;gap:14px;text-align:left;border-radius:28px 0 0 28px;padding-left:0}
+.rs{height:40px;padding:0;width:0;overflow:hidden;border-radius:99px;background:var(--acc);color:#fff;font-weight:600;font-size:13px;gap:6px;opacity:0;transition:width .7s var(--spring),opacity .25s,padding .7s var(--spring),transform .4s var(--snap)}
+.rs.on{width:104px;opacity:1}
+.rs:active{transform:scale(.92)}
+.rs svg{width:16px;height:16px;flex:none}
+.pc{position:absolute;left:0;width:340px;height:168px;border-radius:30px;padding:12px;box-sizing:border-box;opacity:0;transform:translateY(40px) scale(.7);pointer-events:none;transition:opacity .25s,transform .8s var(--spring)}
+.pair.on .pc{opacity:1;transform:none}
+.pair.on .pb{transition-delay:.1s}
+.mp{position:relative;height:100px;border-radius:20px;overflow:hidden;background:linear-gradient(135deg,#DDE0FF,#FFE3EC)}
+.mp>div{position:absolute;inset:0;transition:transform .8s var(--spring)}
+.st{position:relative;height:30px;margin-top:6px}
+.st i{position:absolute;height:10px;border-radius:9px;transition:left .8s var(--spring),width .8s var(--spring)}
+.st .c{background:#C9CEF5}.st .d{background:repeating-linear-gradient(135deg,#F1F2F7 0 3px,#DADDE8 3px 6px)}.st .z{background:var(--acc);height:8px}
+.mid{position:absolute;left:150px;top:152px;width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:var(--acc);z-index:2;opacity:0;transform:scale(.2);transition:opacity .2s,transform .7s var(--spring)}
+.pair.on .mid{opacity:1;transform:none;transition-delay:.12s}
+.mid svg{width:20px;height:20px}
+.redo{opacity:0;transform:scale(.3);pointer-events:none;transition:opacity .25s,transform .7s var(--spring)}
+.redo.on{opacity:1;transform:none;pointer-events:auto}
+@media (prefers-reduced-motion:reduce){*{transition-duration:.01ms!important;transition-delay:0s!important}}
+</style>
+</helmet>
+<div style="position:relative;width:1440px;height:900px;border-radius:18px;overflow:hidden;background:radial-gradient(60% 70% at 15% 15%,#DDE0FF,transparent 70%),radial-gradient(50% 60% at 90% 70%,#FFE3EC,transparent 70%),radial-gradient(60% 60% at 40% 100%,#D8F0F7,transparent 70%),#F3F4FA;box-shadow:inset 0 0 0 1px rgba(20,22,40,.1)">
+  <div style="position:absolute;left:22px;top:20px;display:flex;gap:8px" aria-hidden="true"><i style="width:12px;height:12px;border-radius:50%;background:#FF6058"></i><i style="width:12px;height:12px;border-radius:50%;background:#FFBD2E"></i><i style="width:12px;height:12px;border-radius:50%;background:#28C940"></i></div>
+
+  <div style="position:absolute;left:330px;top:56px;display:flex;align-items:center;gap:10px">
+    <div class="caps" style="height:48px;padding:0 22px;border-radius:24px;display:flex;align-items:center;font-weight:600;font-size:14px">Onboarding demo</div>
+    <button class="caps ib redo {{ redoCls }}" style="width:48px;height:48px;color:var(--acc)" aria-label="Redo restore" onClick="{{ unrestore }}"><svg viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></svg></button>
+  </div>
+
+  <div style="position:absolute;left:330px;top:130px;width:560px">
+    <div style="position:absolute;left:27px;top:28px;bottom:38px;width:2px;border-radius:2px;background:linear-gradient(180deg,rgba(79,70,229,.25),rgba(79,70,229,.05))"></div>
+    <sc-for list="{{ items }}" as="it" hint-placeholder-count="8">
+      <div class="wrap {{ it.gone }}" style="transition-delay:{{ it.delay }}ms">
+        <sc-if value="{{ it.isAct }}" hint-placeholder-val="{{ true }}">
+          <div class="caps it">
+            <span class="bd {{ it.who }}"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6 5.6 18.4" style="display:{{ it.dAgent }}"/><circle cx="12" cy="8.5" r="3.5" style="display:{{ it.dYou }}"/><path d="M5 20a7 7 0 0 1 14 0" style="display:{{ it.dYou }}"/></svg></span>
+            <span class="act">{{ it.label }}</span><span class="tm tn">{{ it.time }}</span>
+          </div>
+        </sc-if>
+        <sc-if value="{{ it.isCp }}" hint-placeholder-val="{{ false }}">
+          <div class="caps it cp {{ it.sel }}">
+            <button class="cpm" onClick="{{ it.pick }}" onMouseEnter="{{ it.pick }}" aria-label="Checkpoint {{ it.label }}">
+              <span class="bd flag"><svg viewBox="0 0 24 24"><path d="M5 21V4"/><path d="M5 4h12l-2.5 4L17 12H5"/></svg></span>
+              <span class="act">{{ it.label }}</span><span class="tm tn">{{ it.time }}</span>
+            </button>
+            <button class="rs {{ it.rsOn }}" aria-label="Restore" onClick="{{ it.restore }}"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 3-6.2"/><path d="M4 4v4.5h4.5"/></svg>Restore</button>
+          </div>
+        </sc-if>
+      </div>
+    </sc-for>
+  </div>
+
+  <div class="pair {{ pairCls }}" style="position:absolute;left:960px;top:200px;width:340px;height:420px">
+    <div class="caps pc" style="top:0;transition-delay:0s">
+      <div class="mp" style="filter:saturate(.4)"><div style="transform:scale({{ zA }})">
+        <i style="position:absolute;left:10%;top:12%;width:30%;height:9%;border-radius:9px;background:#1C1F2A"></i>
+        <i style="position:absolute;left:10%;top:30%;width:25%;height:40%;border-radius:12px;background:rgba(255,255,255,.7)"></i>
+        <i style="position:absolute;left:40%;top:30%;width:25%;height:40%;border-radius:12px;background:rgba(255,255,255,.7)"></i>
+        <i style="position:absolute;left:68%;top:74%;width:22%;height:14%;border-radius:9px;background:var(--acc)"></i></div></div>
+      <div class="st"><sc-for list="{{ stripA }}" as="b" hint-placeholder-count="6"><i class="{{ b.k }}" style="left:{{ b.l }}%;width:{{ b.w }}%;top:{{ b.t }}px"></i></sc-for></div>
+    </div>
+    <span class="caps mid" style="top:176px;left:150px;"><svg viewBox="0 0 24 24"><path d="M12 5v14m-6-6 6 6 6-6"/></svg></span>
+    <div class="caps pc" style="top:226px;transition-delay:.08s;box-shadow:var(--sh),0 0 0 2px var(--acc)">
+      <div class="mp"><div style="transform:scale({{ zB }});transform-origin:70% 75%">
+        <i style="position:absolute;left:10%;top:12%;width:30%;height:9%;border-radius:9px;background:#1C1F2A"></i>
+        <i style="position:absolute;left:10%;top:30%;width:25%;height:40%;border-radius:12px;background:rgba(255,255,255,.7)"></i>
+        <i style="position:absolute;left:40%;top:30%;width:25%;height:40%;border-radius:12px;background:rgba(255,255,255,.7)"></i>
+        <i style="position:absolute;left:68%;top:74%;width:22%;height:14%;border-radius:9px;background:var(--acc)"></i></div></div>
+      <div class="st"><sc-for list="{{ stripB }}" as="b" hint-placeholder-count="6"><i class="{{ b.k }}" style="left:{{ b.l }}%;width:{{ b.w }}%;top:{{ b.t }}px"></i></sc-for></div>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { sel: -1, restored: -1 }; }
+  strip(n) {
+    const o = [], push = (a, b, k, T, t) => o.push({ l: +(a / T * 100).toFixed(2), w: +((b - a) / T * 100 - 0.8).toFixed(2), k, t });
+    if (n === 0) { const T = 222; push(0, 38, 'c', T, 4); push(38, 62, 'd', T, 4); push(62, 120, 'c', T, 4); push(120, 144, 'd', T, 4); push(144, 222, 'c', T, 4); }
+    else { const T = 174; push(0, 38, 'c', T, 4); push(38, 96, 'c', T, 4); push(96, 174, 'c', T, 4); if (n === 2) { push(8, 30, 'z', T, 18); push(50, 80, 'z', T, 18); push(112, 152, 'z', T, 18); } }
+    return o;
+  }
+  renderVals() {
+    const s = this.state;
+    const data = [
+      { k: 'a', who: 'agent', label: 'Render', time: '14:32' },
+      { k: 'c', label: 'after zoom pass', time: '14:31', cp: 1 },
+      { k: 'a', who: 'agent', label: 'Zoom', time: '14:31' },
+      { k: 'a', who: 'you', label: 'Tilt', time: '14:29' },
+      { k: 'a', who: 'agent', label: 'Cut', time: '14:27' },
+      { k: 'c', label: 'before rough cut', time: '14:26', cp: 0 },
+      { k: 'a', who: 'you', label: 'Trim', time: '14:21' },
+      { k: 'a', who: 'you', label: 'Record', time: '14:18' }
+    ];
+    const r = s.restored;
+    const items = data.map((d, i) => {
+      const gone = r >= 0 && i < r;
+      const delay = i * 80;
+      return {
+        isAct: d.k === 'a', isCp: d.k === 'c', who: d.who || '', label: d.label, time: d.time,
+        dAgent: d.who === 'agent' ? 'inline' : 'none', dYou: d.who === 'you' ? 'inline' : 'none',
+        gone: gone ? 'gone' : '', delay: delay,
+        sel: s.sel === d.cp && d.k === 'c' ? 'sel' : '', rsOn: s.sel === d.cp && d.k === 'c' ? 'on' : '',
+        pick: () => this.setState({ sel: d.cp }),
+        restore: () => this.setState({ restored: i, sel: -1 })
+      };
+    });
+    const cp = s.sel;
+    const A = cp === 0 ? 0 : 1, B = cp === 0 ? 1 : 2;
+    return { items, redoCls: r >= 0 ? 'on' : '', unrestore: () => this.setState({ restored: -1 }), pairCls: cp >= 0 ? 'on' : '', stripA: this.strip(cp < 0 ? 0 : A), stripB: this.strip(cp < 0 ? 1 : B), zA: 1, zB: cp === 1 ? 1.7 : 1 };
+  }
+}
+</script>
+</body>
+</html>

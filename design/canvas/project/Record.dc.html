@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Record</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--spring:linear(0,0.006,0.025 2.8%,0.101 6.1%,0.539 18.9%,0.721 25.3%,0.849 31.5%,0.937 38.1%,0.968 41.8%,0.991 45.7%,1.006 50.1%,1.015 55%,1.017 63.5%,1.011 69.5%,1.003 84.5%,1);--snap:linear(0,0.18 5%,0.62 13%,0.94 24%,1.05 34%,1.03 44%,0.995 58%,1);--ink:#14161C;--mut:#566070;--acc:#4F46E5;--accs:#EEEEFF;--rec:#D1243A;--sh:0 1px 1px rgba(20,22,40,.04),0 4px 12px rgba(20,22,40,.06),0 22px 50px rgba(60,60,130,.16)}
+body{margin:0;font-family:Inter,-apple-system,system-ui,sans-serif;color:var(--ink);-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;padding:0;display:inline-flex;align-items:center;justify-content:center}
+button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+svg{display:block;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.tn{font-variant-numeric:tabular-nums}
+.caps{background:rgba(255,255,255,.86);backdrop-filter:blur(20px) saturate(1.4);-webkit-backdrop-filter:blur(20px) saturate(1.4);box-shadow:var(--sh),inset 0 0 0 1px rgba(255,255,255,.9),0 0 0 1px rgba(20,22,40,.06)}
+.ib{width:40px;height:40px;border-radius:99px;transition:transform .45s var(--snap),background .2s,color .2s}
+.ib:hover{background:rgba(79,70,229,.09);color:var(--acc)}.ib:active{transform:scale(.86)}
+.ib svg{width:20px;height:20px}
+.win{position:absolute;border-radius:26px;background:rgba(255,255,255,.7);box-shadow:0 20px 50px rgba(60,60,130,.14),0 0 0 1px rgba(20,22,40,.06);overflow:hidden;transition:box-shadow .6s var(--spring),transform .8s var(--spring)}
+.win.hl{box-shadow:0 0 0 4px var(--acc),0 0 0 10px rgba(79,70,229,.18),0 20px 50px rgba(60,60,130,.2);transform:scale(1.015)}
+.bar{position:absolute;border-radius:99px}
+.hud{position:absolute;left:50%;bottom:76px;transform:translateX(-50%);overflow:hidden;width:600px;height:76px;border-radius:38px;transition:width .75s var(--spring),height .75s var(--spring),border-radius .75s var(--spring)}
+.hud.count{width:76px}
+.hud.rec{width:312px;height:64px;border-radius:32px}
+.lay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;opacity:0;transform:scale(.85);pointer-events:none;transition:opacity .2s,transform .5s var(--snap)}
+.hud.idle .l-idle,.hud.count .l-count,.hud.rec .l-rec{opacity:1;transform:none;pointer-events:auto;transition:opacity .35s .18s,transform .7s .12s var(--spring)}
+.seg{position:relative;display:flex;padding:4px;border-radius:99px;background:rgba(20,22,40,.06)}
+.seg .th{position:absolute;left:4px;top:4px;width:52px;height:44px;border-radius:99px;background:#fff;box-shadow:0 1px 2px rgba(20,22,40,.12),0 4px 10px rgba(60,60,130,.14);transform:translateX(calc(var(--i) * 52px));transition:transform .65s var(--spring)}
+.seg button{position:relative;z-index:1;width:52px;height:44px;border-radius:99px;color:var(--mut);transition:color .2s,transform .4s var(--snap)}
+.seg button:active{transform:scale(.88)}.seg button.on{color:var(--acc)}
+.seg svg{width:20px;height:20px}
+.tg{height:48px;width:92px;border-radius:99px;gap:8px;color:var(--mut);background:rgba(20,22,40,.05);transition:background .3s,color .3s,transform .45s var(--snap)}
+.tg:active{transform:scale(.92)}
+.tg.on{background:var(--accs);color:var(--acc)}
+.tg svg{width:20px;height:20px}
+.lv{display:flex;gap:3px;align-items:center}
+.lv i{width:5px;height:5px;border-radius:50%;background:currentColor;opacity:.35;transition:opacity .3s}
+.tg.on .lv i{opacity:1;animation:lv 1s var(--snap) infinite}
+.tg.on .lv i:nth-child(2){animation-delay:.15s}.tg.on .lv i:nth-child(3){animation-delay:.3s}
+@keyframes lv{50%{transform:translateY(-4px) scale(1.25)}}
+.go{height:52px;padding:0 24px 0 18px;border-radius:99px;background:var(--rec);color:#fff;font-weight:600;font-size:15px;gap:10px;box-shadow:0 8px 20px rgba(209,36,58,.35);transition:transform .5s var(--snap)}
+.go:hover{transform:scale(1.04)}.go:active{transform:scale(.92)}
+.go i{width:16px;height:16px;border-radius:50%;background:#fff}
+.num{position:absolute;font-size:36px;font-weight:700;opacity:0;transform:scale(.2) rotate(-12deg);transition:opacity .2s,transform .7s var(--spring)}
+.num.on{opacity:1;transform:none}
+.pulse{width:14px;height:14px;border-radius:50%;background:var(--rec);animation:pl 1.4s ease-in-out infinite}
+.paused .pulse{animation:none;opacity:.35}
+@keyframes pl{0%,100%{box-shadow:0 0 0 0 rgba(209,36,58,.45)}50%{box-shadow:0 0 0 8px rgba(209,36,58,0)}}
+.sel{position:absolute;left:300px;top:150px;width:640px;height:380px;border-radius:24px;border:2.5px dashed var(--acc);box-sizing:border-box;box-shadow:0 0 0 2000px rgba(235,237,248,.55);opacity:0;transform:scale(1.08);pointer-events:none;transition:opacity .3s,transform .8s var(--spring)}
+.sel.on{opacity:1;transform:none}
+.hd{position:absolute;width:18px;height:18px;border-radius:50%;background:#fff;border:3px solid var(--acc);box-sizing:border-box}
+.scr{position:absolute;inset:14px;border-radius:24px;border:3px solid var(--acc);box-sizing:border-box;opacity:0;transform:scale(1.03);pointer-events:none;transition:opacity .3s,transform .8s var(--spring);box-shadow:0 0 0 8px rgba(79,70,229,.14)}
+.scr.on{opacity:1;transform:none}
+.thumb{position:absolute;right:44px;bottom:60px;width:264px;height:176px;border-radius:30px;padding:12px;box-sizing:border-box;opacity:0;transform:translate(120px,120px) scale(.3);transform-origin:100% 100%;pointer-events:none;transition:opacity .25s,transform .8s var(--spring)}
+.thumb.on{opacity:1;transform:none;pointer-events:auto}
+@media (prefers-reduced-motion:reduce){*{transition-duration:.01ms!important;transition-delay:0s!important;animation-duration:.01ms!important;animation-iteration-count:1!important}}
+</style>
+</helmet>
+<div style="position:relative;width:1440px;height:900px;border-radius:18px;overflow:hidden;background:radial-gradient(60% 70% at 15% 15%,#DDE0FF,transparent 70%),radial-gradient(50% 60% at 90% 30%,#FFE3EC,transparent 70%),radial-gradient(70% 70% at 60% 100%,#D8F0F7,transparent 70%),#F3F4FA;box-shadow:inset 0 0 0 1px rgba(20,22,40,.1)">
+  <div style="position:absolute;left:22px;top:20px;display:flex;gap:8px" aria-hidden="true"><i style="width:12px;height:12px;border-radius:50%;background:#FF6058"></i><i style="width:12px;height:12px;border-radius:50%;background:#FFBD2E"></i><i style="width:12px;height:12px;border-radius:50%;background:#28C940"></i></div>
+
+  <!-- desktop ghosts -->
+  <div class="win" style="left:110px;top:90px;width:700px;height:470px">
+    <div class="bar" style="left:28px;top:28px;width:34px;height:34px;background:#DDE0FF"></div>
+    <div class="bar" style="left:84px;top:36px;width:240px;height:18px;background:#C9CEF5"></div>
+    <div class="bar" style="left:28px;top:100px;width:420px;height:14px;background:#E4E7EF"></div>
+    <div class="bar" style="left:28px;top:128px;width:360px;height:14px;background:#E4E7EF"></div>
+    <div style="position:absolute;left:28px;top:180px;width:200px;height:240px;border-radius:24px;background:linear-gradient(160deg,#FFE3EC,#FFF3F6)"></div>
+    <div style="position:absolute;left:246px;top:180px;width:200px;height:240px;border-radius:24px;background:linear-gradient(160deg,#DDE0FF,#F1F2FF)"></div>
+    <div style="position:absolute;left:464px;top:180px;width:200px;height:240px;border-radius:24px;background:linear-gradient(160deg,#D6F0F7,#EEF9FC)"></div>
+  </div>
+  <div class="win {{ winCls }}" style="left:860px;top:170px;width:470px;height:360px">
+    <div class="bar" style="left:26px;top:26px;width:150px;height:18px;background:#1C1F2A"></div>
+    <div class="bar" style="left:26px;top:64px;width:380px;height:12px;background:#E4E7EF"></div>
+    <div class="bar" style="left:26px;top:88px;width:300px;height:12px;background:#E4E7EF"></div>
+    <div style="position:absolute;left:26px;top:132px;width:418px;height:130px;border-radius:22px;background:linear-gradient(135deg,#EEEEFF,#FFF0F5)"></div>
+    <div class="bar" style="left:26px;top:296px;width:130px;height:40px;background:var(--acc)"></div>
+  </div>
+
+  <!-- capture frames -->
+  <div class="scr {{ scrCls }}"></div>
+  <div class="sel {{ areaCls }}">
+    <div class="hd" style="left:-10px;top:-10px"></div><div class="hd" style="right:-10px;top:-10px"></div><div class="hd" style="left:-10px;bottom:-10px"></div><div class="hd" style="right:-10px;bottom:-10px"></div>
+    <div class="caps tn" style="position:absolute;left:50%;top:-18px;transform:translateX(-50%);height:32px;padding:0 14px;border-radius:99px;display:flex;align-items:center;font-size:13px;font-weight:600">1280 × 760</div>
+  </div>
+
+  <!-- HUD -->
+  <div class="caps hud {{ hudCls }}">
+    <div class="lay l-idle" style="justify-content:space-between;padding:0 14px 0 14px;gap:12px">
+      <div class="seg" style="--i:{{ srcIdx }}">
+        <span class="th"></span>
+        <button class="{{ s0 }}" aria-label="Display" onClick="{{ pickDisplay }}"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="3.5"/><path d="M9 20h6M12 16v4"/></svg></button>
+        <button class="{{ s1 }}" aria-label="Window" onClick="{{ pickWindow }}"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="4"/><path d="M3 10h18"/></svg></button>
+        <button class="{{ s2 }}" aria-label="Area" onClick="{{ pickArea }}"><svg viewBox="0 0 24 24"><path d="M4 9V6a2 2 0 0 1 2-2h3M15 4h3a2 2 0 0 1 2 2v3M20 15v3a2 2 0 0 1-2 2h-3M9 20H6a2 2 0 0 1-2-2v-3" stroke-dasharray="0.1 0"/><rect x="9" y="9" width="6" height="6" rx="2"/></svg></button>
+      </div>
+      <div style="display:flex;gap:8px">
+        <button class="tg {{ micCls }}" aria-label="Microphone" aria-pressed="{{ micOn }}" onClick="{{ toggleMic }}"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span class="lv"><i></i><i></i><i></i></span></button>
+        <button class="tg {{ sysCls }}" aria-label="System audio" aria-pressed="{{ sysOn }}" onClick="{{ toggleSys }}"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/></svg><span class="lv"><i></i><i></i><i></i></span></button>
+      </div>
+      <button class="go" onClick="{{ start }}"><i></i>Record</button>
+    </div>
+    <div class="lay l-count">
+      <span class="num tn {{ n3 }}">3</span><span class="num tn {{ n2 }}">2</span><span class="num tn {{ n1 }}">1</span>
+    </div>
+    <div class="lay l-rec {{ pausedCls }}" style="justify-content:space-between;padding:0 10px 0 22px">
+      <div style="display:flex;align-items:center;gap:12px"><span class="pulse"></span><span class="tn" style="font-size:18px;font-weight:600">{{ elapsed }}</span></div>
+      <div style="display:flex;gap:6px">
+        <button class="ib" style="background:rgba(20,22,40,.06)" aria-label="Pause" onClick="{{ pause }}"><svg viewBox="0 0 24 24" style="fill:currentColor;stroke:none;display:{{ pauseShow }}"><rect x="6" y="5" width="4" height="14" rx="1.5"/><rect x="14" y="5" width="4" height="14" rx="1.5"/></svg><svg viewBox="0 0 24 24" style="fill:currentColor;stroke:none;display:{{ playShow }}"><path d="M8 5.5v13l11-6.5z"/></svg></button>
+        <button class="ib" style="background:var(--rec);color:#fff" aria-label="Stop" onClick="{{ stop }}"><svg viewBox="0 0 24 24" style="fill:currentColor;stroke:none"><rect x="6.5" y="6.5" width="11" height="11" rx="3"/></svg></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- result thumbnail -->
+  <div class="caps thumb {{ thumbCls }}">
+    <div style="position:relative;height:108px;border-radius:20px;overflow:hidden;background:linear-gradient(135deg,#DDE0FF,#FFE3EC)">
+      <div style="position:absolute;left:14px;top:14px;width:70px;height:10px;border-radius:9px;background:rgba(20,22,40,.7)"></div>
+      <div style="position:absolute;left:14px;top:34px;width:110px;height:8px;border-radius:9px;background:rgba(255,255,255,.8)"></div>
+      <div style="position:absolute;right:14px;bottom:14px;width:60px;height:24px;border-radius:99px;background:var(--acc)"></div>
+    </div>
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-top:6px">
+      <span class="tn" style="font-weight:600;font-size:14px;padding-left:6px">{{ lastTime }}</span>
+      <div style="display:flex;gap:2px">
+        <button class="ib" aria-label="Open in editor" style="color:var(--acc)" onClick="{{ dismiss }}"><svg viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button>
+        <button class="ib" aria-label="Dismiss" onClick="{{ dismiss }}"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </div>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { mode: 'idle', n: 3, src: 0, mic: true, sys: true, el: 0, paused: false, last: 0, thumb: false };
+    this.timers = [];
+  }
+  componentDidMount() { this.iv = setInterval(() => { const s = this.state; if (s.mode === 'rec' && !s.paused) this.setState({ el: s.el + 1 }); }, 1000); }
+  componentWillUnmount() { clearInterval(this.iv); this.timers.forEach(clearTimeout); }
+  start = () => {
+    this.timers.forEach(clearTimeout);
+    this.setState({ mode: 'count', n: 3, el: 0, paused: false, thumb: false });
+    this.timers = [setTimeout(() => this.setState({ n: 2 }), 900), setTimeout(() => this.setState({ n: 1 }), 1800), setTimeout(() => this.setState({ mode: 'rec' }), 2700)];
+  };
+  stop = () => this.setState({ mode: 'idle', last: this.state.el, thumb: true });
+  renderVals() {
+    const s = this.state, on = (c) => (c ? 'on' : ''), fmt = (v) => String(Math.floor(v / 60)).padStart(2, '0') + ':' + String(v % 60).padStart(2, '0');
+    return {
+      hudCls: s.mode, winCls: s.src === 1 ? 'hl' : '', scrCls: on(s.src === 0), areaCls: on(s.src === 2), thumbCls: on(s.thumb && s.mode === 'idle'),
+      srcIdx: s.src, s0: on(s.src === 0), s1: on(s.src === 1), s2: on(s.src === 2),
+      pickDisplay: () => this.setState({ src: 0 }), pickWindow: () => this.setState({ src: 1 }), pickArea: () => this.setState({ src: 2 }),
+      micCls: on(s.mic), sysCls: on(s.sys), micOn: s.mic, sysOn: s.sys, toggleMic: () => this.setState({ mic: !s.mic }), toggleSys: () => this.setState({ sys: !s.sys }),
+      start: this.start, stop: this.stop, pause: () => this.setState({ paused: !s.paused }), dismiss: () => this.setState({ thumb: false }),
+      n3: on(s.n === 3), n2: on(s.n === 2), n1: on(s.n === 1),
+      pausedCls: s.paused ? 'paused' : '', pauseShow: s.paused ? 'none' : 'block', playShow: s.paused ? 'block' : 'none',
+      elapsed: fmt(s.el), lastTime: fmt(s.last)
+    };
+  }
+}
+</script>
+</body>
+</html>

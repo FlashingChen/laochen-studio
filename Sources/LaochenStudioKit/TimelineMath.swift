@@ -1,0 +1,473 @@
+import CoreGraphics
+import Foundation
+import LaochenCore
+import LaochenRender
+
+/// Row layout of the timeline view (points, y down). Matches the design: clips, zooms, tilt and click markers,
+/// then the two waveforms.
+enum TimelineMetrics {
+    static let height = 232.0
+    static let gutter = 48.0
+    static let rightInset = 24.0
+    static let rulerY = 12.0
+    static let clipY = 40.0, clipH = 38.0
+    static let zoomY = 86.0, zoomH = 28.0
+    static let markerCenterY = 133.0
+    static let micCenterY = 166.0, systemCenterY = 198.0, waveHalf = 13.0
+    /// The camera lane sits under the keyframe row and only exists when the project has a camera: the waveform rows
+    /// then move down by `cameraRowExtra` and the timeline grows by as much. Without a camera nothing changes.
+    static let cameraY = 150.0, cameraH = 24.0
+    static let cameraRowExtra = 34.0
+    static let edgeGrab = 7.0
+    static let minZoomDuration = 0.3
+    /// Length of a zoom made by a click on the empty zoom lane.
+    static let newZoomLength = 2.0
+    /// Pointer travel (points) that turns a press into a drag.
+    static let dragSlop = 3.0
+}
+
+/// Maps timeline seconds to view x and back. `zoom` 1 fits the whole timeline in the view.
+struct TimelineViewport: Equatable {
+    var width: Double
+    var duration: Double
+    var zoom = 1.0
+    var scrollX = 0.0
+
+    static let maxZoom = 60.0
+
+    var contentWidth: Double { max(1, width - TimelineMetrics.gutter - TimelineMetrics.rightInset) }
+    var fitPPS: Double { duration > 0 ? contentWidth / duration : 1 }
+    var pps: Double { fitPPS * zoom }
+    var maxScroll: Double { max(0, duration * pps - contentWidth) }
+
+    func x(_ t: Double) -> Double { TimelineMetrics.gutter + t * pps - scrollX }
+    func time(forX x: Double) -> Double { (x - TimelineMetrics.gutter + scrollX) / pps }
+
+    mutating func clamp() {
+        zoom = min(max(zoom, 1), Self.maxZoom)
+        scrollX = min(max(scrollX, 0), maxScroll)
+    }
+
+    /// Zooms around a view x so the time under it stays put.
+    mutating func zoom(by factor: Double, anchorX: Double) {
+        let anchorTime = time(forX: anchorX)
+        zoom *= factor
+        zoom = min(max(zoom, 1), Self.maxZoom)
+        scrollX = anchorTime * pps - (anchorX - TimelineMetrics.gutter)
+        clamp()
+    }
+
+    /// Scrolls so `t` is visible (follows the playhead during playback).
+    mutating func reveal(_ t: Double) {
+        let x = self.x(t)
+        let lo = TimelineMetrics.gutter + 24, hi = width - TimelineMetrics.rightInset - 24
+        if x < lo { scrollX += x - lo } else if x > hi { scrollX += x - hi }
+        clamp()
+    }
+}
+
+enum ZoomEdge: Equatable { case start, end }
+
+enum TimelineHit: Equatable {
+    case zoomEdge(String, ZoomEdge)
+    case zoomBody(String)
+    /// Free space on the zoom lane: a click adds a zoom, a drag draws one.
+    case zoomLane
+    case tilt(String)
+    /// Free space on the keyframe row: a click adds a tilt keyframe.
+    case tiltLane
+    case cameraEdge(String, ZoomEdge)
+    case cameraBody(String)
+    /// Free space on the camera lane: a click adds a full segment, a drag draws one.
+    case cameraLane
+    /// The badge on a detected idle stretch: a click speeds it up.
+    case idleBadge(Int)
+    /// The speed label on a sped-up clip: a click puts it back to normal speed.
+    case speedBadge(String)
+    case clip(String)
+    case empty
+}
+
+/// What the timeline shows, in timeline seconds. Built from a project (and its cursor track); no UI types.
+struct TimelineScene: Equatable {
+    struct ClipItem: Equatable {
+        var id: String
+        var start: Double, end: Double
+        var sourceStart: Double, sourceEnd: Double
+        var speed: Double
+        var isSpedUp: Bool { speed > 1.0001 }
+    }
+    struct ZoomItem: Equatable {
+        var id: String
+        /// One piece per clip the segment crosses (a cut inside a zoom splits it visually).
+        var pieces: [ClosedRange<Double>]
+        var origin: ZoomOrigin
+        var scale: Double
+        var start: Double { pieces.first?.lowerBound ?? 0 }
+        var end: Double { pieces.last?.upperBound ?? 0 }
+    }
+    struct TiltItem: Equatable { var id: String; var time: Double }
+    struct CameraItem: Equatable {
+        var id: String
+        /// One piece per clip the segment crosses, like a zoom.
+        var pieces: [ClosedRange<Double>]
+        var mode: CameraMode
+        var start: Double { pieces.first?.lowerBound ?? 0 }
+        var end: Double { pieces.last?.upperBound ?? 0 }
+    }
+    /// A stretch where nothing happens (no pointer or key input), not yet sped up or cut.
+    struct IdleItem: Equatable {
+        var start: Double, end: Double
+        var sourceStart: Double, sourceEnd: Double
+    }
+
+    var duration: Double
+    var clips: [ClipItem]
+    /// Timeline times where the source jumps (a cut).
+    var cuts: [Double]
+    var zooms: [ZoomItem]
+    var tilts: [TiltItem]
+    var clicks: [Double]
+    var keys: [Double]
+    var idle: [IdleItem] = []
+    /// The camera lane: only when the project has a camera source (the lane is absent otherwise).
+    var hasCamera = false
+    var cameras: [CameraItem] = []
+
+    /// How far the rows under the camera lane move down (0 without a camera).
+    var rowShift: Double { hasCamera ? TimelineMetrics.cameraRowExtra : 0 }
+    var height: Double { TimelineMetrics.height + rowShift }
+    var micCenterY: Double { TimelineMetrics.micCenterY + rowShift }
+    var systemCenterY: Double { TimelineMetrics.systemCenterY + rowShift }
+
+    static func build(project p: Project, track: CursorTrack?) -> TimelineScene {
+        let map = p.timeMap
+        let clips = map.segments.map {
+            ClipItem(id: $0.clipId, start: $0.timelineStart, end: $0.timelineEnd,
+                     sourceStart: $0.sourceStart, sourceEnd: $0.sourceEnd, speed: $0.speed)
+        }
+        var cuts: [Double] = []
+        for (a, b) in zip(map.segments, map.segments.dropFirst()) where abs(b.sourceStart - a.sourceEnd) > 1e-6 {
+            cuts.append(a.timelineEnd)
+        }
+        let zooms: [ZoomItem] = p.zoomSegments.sorted { $0.start < $1.start }.compactMap { z in
+            let spans = map.spans(forSource: z.start, z.end)
+            guard !spans.isEmpty else { return nil }
+            return ZoomItem(id: z.id, pieces: spans.map { $0.timelineStart...$0.timelineEnd }, origin: z.origin, scale: z.scale)
+        }
+        let tilts: [TiltItem] = p.tiltKeyframes.sorted { $0.time < $1.time }.compactMap { k in
+            guard case .at(let t, _, _) = map.timeline(forSource: k.time) else { return nil }
+            return TiltItem(id: k.id, time: t)
+        }
+        var clicks: [Double] = [], keys: [Double] = []
+        for e in track?.events ?? [] {
+            switch e.type {
+            case .click where e.state != "up":
+                if case .at(let t, _, _) = map.timeline(forSource: e.t) { clicks.append(t) }
+            case .key:
+                if case .at(let t, _, _) = map.timeline(forSource: e.t) { keys.append(t) }
+            default: break
+            }
+        }
+        var idle: [IdleItem] = []
+        if let track, let plan = try? p.idlePlan(track: track, params: IdleParameters()) {
+            idle = plan.ranges.compactMap { r in
+                guard let a = r.timelineStart, let b = r.timelineEnd else { return nil }
+                return IdleItem(start: a, end: b, sourceStart: r.sourceStart, sourceEnd: r.sourceEnd)
+            }
+        }
+        let cameras: [CameraItem] = p.sources.camera == nil ? [] : p.camera.segments.sorted { $0.start < $1.start }.compactMap { c in
+            let spans = map.spans(forSource: c.start, c.end)
+            guard !spans.isEmpty else { return nil }
+            return CameraItem(id: c.id, pieces: spans.map { $0.timelineStart...$0.timelineEnd }, mode: c.mode)
+        }
+        return TimelineScene(duration: map.duration, clips: clips, cuts: cuts, zooms: zooms, tilts: tilts, clicks: clicks, keys: keys,
+                             idle: idle, hasCamera: p.sources.camera != nil, cameras: cameras)
+    }
+
+    // MARK: Hit testing
+
+    /// What is under `point` (view coordinates).
+    func hit(at point: CGPoint, viewport v: TimelineViewport) -> TimelineHit {
+        let y = Double(point.y), px = Double(point.x)
+        if y >= TimelineMetrics.zoomY - 4, y <= TimelineMetrics.zoomY + TimelineMetrics.zoomH + 4 {
+            // Edges win over the body so a short segment can still be resized.
+            for z in zooms {
+                let a = v.x(z.start), b = v.x(z.end)
+                guard px >= a - TimelineMetrics.edgeGrab, px <= b + TimelineMetrics.edgeGrab else { continue }
+                let nearStart = abs(px - a) <= TimelineMetrics.edgeGrab, nearEnd = abs(px - b) <= TimelineMetrics.edgeGrab
+                if nearStart && nearEnd { return .zoomEdge(z.id, abs(px - a) <= abs(px - b) ? .start : .end) }
+                if nearStart { return .zoomEdge(z.id, .start) }
+                if nearEnd { return .zoomEdge(z.id, .end) }
+                if z.pieces.contains(where: { px >= v.x($0.lowerBound) && px <= v.x($0.upperBound) }) { return .zoomBody(z.id) }
+            }
+            let t = v.time(forX: px)
+            if t >= 0, t <= duration { return .zoomLane }
+        }
+        if hasCamera, y >= TimelineMetrics.cameraY - 3, y <= TimelineMetrics.cameraY + TimelineMetrics.cameraH + 3 {
+            for c in cameras {
+                let a = v.x(c.start), b = v.x(c.end)
+                guard px >= a - TimelineMetrics.edgeGrab, px <= b + TimelineMetrics.edgeGrab else { continue }
+                let nearStart = abs(px - a) <= TimelineMetrics.edgeGrab, nearEnd = abs(px - b) <= TimelineMetrics.edgeGrab
+                if nearStart && nearEnd { return .cameraEdge(c.id, abs(px - a) <= abs(px - b) ? .start : .end) }
+                if nearStart { return .cameraEdge(c.id, .start) }
+                if nearEnd { return .cameraEdge(c.id, .end) }
+                if c.pieces.contains(where: { px >= v.x($0.lowerBound) && px <= v.x($0.upperBound) }) { return .cameraBody(c.id) }
+            }
+            let t = v.time(forX: px)
+            if t >= 0, t <= duration { return .cameraLane }
+        }
+        if abs(y - TimelineMetrics.markerCenterY) <= 12 {
+            var best: (TiltItem, Double)?
+            for t in tilts {
+                let d = abs(px - v.x(t.time))
+                if d <= 8, best == nil || d < best!.1 { best = (t, d) }
+            }
+            if let best { return .tilt(best.0.id) }
+            let t = v.time(forX: px)
+            if t >= 0, t <= duration { return .tiltLane }
+        }
+        if y >= TimelineMetrics.clipY, y <= TimelineMetrics.clipY + TimelineMetrics.clipH {
+            for (i, item) in idle.enumerated() {
+                if let r = Self.badgeRect(x0: v.x(item.start), x1: v.x(item.end), width: Self.idleBadgeWidth), r.contains(point) {
+                    return .idleBadge(i)
+                }
+            }
+            for c in clips where c.isSpedUp {
+                if let r = Self.badgeRect(x0: v.x(c.start), x1: v.x(c.end), width: Self.speedBadgeWidth), r.contains(point) {
+                    return .speedBadge(c.id)
+                }
+            }
+            let t = v.time(forX: px)
+            if let c = clips.first(where: { t >= $0.start && t < $0.end }) ?? (t == duration ? clips.last : nil) { return .clip(c.id) }
+        }
+        return .empty
+    }
+
+    // MARK: Zoom lane
+
+    /// The free stretch of the zoom lane around `t` (between the neighbouring segments), nil on a segment.
+    func zoomGap(at t: Double) -> ClosedRange<Double>? {
+        guard t >= 0, t <= duration, !zooms.contains(where: { t > $0.start && t < $0.end }) else { return nil }
+        let lo = zooms.map(\.end).filter { $0 <= t + 1e-9 }.max() ?? 0
+        let hi = zooms.map(\.start).filter { $0 >= t - 1e-9 }.min() ?? duration
+        return lo...max(lo, hi)
+    }
+
+    /// Where a click at `t` puts a new zoom: it starts there and lasts `newZoomLength`, slid left or shortened
+    /// to fit the free stretch. Nil when there is no room for the shortest zoom.
+    func newZoomSlot(at t: Double) -> ClosedRange<Double>? {
+        guard let g = zoomGap(at: t), g.upperBound - g.lowerBound >= TimelineMetrics.minZoomDuration - 1e-9 else { return nil }
+        let len = min(TimelineMetrics.newZoomLength, g.upperBound - g.lowerBound)
+        let start = min(max(t, g.lowerBound), g.upperBound - len)
+        return start...(start + len)
+    }
+
+    /// A zoom drawn by dragging from `a` to `b`, kept inside the free stretch where the drag began.
+    func newZoomSlot(from a: Double, to b: Double) -> ClosedRange<Double>? {
+        guard let g = zoomGap(at: a) else { return nil }
+        let lo = max(min(a, b), g.lowerBound), hi = min(max(a, b), g.upperBound)
+        guard hi - lo >= TimelineMetrics.minZoomDuration - 1e-9 else { return nil }
+        return lo...hi
+    }
+
+    /// The op adding a zoom over a timeline range, looking at `center`.
+    static func addZoomOps(_ slot: ClosedRange<Double>, center: [Double], scale: Double = 2) -> [EditOp] {
+        [.zoomAdd(ZoomAddOp(start: slot.lowerBound, end: slot.upperBound, at: center, scale: scale, origin: .manual))]
+    }
+
+    /// Ops moving a whole segment so it starts at timeline time `t`, keeping its source length, clamped between
+    /// its neighbours and the source. Nil when the time is not on the timeline.
+    static func moveOps(project p: Project, zoomId: String, toTimelineStart t: Double) -> [EditOp]? {
+        guard let z = p.zoomSegments.first(where: { $0.id == zoomId }),
+              let loc = p.timeMap.source(forTimeline: min(max(t, 0), p.timelineDuration), edge: .start) else { return nil }
+        let len = z.end - z.start
+        let others = p.zoomSegments.filter { $0.id != zoomId }
+        let prevEnd = others.filter { $0.end <= z.start + 1e-9 }.map(\.end).max() ?? 0
+        let nextStart = others.filter { $0.start >= z.end - 1e-9 }.map(\.start).min() ?? p.sources.screen.duration
+        guard nextStart - prevEnd >= len - 1e-9 else { return nil }
+        let s = min(max(loc.source, prevEnd), nextStart - len)
+        return [.zoomUpdate(ZoomUpdateOp(id: zoomId, start: s, end: s + len, source: true))]
+    }
+
+    /// Candidate ops for dragging a zoom edge to a timeline time, clamped so segments never overlap
+    /// and keep a minimum length. Nil when the time is not on the timeline.
+    static func resizeOps(project p: Project, zoomId: String, edge: ZoomEdge, toTimeline t: Double) -> [EditOp]? {
+        guard let z = p.zoomSegments.first(where: { $0.id == zoomId }),
+              let loc = p.timeMap.source(forTimeline: min(max(t, 0), p.timelineDuration), edge: edge == .start ? .start : .end) else { return nil }
+        let others = p.zoomSegments.filter { $0.id != zoomId }
+        let prevEnd = others.filter { $0.end <= z.start + 1e-9 }.map(\.end).max() ?? 0
+        let nextStart = others.filter { $0.start >= z.end - 1e-9 }.map(\.start).min() ?? p.sources.screen.duration
+        let minLen = TimelineMetrics.minZoomDuration
+        switch edge {
+        case .start:
+            let v = min(max(loc.source, prevEnd), z.end - minLen)
+            return [.zoomUpdate(ZoomUpdateOp(id: zoomId, start: v, source: true))]
+        case .end:
+            let v = max(min(loc.source, nextStart), z.start + minLen)
+            return [.zoomUpdate(ZoomUpdateOp(id: zoomId, end: v, source: true))]
+        }
+    }
+
+    // MARK: Camera lane
+
+    /// The free stretch of the camera lane around `t` (between the neighbouring segments), nil on a segment.
+    func cameraGap(at t: Double) -> ClosedRange<Double>? {
+        guard hasCamera, t >= 0, t <= duration, !cameras.contains(where: { t > $0.start && t < $0.end }) else { return nil }
+        let lo = cameras.map(\.end).filter { $0 <= t + 1e-9 }.max() ?? 0
+        let hi = cameras.map(\.start).filter { $0 >= t - 1e-9 }.min() ?? duration
+        return lo...max(lo, hi)
+    }
+
+    /// Where a click at `t` puts a new full segment: it starts there and lasts `CameraLane.newLength`, slid left or
+    /// shortened to fit the free stretch. Nil when there is no room for the shortest segment.
+    func newCameraSlot(at t: Double) -> ClosedRange<Double>? {
+        guard let g = cameraGap(at: t), g.upperBound - g.lowerBound >= CameraLane.minLength - 1e-9 else { return nil }
+        let len = min(CameraLane.newLength, g.upperBound - g.lowerBound)
+        let start = min(max(t, g.lowerBound), g.upperBound - len)
+        return start...(start + len)
+    }
+
+    /// A segment drawn by dragging from `a` to `b`, kept inside the free stretch where the drag began.
+    func newCameraSlot(from a: Double, to b: Double) -> ClosedRange<Double>? {
+        guard let g = cameraGap(at: a) else { return nil }
+        let lo = max(min(a, b), g.lowerBound), hi = min(max(a, b), g.upperBound)
+        guard hi - lo >= CameraLane.minLength - 1e-9 else { return nil }
+        return lo...hi
+    }
+
+    // MARK: Idle and speed badges
+
+    static let idleBadgeWidth = 64.0
+    static let speedBadgeWidth = 40.0
+
+    /// A badge centred on a clip-row span, or nil when the span is too narrow to show it.
+    static func badgeRect(x0: Double, x1: Double, width: Double) -> CGRect? {
+        guard x1 - x0 >= width + 8 else { return nil }
+        return CGRect(x: (x0 + x1) / 2 - width / 2, y: TimelineMetrics.clipY + TimelineMetrics.clipH / 2 - 9, width: width, height: 18)
+    }
+
+    /// Speeds an idle stretch up (the `edit idle` default factor), one undo step.
+    static func speedUpOps(_ item: IdleItem) -> [EditOp] {
+        [.speed(SpeedOp(start: item.sourceStart, end: item.sourceEnd, factor: IdleParameters().factor, source: true))]
+    }
+
+    /// Puts a sped-up clip back to normal speed.
+    static func normalSpeedOps(_ clip: ClipItem) -> [EditOp] {
+        [.speed(SpeedOp(start: clip.sourceStart, end: clip.sourceEnd, factor: 1, source: true))]
+    }
+
+    // MARK: Filmstrip
+
+    struct FilmTile: Equatable {
+        /// View x range of the tile (the last one of a clip may be cut short).
+        var x0: Double, x1: Double
+        /// The source frame shown, quantized to 0.1 s so tiles reuse thumbnails while scrolling.
+        var sourceMillis: Int
+    }
+
+    /// Thumbnail tiles of a clip, anchored at the clip's start so they do not swim while scrolling, limited to
+    /// the visible x range. Each shows the source frame under its middle.
+    static func filmTiles(clip c: ClipItem, viewport v: TimelineViewport, tileWidth w: Double,
+                          visibleX: ClosedRange<Double>) -> [FilmTile] {
+        let a = v.x(c.start), b = v.x(c.end)
+        guard w > 1, b > a else { return [] }
+        var tiles: [FilmTile] = []
+        var k = max(0, Int(((visibleX.lowerBound - a) / w).rounded(.down)))
+        while true {
+            let x0 = a + Double(k) * w
+            guard x0 < b, x0 <= visibleX.upperBound else { break }
+            let x1 = min(x0 + w, b)
+            let t = min(max(v.time(forX: (x0 + min(x0 + w, b)) / 2), c.start), c.end)
+            let s = min(max(c.sourceStart + (t - c.start) * c.speed, c.sourceStart), c.sourceEnd)
+            tiles.append(FilmTile(x0: x0, x1: x1, sourceMillis: Int((s * 10).rounded()) * 100))
+            k += 1
+        }
+        return tiles
+    }
+
+    /// Timeline range of a clip, for delete-with-ripple.
+    func range(ofClip id: String) -> ClosedRange<Double>? {
+        clips.first { $0.id == id }.map { $0.start...$0.end }
+    }
+
+    /// The clip containing a timeline time.
+    func clip(at t: Double) -> ClipItem? { clips.first { t >= $0.start && t < $0.end } ?? clips.last { t <= $0.end } }
+}
+
+/// Selection on the timeline: a clip, or a dragged range, plus the selected zoom segment.
+struct TimelineSelection: Equatable {
+    var clipId: String?
+    var range: ClosedRange<Double>?
+
+    var isEmpty: Bool { clipId == nil && range == nil }
+
+    /// The ripple-delete op for the selection (range wins over clip). Nil when nothing usable is selected.
+    func deleteOps(scene: TimelineScene) -> [EditOp]? {
+        if let r = range, r.upperBound - r.lowerBound > 0.001 {
+            return [.deleteRange(DeleteRangeOp(start: r.lowerBound, end: r.upperBound, source: false, ripple: true))]
+        }
+        if let id = clipId, let r = scene.range(ofClip: id) {
+            return [.deleteRange(DeleteRangeOp(start: r.lowerBound, end: r.upperBound, source: false, ripple: true))]
+        }
+        return nil
+    }
+}
+
+/// Value to op builders shared by the sidebar, so each control is one small testable function.
+enum EditorOps {
+    static func zoomScale(_ id: String, _ v: Double) -> [EditOp] { [.zoomUpdate(ZoomUpdateOp(id: id, scale: v))] }
+    static func zoomEase(_ id: String, _ e: Ease) -> [EditOp] { [.zoomUpdate(ZoomUpdateOp(id: id, ease: e))] }
+
+    /// Sets a segment's length by moving its end (source seconds), within the next segment and the source.
+    static func zoomDuration(_ p: Project, id: String, seconds: Double) -> [EditOp]? {
+        guard let z = p.zoomSegments.first(where: { $0.id == id }) else { return nil }
+        let nextStart = p.zoomSegments.filter { $0.id != id && $0.start >= z.end - 1e-9 }.map(\.start).min() ?? p.sources.screen.duration
+        let end = min(z.start + max(seconds, TimelineMetrics.minZoomDuration), nextStart, p.sources.screen.duration)
+        guard end - z.start >= TimelineMetrics.minZoomDuration - 1e-9 else { return nil }
+        return [.zoomUpdate(ZoomUpdateOp(id: id, end: end, source: true))]
+    }
+
+    static func camera(mirror: Bool? = nil, roundness: Double? = nil) -> [EditOp] {
+        [.cameraSet(CameraSetOp(mirror: mirror, roundness: roundness))]
+    }
+
+    /// Back to the default place and size of the window for one aspect.
+    static func cameraReset(aspect: String) -> [EditOp] {
+        [.cameraSet(CameraSetOp(aspect: aspect, reset: true))]
+    }
+
+    static func cursor(smoothing: Double? = nil, size: Double? = nil, effect: ClickEffect? = nil, visible: Bool? = nil,
+                       hideWhenIdle: Bool? = nil) -> [EditOp] {
+        [.cursorSet(CursorSetOp(smoothing: smoothing, size: size, clickEffect: effect, visible: visible, hideWhenIdle: hideWhenIdle))]
+    }
+
+    static func style(background: Background? = nil, padding: Double? = nil, radius: Double? = nil, shadow: ShadowPatch? = nil) -> [EditOp] {
+        [.styleSet(StyleSetOp(background: background, padding: padding, cornerRadius: radius, shadow: shadow))]
+    }
+
+    /// Edits the tilt keyframe nearest `source` (within `tolerance`), or adds one at `source` that starts from
+    /// the pose the card has there, so touching a slider never makes the card jump.
+    static func tilt(_ p: Project, atSource source: Double, tolerance: Double = 0.08,
+                     rotateX: Double? = nil, rotateY: Double? = nil, perspective: Double? = nil) -> [EditOp] {
+        if let k = nearestTilt(p, atSource: source, tolerance: tolerance) {
+            return [.tiltUpdate(TiltUpdateOp(id: k.id, rotateX: rotateX, rotateY: rotateY, perspective: perspective, source: true))]
+        }
+        let base = TiltTrack(keyframes: p.tiltKeyframes).state(atSource: source)
+        return [.tiltAdd(TiltAddOp(time: source, rotateX: rotateX ?? base.rotateX, rotateY: rotateY ?? base.rotateY,
+                                   rotateZ: base.rotateZ, perspective: perspective ?? base.perspective, source: true))]
+    }
+
+    static func nearestTilt(_ p: Project, atSource s: Double, tolerance: Double) -> TiltKeyframe? {
+        p.tiltKeyframes.filter { abs($0.time - s) <= tolerance }.min { abs($0.time - s) < abs($1.time - s) }
+    }
+
+    /// The zoom center that follows the recorded cursor: the mean pointer position over the segment.
+    static func followCursor(track: CursorTrack, start: Double, end: Double) -> [Double]? {
+        let pts = track.events.filter { $0.t >= start && $0.t <= end && $0.hasPosition && ($0.type == .move || $0.type == .click) }
+        guard !pts.isEmpty else { return nil }
+        let x = pts.compactMap(\.nx).reduce(0, +) / Double(pts.count)
+        let y = pts.compactMap(\.ny).reduce(0, +) / Double(pts.count)
+        return [min(max(x, 0), 1), min(max(y, 0), 1)]
+    }
+}

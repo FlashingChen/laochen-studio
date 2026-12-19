@@ -20,6 +20,14 @@ echo "==> assembling $APP"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_DIR/LaochenStudio" "$APP/Contents/MacOS/LaochenStudio"
+# App icon: the layered Icon Composer file, compiled by actool into Assets.car (Liquid Glass on macOS 26+) plus
+# AppIcon.icns for macOS 15. Without Xcode's actool, the committed AppIcon.icns (scripts/make-icon.sh) is used.
+if ! xcrun actool "$ROOT/Resources/AppIcon/AppIcon.icon" --compile "$APP/Contents/Resources" --platform macosx \
+        --minimum-deployment-target 15.0 --app-icon AppIcon \
+        --output-partial-info-plist "$BUILD_DIR/AppIcon-partial.plist" >/dev/null 2>&1; then
+    echo "==> actool unavailable, using Resources/AppIcon/AppIcon.icns"
+    cp "$ROOT/Resources/AppIcon/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
+fi
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -30,6 +38,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>CFBundleName</key><string>LaochenStudio</string>
     <key>CFBundleDisplayName</key><string>Laochen Studio</string>
     <key>CFBundleExecutable</key><string>LaochenStudio</string>
+    <key>CFBundleIconFile</key><string>AppIcon</string>
+    <key>CFBundleIconName</key><string>AppIcon</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>${VERSION}</string>
     <key>CFBundleVersion</key><string>1</string>

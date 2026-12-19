@@ -7,6 +7,7 @@ macOS 15+ screen recorder and editor for people and AI agents. Native Swift 6 (s
 ```sh
 swift build                 # all targets
 swift test                  # LaochenCoreTests + LaochenIPCTests + LaochenCaptureTests + LaochenRenderTests
+scripts/make-icon.sh        # after editing Resources/AppIcon/AppIcon.icon: refresh the fallback AppIcon.icns, previews in build/icon-preview/
 scripts/build-app.sh        # build/LaochenStudio.app + build/laochen, signed with a working Apple Development identity (else ad-hoc); make app does the same
 build/laochen app status    # the CLI finds LaochenStudio.app next to itself and starts it in the background
 build/laochen render --frame 12.5 --out /tmp/f.png            # look at the PNG to check an edit

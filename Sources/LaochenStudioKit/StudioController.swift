@@ -20,9 +20,17 @@ private final class OverlayWindow: NSWindow {
 final class StudioController {
     static let shared = StudioController()
 
-    let model = AppModel()
+    let model = AppModel(recentsURL: AppModel.defaultRecentsURL)
     private(set) var editors: [String: EditorModel] = [:]
     private(set) var recordModel: RecordModel?
+    /// The window shows the project library instead of the current project.
+    private(set) var showingLibrary = false
+    @ObservationIgnored private(set) lazy var library: LibraryModel = {
+        let lib = LibraryModel(host: model)
+        lib.onOpen = { [weak self] url in self?.open(url: url) }
+        lib.onError = { [weak self] error in self?.alert(error) }
+        return lib
+    }()
 
     @ObservationIgnored private var server: IPCServer?
     @ObservationIgnored private var signalSources: [DispatchSourceSignal] = []
@@ -44,11 +52,18 @@ final class StudioController {
         model.onOpen = { [weak self] key, session in guard let self else { return }; self.editors[key] = EditorModel(session: session, host: self.model) }
         model.uiProvider = { [weak self] in self?.currentUIStatus() ?? AppModel.UIStatus() }
         model.onClose = { [weak self] key in self?.editors[key]?.shutdown(); self?.editors[key] = nil }
+        model.relocationBlocker = { [weak self] key in
+            self?.editors[key]?.agent.isRunning == true ? "助手正在编辑此项目，请先停止。" : nil
+        }
         startServer()
         installKeyMonitor()
+        launched = true
         for path in arguments where path.hasSuffix(".laochen") {
             _ = try? model.open(path: path)
         }
+        let early = pendingURLs
+        pendingURLs = []
+        for url in early { open(url: url) }
         if launchedInBackground {
             NSApp.setActivationPolicy(.accessory)
         } else {
@@ -118,20 +133,100 @@ final class StudioController {
             }
             editorWindow = w
         }
-        editorWindow?.title = currentEditor?.project.name ?? "Laochen Studio"
+        updateTitle()
+        if isLibraryVisible { library.activate() }
         editorWindow?.makeKeyAndOrderFront(nil)
         NSApp.activate()
     }
 
+    /// True when the window shows the library: asked for, or nothing is open.
+    var isLibraryVisible: Bool { showingLibrary || currentEditor == nil }
+
+    private func updateTitle() {
+        editorWindow?.title = isLibraryVisible ? "Laochen Studio" : (currentEditor?.project.name ?? "Laochen Studio")
+    }
+
+    /// Files handed over before `launch` (AppKit delivers launch documents before didFinishLaunching, when the
+    /// editor wiring does not exist yet); opened by `launch`.
+    @ObservationIgnored private var launched = false
+    @ObservationIgnored private var pendingURLs: [URL] = []
+
     func open(url: URL) {
+        guard launched else { pendingURLs.append(url); return }
         do {
             _ = try model.open(path: url.path)
+            showingLibrary = false
+            library.deactivate()
             showEditor()
         } catch {
-            let alert = NSAlert()
-            alert.messageText = (error as? LaochenError)?.message ?? error.localizedDescription
-            alert.runModal()
+            alert(error)
         }
+    }
+
+    func alert(_ error: Error) {
+        let alert = NSAlert()
+        alert.messageText = (error as? LaochenError)?.message ?? error.localizedDescription
+        if let hint = (error as? LaochenError)?.hint { alert.informativeText = hint }
+        alert.runModal()
+    }
+
+    // MARK: Library
+
+    /// Back to the project library. The open project stays open (an agent may keep editing it).
+    func showLibrary() {
+        currentEditor?.playback.pause()
+        withAnimation(Motion.fade) { showingLibrary = true }
+        library.selection = model.currentPath
+        showEditor()
+    }
+
+    /// Back to the editor of the current project, if one is open.
+    func showCurrentProject() {
+        guard currentEditor != nil else { return }
+        withAnimation(Motion.fade) { showingLibrary = false }
+        library.deactivate()
+        showEditor()
+    }
+
+    /// Closes the current project (its undo history goes) and shows the library.
+    func closeProject() {
+        guard let key = model.currentPath else { return }
+        do { _ = try model.close(path: key) } catch { alert(error); return }
+        showLibrary()
+    }
+
+    /// Renames a project from the editor title; the editor is rebuilt on the moved package at the same moment.
+    func rename(path: String, to name: String) {
+        let time = editors[path]?.playback.time
+        do {
+            let entry = try model.rename(path: path, to: name)
+            if let time { editors[entry.path]?.playback.seek(to: time) }
+            updateTitle()
+        } catch {
+            alert(error)
+        }
+    }
+
+    var recentURLs: [URL] {
+        model.recents.paths.filter { FileManager.default.fileExists(atPath: $0) }.prefix(10).map { URL(fileURLWithPath: $0) }
+    }
+
+    func dockMenu() -> NSMenu {
+        let menu = NSMenu()
+        for url in recentURLs.prefix(8) {
+            let item = NSMenuItem(title: url.deletingPathExtension().lastPathComponent, action: #selector(DockMenuTarget.openRecent(_:)), keyEquivalent: "")
+            item.target = DockMenuTarget.shared
+            item.representedObject = url
+            menu.addItem(item)
+        }
+        if !menu.items.isEmpty { menu.addItem(.separator()) }
+        let projects = NSMenuItem(title: "项目", action: #selector(DockMenuTarget.showProjects(_:)), keyEquivalent: "")
+        projects.target = DockMenuTarget.shared
+        menu.addItem(projects)
+        let record = NSMenuItem(title: "录制", action: #selector(DockMenuTarget.record(_:)), keyEquivalent: "")
+        record.target = DockMenuTarget.shared
+        menu.addItem(record)
+        return menu
     }
 
     func openPanel() {
@@ -160,6 +255,8 @@ final class StudioController {
             let rm = RecordModel(host: model)
             rm.onFinished = { [weak self] session in
                 self?.hideRecord()
+                self?.showingLibrary = false
+                self?.library.deactivate()
                 self?.showEditor()
                 _ = session
             }
@@ -315,12 +412,31 @@ final class StudioController {
 
     // MARK: Keys
 
+    /// Library keys: arrows move the selection, Return opens, Cmd-Delete trashes, Esc clears the search, then
+    /// the selection.
+    private func libraryKey(_ event: NSEvent) -> NSEvent? {
+        let lib = library
+        let mods = event.modifierFlags.intersection([.command, .control, .option])
+        switch event.keyCode {
+        case 51 where mods == .command: lib.trashSelection(); return nil
+        case 36 where mods.isEmpty && lib.renaming == nil, 76 where mods.isEmpty && lib.renaming == nil:
+            lib.openSelection(); return nil
+        case 123 where mods.isEmpty: lib.moveSelection(by: -1); return nil
+        case 124 where mods.isEmpty: lib.moveSelection(by: 1); return nil
+        case 53:
+            if !lib.query.isEmpty { lib.query = "" } else { lib.selection = nil }
+            return nil
+        default: return event
+        }
+    }
+
     /// Space plays, S splits, Delete cuts the selection. Only when no text field is being edited, so the
     /// agent message and checkpoint name fields still take typing.
     private func installKeyMonitor() {
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, event.window === self.editorWindow else { return event }
             if event.window?.firstResponder is NSText { return event }
+            if self.isLibraryVisible { return self.libraryKey(event) }
             guard event.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return event }
             guard let editor = self.currentEditor else { return event }
             if event.keyCode == 53 {
@@ -340,30 +456,19 @@ final class StudioController {
     }
 }
 
-/// The editor window's content: the open project, or a welcome with Record and Open.
+/// The editor window's content: the open project, or the project library.
 struct WindowRoot: View {
     var controller: StudioController
 
     var body: some View {
         ZStack {
-            if let editor = controller.currentEditor {
+            if !controller.showingLibrary, let editor = controller.currentEditor {
                 EditorView(model: editor).id(editor.session.package.url)
+                    .transition(.opacity)
             } else {
-                ZStack {
-                    Wallpaper()
-                    HStack(spacing: 10) {
-                        Button { controller.showRecord() } label: {
-                            Label("Record", systemImage: "record.circle").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
-                                .padding(.horizontal, 18).frame(height: 34)
-                                .background(RoundedRectangle(cornerRadius: Radius.control + 1, style: .continuous).fill(Palette.ink))
-                        }.buttonStyle(PressScale(scale: 0.97))
-                        Button { controller.openPanel() } label: {
-                            Label("Open", systemImage: "folder").font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.ink)
-                                .padding(.horizontal, 18).frame(height: 34)
-                                .background(RoundedRectangle(cornerRadius: Radius.control + 1, style: .continuous).fill(Palette.control))
-                        }.buttonStyle(PressScale(scale: 0.97))
-                    }
-                }
+                LibraryView(model: controller.library, onRecord: { controller.showRecord() }, onOpenPanel: { controller.openPanel() })
+                    .transition(.opacity)
+                    .onAppear { controller.library.activate() }
             }
         }
     }
@@ -387,6 +492,11 @@ public final class StudioAppDelegate: NSObject, NSApplicationDelegate {
         return true
     }
 
+    @MainActor
+    public func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+        StudioController.shared.dockMenu()
+    }
+
     public func application(_ application: NSApplication, open urls: [URL]) {
         MainActor.assumeIsolated { for u in urls { StudioController.shared.open(url: u) } }
     }
@@ -399,26 +509,56 @@ public struct LaochenStudioApp: App {
 
     public var body: some Scene {
         MenuBarExtra("Laochen Studio", systemImage: "record.circle") {
-            Button("Record") { StudioController.shared.showRecord() }.keyboardShortcut("r", modifiers: .command)
-            Button("Open…") { StudioController.shared.openPanel() }.keyboardShortcut("o", modifiers: .command)
-            Button("Show Editor") { StudioController.shared.showEditor() }
+            Button("录制") { StudioController.shared.showRecord() }.keyboardShortcut("r", modifiers: .command)
+            Button("打开…") { StudioController.shared.openPanel() }.keyboardShortcut("o", modifiers: .command)
+            Button("项目") { StudioController.shared.showLibrary() }
             Divider()
-            Button("Quit") { NSApp.terminate(nil) }.keyboardShortcut("q", modifiers: .command)
+            Button("退出") { NSApp.terminate(nil) }.keyboardShortcut("q", modifiers: .command)
         }
         .menuBarExtraStyle(.menu)
         .commands {
             CommandGroup(replacing: .undoRedo) {
-                Button("Undo") { StudioController.shared.undo() }.keyboardShortcut("z", modifiers: .command)
-                Button("Redo") { StudioController.shared.redo() }.keyboardShortcut("z", modifiers: [.command, .shift])
+                Button("撤销") { StudioController.shared.undo() }.keyboardShortcut("z", modifiers: .command)
+                Button("重做") { StudioController.shared.redo() }.keyboardShortcut("z", modifiers: [.command, .shift])
             }
             CommandGroup(replacing: .newItem) {
-                Button("Record") { StudioController.shared.showRecord() }.keyboardShortcut("r", modifiers: .command)
-                Button("Open…") { StudioController.shared.openPanel() }.keyboardShortcut("o", modifiers: .command)
-                Button("Export…") { StudioController.shared.export() }.keyboardShortcut("e", modifiers: .command)
+                Button("录制") { StudioController.shared.showRecord() }.keyboardShortcut("r", modifiers: .command)
+                Button("打开…") { StudioController.shared.openPanel() }.keyboardShortcut("o", modifiers: .command)
+                Menu("打开最近使用") { RecentProjectsMenu() }
+                Divider()
+                Button("项目") { StudioController.shared.showLibrary() }.keyboardShortcut("l", modifiers: [.command, .shift])
+                Button("关闭项目") { StudioController.shared.closeProject() }.keyboardShortcut("w", modifiers: [.command, .shift])
+                Divider()
+                Button("导出…") { StudioController.shared.export() }.keyboardShortcut("e", modifiers: .command)
             }
-            CommandMenu("Edit Timeline") {
-                Button("Split at Playhead") { StudioController.shared.split() }.keyboardShortcut("b", modifiers: .command)
+            CommandMenu("编辑时间轴") {
+                Button("在播放头处分割") { StudioController.shared.split() }.keyboardShortcut("b", modifiers: .command)
             }
         }
     }
+}
+
+/// Recently opened projects for the File menu.
+struct RecentProjectsMenu: View {
+    var body: some View {
+        let urls = StudioController.shared.recentURLs
+        if urls.isEmpty {
+            Text("没有最近使用的项目")
+        } else {
+            ForEach(urls, id: \.self) { url in
+                Button(url.deletingPathExtension().lastPathComponent) { StudioController.shared.open(url: url) }
+            }
+        }
+    }
+}
+
+/// Target of the Dock menu items (NSMenu needs an Objective-C target).
+@MainActor
+final class DockMenuTarget: NSObject {
+    static let shared = DockMenuTarget()
+    @objc func openRecent(_ sender: NSMenuItem) {
+        if let url = sender.representedObject as? URL { StudioController.shared.open(url: url) }
+    }
+    @objc func showProjects(_ sender: NSMenuItem) { StudioController.shared.showLibrary() }
+    @objc func record(_ sender: NSMenuItem) { StudioController.shared.showRecord() }
 }

@@ -316,7 +316,7 @@ struct RecordCommand: ParsableCommand {
                 --camera records the webcam into camera.mov, never cropped or mirrored, on the same clock (default \
                 device, or --camera <deviceID> from list-targets). The camera starts before the screen. macOS asks \
                 for Camera permission once. Without --camera the camera is never touched.
-                --out is the package path; the default is ~/Movies/Laochen Studio/Recording <date>.laochen.
+                --out is the package path; the default is <projects folder>/Recording <date>.laochen (the projects folder is ~/Movies/Laochen Studio unless changed in the app's library).
                 """
         )
         @OptionGroup var global: GlobalOptions

@@ -52,7 +52,7 @@ struct CommandChip: View {
         .offset(y: appeared ? 0 : 8)
         .onAppear { withAnimation(Motion.spring) { appeared = true } }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(chip.label), \(chip.state == .running ? "running" : chip.state == .done ? "done" : "failed")")
+        .accessibilityLabel("\(chip.label)，\(chip.state == .running ? "执行中" : chip.state == .done ? "已完成" : "失败")")
     }
 }
 
@@ -74,7 +74,7 @@ struct AgentPanel: View {
     var body: some View {
         VStack(spacing: 14) {
             ControlGroup {
-                FieldHeader(title: "Agent", value: agent.available[agent.kind] != nil ? agent.kind.displayName : nil)
+                FieldHeader(title: "助手", value: agent.available[agent.kind] != nil ? agent.kind.displayName : nil)
                 if agent.hasAnyAgent {
                     CapsuleSegmented(items: AgentKind.allCases.map {
                         SegItem(id: $0, title: nil, symbol: $0.symbol, accessibility: $0.displayName, enabled: agent.available[$0] != nil)
@@ -87,14 +87,14 @@ struct AgentPanel: View {
                                     .background(Circle().fill(Palette.ink.opacity(0.06)))
                                 Text(k.displayName).font(.system(size: 12.5, weight: .medium))
                                 Spacer()
-                                Text("Not found").font(.system(size: 11.5))
+                                Text("未找到").font(.system(size: 11.5))
                             }
                             .foregroundStyle(Palette.muted)
                             .padding(.horizontal, 6).frame(height: 32)
                             .accessibilityElement(children: .combine)
-                            .accessibilityLabel("\(k.displayName), not found")
+                            .accessibilityLabel("\(k.displayName)，未找到")
                         }
-                        IconButton(symbol: "arrow.clockwise", label: "Look again", size: 28, background: Palette.control) { agent.refreshAvailability() }
+                        IconButton(symbol: "arrow.clockwise", label: "重新检测", size: 28, background: Palette.control) { agent.refreshAvailability() }
                     }
                 }
             }
@@ -138,7 +138,7 @@ struct AgentPanel: View {
         VStack(spacing: 10) {
             HStack(spacing: 8) {
                 if agent.isRunning {
-                    PillButton(title: "Stop", symbol: "stop.fill", tint: Palette.record) { agent.stop() }
+                    PillButton(title: "停止", symbol: "stop.fill", tint: Palette.record) { agent.stop() }
                     Spinner()
                 }
                 if agent.canUndoAll {
@@ -147,28 +147,28 @@ struct AgentPanel: View {
                             .padding(.horizontal, 8).frame(height: 24)
                             .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Palette.track))
                     }
-                    IconButton(symbol: "arrow.uturn.backward", label: "Undo all agent edits", size: 28, background: Palette.control) { agent.undoAll() }
+                    IconButton(symbol: "arrow.uturn.backward", label: "撤销全部助手修改", size: 28, background: Palette.control) { agent.undoAll() }
                 }
                 Spacer()
             }
             .frame(height: 28)
             HStack(spacing: 8) {
-                TextField("", text: $agent.draft, prompt: Text("Ask").foregroundStyle(Palette.muted.opacity(0.7)))
+                TextField("", text: $agent.draft, prompt: Text("输入指令...").foregroundStyle(Palette.muted.opacity(0.7)))
                     .textFieldStyle(.plain)
                     .font(.system(size: 12.5))
                     .padding(.horizontal, 10).frame(height: 32)
                     .background(RoundedRectangle(cornerRadius: Radius.control + 1, style: .continuous).fill(Palette.track))
                     .disabled(!agent.hasAnyAgent || agent.isRunning)
                     .onSubmit { agent.send() }
-                    .accessibilityLabel("Message")
+                    .accessibilityLabel("消息")
                 Button { agent.send() } label: {
                     Image(systemName: "arrow.up").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
-                        .frame(width: 32, height: 32).background(RoundedRectangle(cornerRadius: Radius.control + 1, style: .continuous).fill(Palette.ink))
+                        .frame(width: 32, height: 32).background(RoundedRectangle(cornerRadius: Radius.control + 1, style: .continuous).fill(Palette.primary))
                 }
                 .buttonStyle(PressScale())
                 .opacity(agent.canSend ? 1 : 0.4)
                 .disabled(!agent.canSend)
-                .accessibilityLabel("Send")
+                .accessibilityLabel("发送")
             }
         }
     }
@@ -176,6 +176,6 @@ struct AgentPanel: View {
     private func deltaText(_ d: Double) -> String {
         let sign = d < 0 ? "−" : "+"
         let a = abs(d)
-        return a >= 60 ? "\(sign)\(Int(a) / 60)m \(Int(a) % 60)s" : "\(sign)\(Int(a.rounded()))s"
+        return a >= 60 ? "\(sign)\(Int(a) / 60)分\(Int(a) % 60)秒" : "\(sign)\(Int(a.rounded()))秒"
     }
 }

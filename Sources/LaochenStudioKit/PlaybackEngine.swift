@@ -30,6 +30,11 @@ final class PlaybackEngine {
     /// Reduced-motion or not, playback itself must run; only decorative animation is disabled elsewhere.
     @ObservationIgnored private var wall: Double { CACurrentMediaTime() }
 
+    /// The playhead read without observation: for views that follow it on their own display link, so a playing
+    /// editor does not re-run SwiftUI bodies every frame.
+    var untrackedTime: Double { clock.time }
+    var untrackedIsPlaying: Bool { clock.isPlaying }
+
     init() {
         target.handler = { [weak self] in self?.tick() }
     }

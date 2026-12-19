@@ -1,5 +1,6 @@
 import Foundation
 import LaochenCore
+import LaochenIPC
 import Observation
 
 /// Owns every open project. The GUI will observe this; the IPC router drives it.
@@ -11,6 +12,42 @@ final class AppModel {
     let startedAt = Date()
     @ObservationIgnored lazy var recording = RecordingController(model: self)
     @ObservationIgnored let exports = ExportManager()
+    /// Recently opened projects (any folder), newest first; persisted in `recents.json`.
+    private(set) var recents: RecentProjects
+    /// Nil: recents live in memory only (snapshots, tests).
+    @ObservationIgnored let recentsURL: URL?
+    /// Bumped whenever a package is created, renamed, duplicated or trashed, so the library rescans.
+    private(set) var libraryRevision = 0
+    /// Asked before a package is moved or trashed: a reason it cannot be, or nil (the GUI refuses while its agent runs).
+    @ObservationIgnored var relocationBlocker: ((String) -> String?)?
+    /// Moves a package to the Trash and returns where it went. Tests replace it so they never fill the real Trash.
+    @ObservationIgnored var trasher: (URL) throws -> URL = { url in
+        var resulting: NSURL?
+        try FileManager.default.trashItem(at: url, resultingItemURL: &resulting)
+        return (resulting as URL?) ?? url
+    }
+
+    init(recentsURL: URL? = nil) {
+        self.recentsURL = recentsURL
+        var r = recentsURL.map(RecentProjects.load(from:)) ?? RecentProjects()
+        r.prune()
+        self.recents = r
+    }
+
+    static var defaultRecentsURL: URL { IPCPaths.supportDirectory.appendingPathComponent("recents.json") }
+
+    func noteOpened(_ key: String) { updateRecents { $0.touch(key) } }
+
+    func updateRecents(_ change: (inout RecentProjects) -> Void) {
+        var r = recents
+        change(&r)
+        guard r != recents else { return }
+        recents = r
+        if let recentsURL { r.save(to: recentsURL) }
+        onRecentsChanged?()
+    }
+
+    func libraryChanged() { libraryRevision += 1 }
     /// The GUI layer reports what it shows here (for `app status`).
     @ObservationIgnored var uiProvider: (@MainActor () -> UIStatus)?
     var ui: UIStatus { uiProvider?() ?? UIStatus() }
@@ -24,6 +61,8 @@ final class AppModel {
     /// Called when a project is opened or closed, so the GUI can build or drop its editor model.
     @ObservationIgnored var onOpen: ((String, ProjectSession) -> Void)?
     @ObservationIgnored var onClose: ((String) -> Void)?
+    /// The GUI mirrors recents into the system's Open Recent list.
+    @ObservationIgnored var onRecentsChanged: (() -> Void)?
 
     var openPaths: [String] { sessions.keys.sorted() }
 
@@ -36,6 +75,7 @@ final class AppModel {
         let key = Self.key(url)
         if let existing = sessions[key] {
             currentPath = key
+            noteOpened(key)
             return existing
         }
         let (package, project) = try ProjectPackage.open(at: URL(fileURLWithPath: key))
@@ -44,15 +84,13 @@ final class AppModel {
         sessions[key] = session
         onOpen?(key, session)
         currentPath = key
+        noteOpened(key)
         return session
     }
 
     /// Creates `<directory>/<name>.laochen` from an existing video file and opens it.
     func createProject(name: String, directory: String, fromVideo: String) async throws -> ProjectSession {
-        let trimmed = name.trimmingCharacters(in: .whitespaces)
-        guard !trimmed.isEmpty, !trimmed.contains("/"), !trimmed.hasPrefix(".") else {
-            throw LaochenError(.invalidValue, "Invalid project name \"\(name)\".", hint: "Use a plain name without slashes.")
-        }
+        let trimmed = try ProjectNaming.validate(name)
         let videoURL = URL(fileURLWithPath: fromVideo)
         let info = try await VideoProbe.probe(videoURL)
         let packageURL = URL(fileURLWithPath: directory, isDirectory: true)
@@ -65,7 +103,16 @@ final class AppModel {
             try? FileManager.default.removeItem(at: package.url)
             throw LaochenError(.ioError, "Could not copy the video into the project: \(error.localizedDescription)")
         }
+        libraryChanged()
         return try open(path: package.url.path)
+    }
+
+    /// A session's package moved from `old` to `new` (rename): re-key it, keeping it current if it was.
+    func rekey(_ old: String, to new: String) {
+        guard old != new, let s = sessions[old] else { return }
+        sessions[old] = nil
+        sessions[new] = s
+        if currentPath == old { currentPath = new }
     }
 
     func close(path: String?) throws -> String {

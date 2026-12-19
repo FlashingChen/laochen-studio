@@ -6,18 +6,22 @@ import LaochenRender
 /// Row layout of the timeline view (points, y down). Matches the design: clips, zooms, tilt and click markers,
 /// then the two waveforms.
 enum TimelineMetrics {
-    static let height = 232.0
-    static let gutter = 48.0
+    /// Without a camera lane.
+    static let height = 198.0
+    /// The track headers (icon, name, count) on the left.
+    static let gutter = 112.0
     static let rightInset = 24.0
-    static let rulerY = 12.0
-    static let clipY = 40.0, clipH = 38.0
-    static let zoomY = 86.0, zoomH = 28.0
-    static let markerCenterY = 133.0
-    static let micCenterY = 166.0, systemCenterY = 198.0, waveHalf = 13.0
-    /// The camera lane sits under the keyframe row and only exists when the project has a camera: the waveform rows
-    /// then move down by `cameraRowExtra` and the timeline grows by as much. Without a camera nothing changes.
-    static let cameraY = 150.0, cameraH = 24.0
-    static let cameraRowExtra = 34.0
+    static let rulerY = 8.0
+    /// The video row: the filmstrip on top, the mixed mic + system waveform in a strip under it.
+    static let clipY = 34.0, clipH = 66.0, filmH = 42.0
+    static let zoomY = 116.0, zoomH = 28.0
+    static let markerCenterY = 164.0
+    /// Half the height of the tallest waveform bar in the clip's wave strip.
+    static let waveHalf = 10.0
+    /// The camera lane sits under the keyframe row and only exists when the project has a camera: the timeline then
+    /// grows by `cameraRowExtra`. Without a camera nothing changes.
+    static let cameraY = 182.0, cameraH = 24.0
+    static let cameraRowExtra = 30.0
     static let edgeGrab = 7.0
     static let minZoomDuration = 0.3
     /// Length of a zoom made by a click on the empty zoom lane.
@@ -71,14 +75,14 @@ enum ZoomEdge: Equatable { case start, end }
 enum TimelineHit: Equatable {
     case zoomEdge(String, ZoomEdge)
     case zoomBody(String)
-    /// Free space on the zoom lane: a click adds a zoom, a drag draws one.
+    /// Free space on the zoom lane: hovering shows a dot, pressing and dragging draws a zoom from it.
     case zoomLane
     case tilt(String)
     /// Free space on the keyframe row: a click adds a tilt keyframe.
     case tiltLane
     case cameraEdge(String, ZoomEdge)
     case cameraBody(String)
-    /// Free space on the camera lane: a click adds a full segment, a drag draws one.
+    /// Free space on the camera lane: like the zoom lane, a drag draws a full segment.
     case cameraLane
     /// The badge on a detected idle stretch: a click speeds it up.
     case idleBadge(Int)
@@ -137,8 +141,10 @@ struct TimelineScene: Equatable {
     /// How far the rows under the camera lane move down (0 without a camera).
     var rowShift: Double { hasCamera ? TimelineMetrics.cameraRowExtra : 0 }
     var height: Double { TimelineMetrics.height + rowShift }
-    var micCenterY: Double { TimelineMetrics.micCenterY + rowShift }
-    var systemCenterY: Double { TimelineMetrics.systemCenterY + rowShift }
+    /// The wave strip at the bottom of the video row (mic and system audio mixed into one waveform).
+    static var waveRect: (y: Double, h: Double) {
+        (TimelineMetrics.clipY + TimelineMetrics.filmH, TimelineMetrics.clipH - TimelineMetrics.filmH)
+    }
 
     static func build(project p: Project, track: CursorTrack?) -> TimelineScene {
         let map = p.timeMap
@@ -263,6 +269,56 @@ struct TimelineScene: Equatable {
         return start...(start + len)
     }
 
+    /// Where a press on the empty zoom lane at `t` would anchor a new zoom (the hover dot): `t` itself when the free
+    /// stretch there can hold the shortest zoom, else nil (on a segment, or no room).
+    func zoomAnchor(at t: Double) -> Double? {
+        guard let g = zoomGap(at: t), g.upperBound - g.lowerBound >= TimelineMetrics.minZoomDuration - 1e-9 else { return nil }
+        return min(max(t, g.lowerBound), g.upperBound)
+    }
+
+    /// The camera lane's hover dot, like `zoomAnchor`.
+    func cameraAnchor(at t: Double) -> Double? {
+        guard let g = cameraGap(at: t), g.upperBound - g.lowerBound >= CameraLane.minLength - 1e-9 else { return nil }
+        return min(max(t, g.lowerBound), g.upperBound)
+    }
+
+    // MARK: Snapping
+
+    /// Times an edge snaps to while dragging: the ends of the timeline, cuts and clip edges, the playhead, other
+    /// zoom and camera segments' edges and keyframes. The dragged item's own edges are left out.
+    func snapTargets(playhead: Double?, excludingZoom zoomId: String? = nil, excludingCamera cameraId: String? = nil,
+                     excludingTilt tiltId: String? = nil) -> [Double] {
+        var out: [Double] = [0, duration]
+        if let playhead { out.append(playhead) }
+        for c in clips { out += [c.start, c.end] }
+        for z in zooms where z.id != zoomId { out += [z.start, z.end] }
+        for c in cameras where c.id != cameraId { out += [c.start, c.end] }
+        for k in tilts where k.id != tiltId { out.append(k.time) }
+        return out.sorted()
+    }
+
+    /// Pointer travel (points) within which an edge snaps.
+    static let snapDistance = 7.0
+
+    /// `t` pulled onto the nearest target within `snapDistance` points, and that target (nil: no snap).
+    static func snap(_ t: Double, to targets: [Double], viewport v: TimelineViewport) -> (time: Double, guide: Double?) {
+        guard v.pps > 0 else { return (t, nil) }
+        let limit = snapDistance / v.pps
+        guard let best = targets.min(by: { abs($0 - t) < abs($1 - t) }), abs(best - t) <= limit else { return (t, nil) }
+        return (best, best)
+    }
+
+    /// A whole segment being moved: its start or its end, whichever is nearer a target, snaps.
+    static func snapMove(start: Double, length: Double, to targets: [Double], viewport v: TimelineViewport) -> (start: Double, guide: Double?) {
+        let a = snap(start, to: targets, viewport: v), b = snap(start + length, to: targets, viewport: v)
+        switch (a.guide, b.guide) {
+        case (nil, nil): return (start, nil)
+        case (let g?, nil): return (g, g)
+        case (nil, let g?): return (g - length, g)
+        case (let ga?, let gb?): return abs(ga - start) <= abs(gb - (start + length)) ? (ga, ga) : (gb - length, gb)
+        }
+    }
+
     /// A zoom drawn by dragging from `a` to `b`, kept inside the free stretch where the drag began.
     func newZoomSlot(from a: Double, to b: Double) -> ClosedRange<Double>? {
         guard let g = zoomGap(at: a) else { return nil }
@@ -336,6 +392,17 @@ struct TimelineScene: Equatable {
         return lo...hi
     }
 
+    // MARK: Jumping between cuts
+
+    /// The next (or previous) place where the picture jumps: a clip edge, a cut, or either end of the timeline.
+    func edge(from t: Double, forward: Bool) -> Double {
+        var edges = [0, duration] + cuts
+        for c in clips { edges.append(c.start); edges.append(c.end) }
+        let sorted = Set(edges.map { ($0 * 1000).rounded() / 1000 }).filter { $0 >= 0 && $0 <= duration }.sorted()
+        if forward { return sorted.first { $0 > t + 0.01 } ?? duration }
+        return sorted.last { $0 < t - 0.01 } ?? 0
+    }
+
     // MARK: Idle and speed badges
 
     static let idleBadgeWidth = 64.0
@@ -344,7 +411,7 @@ struct TimelineScene: Equatable {
     /// A badge centred on a clip-row span, or nil when the span is too narrow to show it.
     static func badgeRect(x0: Double, x1: Double, width: Double) -> CGRect? {
         guard x1 - x0 >= width + 8 else { return nil }
-        return CGRect(x: (x0 + x1) / 2 - width / 2, y: TimelineMetrics.clipY + TimelineMetrics.clipH / 2 - 9, width: width, height: 18)
+        return CGRect(x: (x0 + x1) / 2 - width / 2, y: TimelineMetrics.clipY + TimelineMetrics.filmH / 2 - 9, width: width, height: 18)
     }
 
     /// Speeds an idle stretch up (the `edit idle` default factor), one undo step.

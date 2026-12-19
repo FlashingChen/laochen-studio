@@ -6,7 +6,7 @@ struct ProjectCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "project",
         abstract: "Create, open and inspect projects (Name.laochen packages).",
-        subcommands: [New.self, Open.self, Info.self, Tracks.self, Close.self]
+        subcommands: [New.self, Open.self, Info.self, Tracks.self, Close.self, List.self, Rename.self, Duplicate.self, Trash.self]
     )
 
     struct New: HostCommand {
@@ -50,6 +50,52 @@ struct ProjectCommand: ParsableCommand {
         )
         @OptionGroup var global: GlobalOptions
         func request() throws -> (method: String, params: JSONValue) { ("project.tracks", [:]) }
+    }
+
+    struct List: HostCommand {
+        static let configuration = CommandConfiguration(
+            commandName: "list",
+            abstract: "The project library: every package in the projects folder plus recently opened ones, newest first.",
+            discussion: "Each entry has path, name, state (ready, recording, incomplete, unreadable), modifiedAt, duration and a few counts. Packages are read, not opened."
+        )
+        @OptionGroup var global: GlobalOptions
+        @Option(name: .long, help: "List this folder instead of the app's projects folder.") var folder: String?
+        func request() throws -> (method: String, params: JSONValue) {
+            ("project.list", ["folder": folder.map { .string(absolutePath($0)) } ?? .null])
+        }
+    }
+
+    struct Rename: HostCommand {
+        static let configuration = CommandConfiguration(
+            commandName: "rename",
+            abstract: "Rename a project: its name and its package folder (<name>.laochen).",
+            discussion: "Works on the current project or --project. An open project stays open with its undo history; renaming is not itself an undo step."
+        )
+        @OptionGroup var global: GlobalOptions
+        @Argument(help: "New name.") var name: String
+        func request() throws -> (method: String, params: JSONValue) { ("project.rename", ["name": .string(name)]) }
+    }
+
+    struct Duplicate: HostCommand {
+        static let configuration = CommandConfiguration(
+            commandName: "duplicate",
+            abstract: "Copy a project next to itself as \"<name> copy\" (the copy is not opened).",
+            discussion: "Useful before trying a different edit. On APFS the source files are cloned, so the copy takes almost no space."
+        )
+        @OptionGroup var global: GlobalOptions
+        @Option(name: .long, help: "Name of the copy.") var name: String?
+        func request() throws -> (method: String, params: JSONValue) { ("project.duplicate", ["name": name.json ?? .null]) }
+    }
+
+    struct Trash: HostCommand {
+        static let configuration = CommandConfiguration(
+            commandName: "trash",
+            abstract: "Move a project package to the Trash (it can be put back from Finder).",
+            discussion: "The path is required; it is never the current project by default. An open project is closed first."
+        )
+        @OptionGroup var global: GlobalOptions
+        @Argument(help: "Path to Name.laochen.") var path: String
+        func request() throws -> (method: String, params: JSONValue) { ("project.trash", ["path": .string(absolutePath(path))]) }
     }
 
     struct Close: HostCommand {

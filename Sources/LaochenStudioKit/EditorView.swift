@@ -18,12 +18,12 @@ struct EditorView: View {
     @Bindable var model: EditorModel
     @Bindable var session: ProjectSession
 
-    /// One docked window: toolbar on top (traffic lights live in it), the stage well with the inspector on its
-    /// right, the timeline across the bottom. Flat panes split by hairlines; only popovers and sheets float.
+    /// One window on a light #F8FAFD ground: the toolbar on top (traffic lights live in it), the stage with the
+    /// inspector card on its right, the timeline card across the bottom (its own tool row, then the tracks).
     static let toolbarH: CGFloat = 52
     static let inspectorW: CGFloat = 300
-    static let timelineH: CGFloat = 232
-    static let transportH: CGFloat = 48
+    static let timelineBarH: CGFloat = 40
+    static let transportH: CGFloat = 56
 
     init(model: EditorModel) {
         self.model = model
@@ -39,13 +39,20 @@ struct EditorView: View {
                     .frame(width: Self.inspectorW)
                     .frame(maxHeight: .infinity)
                     .background(Palette.surface)
-                    .hairline(.leading)
+                    .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Palette.hairline))
+                    .padding(.trailing, 12).padding(.bottom, 12)
             }
-            TimelineRepresentable(model: model)
-                .frame(height: Self.timelineH + (model.hasCamera ? CGFloat(TimelineMetrics.cameraRowExtra) : 0))
-                .frame(maxWidth: .infinity)
-                .background(Palette.surface)
-                .hairline(.top)
+            VStack(spacing: 0) {
+                TimelineBar(model: model)
+                    .frame(height: Self.timelineBarH)
+                    .hairline(.bottom)
+                TimelineRepresentable(model: model)
+                    .frame(height: CGFloat(TimelineMetrics.height) + (model.hasCamera ? CGFloat(TimelineMetrics.cameraRowExtra) : 0))
+                    .frame(maxWidth: .infinity)
+            }
+            .background(Palette.surface)
+            .hairline(.top)
         }
         .background(Palette.chrome)
         .overlay(alignment: .topLeading) {
@@ -69,15 +76,14 @@ struct EditorView: View {
             GeometryReader { g in
                 let pad: CGFloat = 32, bottom: CGFloat = 4
                 let region = CGSize(width: max(60, g.size.width - 2 * pad), height: max(60, g.size.height - pad - bottom))
-                let aspect = (try? AspectRatio.parse(model.project.export.aspect).ratio) ?? 16.0 / 9.0
+                let aspect = (try? AspectRatio.parse(model.stageAspect).ratio) ?? 16.0 / 9.0
                 let w = min(region.width, region.height * aspect), h = w / aspect
                 ZStack {
                     preview
                         .frame(width: w, height: h)
-                        .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(Color.black.opacity(0.08)))
-                        .shadow(color: Color.black.opacity(0.10), radius: 10, y: 4)
-                        .accessibilityLabel("Preview")
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.black.opacity(0.06)))
+                        .accessibilityLabel("预览")
                     StageOverlay(model: model, size: CGSize(width: w, height: h))
                         .frame(width: w, height: h)
                 }
@@ -101,51 +107,77 @@ struct EditorView: View {
 
     // MARK: Transport
 
+    /// Aspect on the left; previous cut, play, next cut in the middle; time / duration and speed on the right.
     private var transport: some View {
         let pb = model.playback
-        return HStack(spacing: 12) {
-            Text(PlayheadClock.timecode(pb.time)).font(.system(size: 12.5, weight: .medium)).foregroundStyle(Palette.ink)
-                .frame(width: 92, alignment: .trailing)
-                .accessibilityLabel("Time")
-            Button { pb.togglePlay() } label: {
-                Image(systemName: pb.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.ink)
-                    .frame(width: 32, height: 28)
-                    .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).fill(Palette.ink.opacity(0.07)))
-                    .contentTransition(.symbolEffect(.replace))
-            }
-            .buttonStyle(PressScale())
-            .accessibilityLabel(pb.isPlaying ? "Pause" : "Play")
+        return HStack(spacing: 0) {
+            aspectMenu.frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 8) {
-                Text(PlayheadClock.timecode(pb.duration)).font(.system(size: 12.5)).foregroundStyle(Palette.muted)
-                Button { pb.cycleSpeed() } label: {
-                    Text(pb.rate == 1 ? "1×" : (pb.rate == 0.5 ? "0.5×" : "2×")).font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(pb.rate == 1 ? Palette.muted : Palette.ink)
-                        .padding(.horizontal, 6).frame(height: 20)
-                        .background(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Palette.hairline))
+                IconButton(symbol: "backward.end.fill", label: "上一个剪辑点", size: 32, tint: Palette.muted) { model.jumpCut(forward: false) }
+                Button { pb.togglePlay() } label: {
+                    Image(systemName: pb.isPlaying ? "pause.fill" : "play.fill")
+                        .font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
+                        .frame(width: 40, height: 40)
+                        .background(Circle().fill(Palette.ink))
+                        .contentTransition(.symbolEffect(.replace))
                 }
                 .buttonStyle(PressScale())
-                .accessibilityLabel("Playback speed")
+                .accessibilityLabel(pb.isPlaying ? "暂停" : "播放")
+                IconButton(symbol: "forward.end.fill", label: "下一个剪辑点", size: 32, tint: Palette.muted) { model.jumpCut(forward: true) }
             }
-            .frame(width: 92, alignment: .leading)
+            HStack(spacing: 10) {
+                HStack(spacing: 4) {
+                    // Its own view: only the label follows the playhead, not the whole editor.
+                    TimecodeLabel(playback: pb)
+                        .frame(width: 60, height: 17)
+                    Text("/ " + PlayheadClock.timecode(pb.duration)).font(.system(size: 13)).foregroundStyle(Palette.muted)
+                }
+                Button { pb.cycleSpeed() } label: {
+                    Text(pb.rate == 1 ? "1×" : (pb.rate == 0.5 ? "0.5×" : "2×")).font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(pb.rate == 1 ? Palette.muted : Palette.ink)
+                        .padding(.horizontal, 9).frame(height: 26)
+                        .background(Capsule().fill(Palette.surface))
+                        .overlay(Capsule().strokeBorder(Palette.hairline))
+                }
+                .buttonStyle(PressScale())
+                .accessibilityLabel("播放速度")
+            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
         }
         .monospacedDigit()
-        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 24)
         .frame(height: Self.transportH)
-        .overlay(alignment: .trailing) { aspectSwitch.padding(.trailing, 14) }
     }
 
     /// The output aspect, where its effect shows: the stage reshapes, export uses it (one undo step).
-    private var aspectSwitch: some View {
-        let current = AspectRatio(rawValue: model.project.export.aspect) ?? .widescreen
-        return CapsuleSegmented(items: AspectRatio.allCases.map { a in
-            SegItem(id: a, title: a.rawValue, symbol: nil,
-                    accessibility: "Aspect \(a.rawValue)")
-        }, selection: current, height: 26) { a in
-            withAnimation(Motion.spring) { model.commit("Aspect", [.outputSet(OutputSetOp(aspect: a.rawValue))]) }
+    private var aspectMenu: some View {
+        let current = AspectRatio(rawValue: model.stageAspect) ?? .widescreen
+        return Menu {
+            ForEach(AspectRatio.allCases, id: \.self) { a in
+                Button {
+                    withAnimation(Motion.spring) { model.commit("画面比例", [.outputSet(OutputSetOp(aspect: a.rawValue))]) }
+                } label: {
+                    if a == current { Label(a.rawValue, systemImage: "checkmark") } else { Text(a.rawValue) }
+                }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "aspectratio").font(.system(size: 12, weight: .medium))
+                Text(current.rawValue).font(.system(size: 12.5, weight: .medium))
+                Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(Palette.muted)
+            }
+            .foregroundStyle(Palette.ink)
+            .padding(.horizontal, 12).frame(height: 30)
+            .background(Capsule().fill(Palette.surface))
+            .overlay(Capsule().strokeBorder(Palette.hairline))
+            .contentShape(Capsule())
         }
-        .frame(width: 5 * 42 + 4)
-        .help("Aspect")
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .accessibilityLabel("画面比例 \(current.rawValue)")
+        .help("画面比例")
     }
 
     // MARK: Toolbar
@@ -153,30 +185,32 @@ struct EditorView: View {
     private var toolbar: some View {
         HStack(spacing: 6) {
             Color.clear.frame(width: 76)   // traffic lights
-            Text(model.project.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.ink).lineLimit(1)
-                .padding(.trailing, 10)
-            IconButton(symbol: "arrow.uturn.backward", label: "Undo", enabled: model.canUndo) { model.undo() }
-            IconButton(symbol: "arrow.uturn.forward", label: "Redo", enabled: model.canRedo) { model.redo() }
-            IconButton(symbol: "clock.arrow.circlepath", label: "History and checkpoints",
+            IconButton(symbol: "square.grid.2x2", label: "项目") { StudioController.shared.showLibrary() }
+            ProjectTitle(name: model.projectName) { name in
+                StudioController.shared.rename(path: AppModel.key(model.session.package.url), to: name)
+            }
+            .padding(.trailing, 4)
+            IconButton(symbol: "arrow.uturn.backward", label: "撤销", enabled: model.canUndo) { model.undo() }
+            IconButton(symbol: "arrow.uturn.forward", label: "重做", enabled: model.canRedo) { model.redo() }
+            IconButton(symbol: "clock.arrow.circlepath", label: "历史记录与检查点",
                        background: model.overlay == .history ? Palette.control : nil) {
                 model.refreshCheckpoints(); model.overlay = model.overlay == .history ? .none : .history
             }
             Spacer(minLength: 12)
             agentButton
             Button { model.openExport() } label: {
-                Text("Export").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(.white)
-                    .padding(.horizontal, 14).frame(height: 28)
-                    .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).fill(Palette.ink))
+                Label("导出", systemImage: "square.and.arrow.up").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(.white)
+                    .padding(.horizontal, 14).frame(height: 30)
+                    .background(Capsule().fill(Palette.primary))
             }
             .buttonStyle(PressScale(scale: 0.97))
             .keyboardShortcut("e", modifiers: .command)
-            .accessibilityLabel("Export")
+            .accessibilityLabel("导出")
         }
         .padding(.leading, 8).padding(.trailing, 14)
         .frame(height: Self.toolbarH)
         .frame(maxWidth: .infinity)
         .background(Palette.chrome)
-        .hairline(.bottom)
     }
 
     private var agentButton: some View {
@@ -186,16 +220,16 @@ struct EditorView: View {
             HStack(spacing: 7) {
                 // A neutral mark: the agent's own logo at toolbar size read as a warning triangle.
                 Image(systemName: "sparkles").font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.ink)
-                Text("Agent").font(.system(size: 12.5, weight: .medium)).foregroundStyle(Palette.ink)
+                Text("助手").font(.system(size: 12.5, weight: .medium)).foregroundStyle(Palette.ink)
                 if model.agent.isRunning {
                     HStack(spacing: 3) { ForEach(0..<3) { i in BobDot(running: true, delay: Double(i) * 0.12) } }
                 }
             }
-            .padding(.leading, 6).padding(.trailing, 10).frame(height: 28)
-            .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).fill(on ? Palette.ink.opacity(0.1) : Palette.control))
+            .padding(.leading, 10).padding(.trailing, 12).frame(height: 30)
+            .background(Capsule().fill(on ? Palette.accent.opacity(0.16) : Palette.control))
         }
         .buttonStyle(PressScale(scale: 0.97))
-        .accessibilityLabel("Agent")
+        .accessibilityLabel("助手")
     }
 
     // MARK: Notices
@@ -207,14 +241,14 @@ struct EditorView: View {
                     Image(systemName: "doc.badge.clock").font(.system(size: 13)).foregroundStyle(Palette.muted)
                         .padding(.leading, 10)
                     if session.pendingReload != nil {
-                        PillButton(title: "Reload", symbol: "arrow.clockwise", prominent: true) { model.reloadExternal() }
+                        PillButton(title: "重新加载", symbol: "arrow.clockwise", prominent: true) { model.reloadExternal() }
                     }
-                    IconButton(symbol: "xmark", label: "Keep my version", size: 28) { model.keepMine() }
+                    IconButton(symbol: "xmark", label: "保留当前版本", size: 28) { model.keepMine() }
                 }
                 .padding(4).glass(radius: Radius.card)
                 .transition(.opacity.combined(with: .offset(y: -6)))
                 .accessibilityElement(children: .contain)
-                .accessibilityLabel("Project file changed on disk")
+                .accessibilityLabel("磁盘上的项目文件已更改")
             }
             if let banner = model.banner {
                 Text(banner).font(.system(size: 12.5, weight: .medium)).foregroundStyle(Palette.record).lineLimit(2)
@@ -250,6 +284,52 @@ struct EditorView: View {
     }
 }
 
+/// The playhead time. An AppKit label on its own display link: a SwiftUI text bound to the time made SwiftUI lay
+/// out the whole window on every frame of playback.
+private struct TimecodeLabel: NSViewRepresentable {
+    var playback: PlaybackEngine
+
+    func makeNSView(context: Context) -> TimecodeField {
+        let f = TimecodeField(labelWithString: PlayheadClock.timecode(playback.untrackedTime))
+        f.font = .monospacedDigitSystemFont(ofSize: 13, weight: .semibold)
+        f.textColor = NSColor(Palette.ink)
+        f.alignment = .right
+        f.setAccessibilityLabel("时间")
+        f.read = { [weak playback] in playback?.untrackedTime ?? 0 }
+        return f
+    }
+
+    func updateNSView(_ f: TimecodeField, context: Context) { f.refresh() }
+}
+
+final class TimecodeField: NSTextField {
+    var read: (() -> Double)?
+    private var link: CADisplayLink?
+    private var shown = ""
+
+    // A fixed size: new text must not ask SwiftUI for a layout pass.
+    override var intrinsicContentSize: NSSize { NSSize(width: 60, height: 17) }
+    override func invalidateIntrinsicContentSize() {}
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        link?.invalidate()
+        link = nil
+        guard window != nil else { return }
+        let l = displayLink(target: self, selector: #selector(tick(_:)))
+        l.add(to: .main, forMode: .common)
+        link = l
+    }
+
+    @objc private func tick(_ l: CADisplayLink) { refresh() }
+
+    func refresh() {
+        guard let read else { return }
+        let text = PlayheadClock.timecode(read())
+        if text != shown { shown = text; stringValue = text }
+    }
+}
+
 private struct BobDot: View {
     var running: Bool
     var delay: Double
@@ -266,5 +346,40 @@ private struct BobDot: View {
         } else {
             withAnimation(nil) { up = false }
         }
+    }
+}
+
+/// The row over the timeline: split at the playhead on the left, the timeline's magnification on the right.
+private struct TimelineBar: View {
+    @Bindable var model: EditorModel
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Button { model.split() } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "scissors").font(.system(size: 12, weight: .medium))
+                    Text("分割").font(.system(size: 12.5, weight: .medium))
+                }
+                .foregroundStyle(Palette.ink)
+                .padding(.horizontal, 12).frame(height: 28)
+                .background(Capsule().fill(Palette.control))
+                .contentShape(Capsule())
+            }
+            .buttonStyle(PressScale(scale: 0.97))
+            .accessibilityLabel("在播放头处分割")
+            .help("在播放头处分割 (S)")
+            Spacer()
+            IconButton(symbol: "minus.magnifyingglass", label: "缩小时间轴", size: 28, tint: Palette.muted) {
+                model.timelineZoom = max(1, model.timelineZoom / 1.5)
+            }
+            // A log scale: each step of the slider multiplies the magnification.
+            CapsuleSlider(value: log(model.timelineZoom), range: 0...log(TimelineViewport.maxZoom), label: "时间轴缩放",
+                          onChange: { model.timelineZoom = exp($0) }, onEnd: { model.timelineZoom = exp($0) })
+                .frame(width: 120)
+            IconButton(symbol: "plus.magnifyingglass", label: "放大时间轴", size: 28, tint: Palette.muted) {
+                model.timelineZoom = min(TimelineViewport.maxZoom, model.timelineZoom * 1.5)
+            }
+        }
+        .padding(.horizontal, 16)
     }
 }

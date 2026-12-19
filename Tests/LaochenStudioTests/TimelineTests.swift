@@ -42,6 +42,24 @@ final class TimelineTests: XCTestCase {
         XCTAssertEqual(scene.duration, p.timelineDuration, accuracy: 1e-9)
     }
 
+    func testJumpBetweenCuts() throws {
+        let scene = TimelineScene.build(project: try project(), track: nil)
+        let edges = ([0, scene.duration] + scene.cuts + scene.clips.flatMap { [$0.start, $0.end] }).sorted()
+        let inner = edges.first { $0 > 0.05 && $0 < scene.duration - 0.05 }
+        XCTAssertNotNil(inner, "the sample project has a cut")
+        XCTAssertEqual(scene.edge(from: 0, forward: true), inner!, accuracy: 1e-3)
+        XCTAssertEqual(scene.edge(from: inner!, forward: false), 0, accuracy: 1e-9, "from an edge, back goes to the one before")
+        XCTAssertEqual(scene.edge(from: scene.duration, forward: true), scene.duration, accuracy: 1e-3, "stays at the end")
+        XCTAssertEqual(scene.edge(from: 0, forward: false), 0, "stays at the start")
+    }
+
+    func testWaveStripSitsInTheVideoRow() {
+        let w = TimelineScene.waveRect
+        XCTAssertEqual(w.y + w.h, TimelineMetrics.clipY + TimelineMetrics.clipH, accuracy: 1e-9)
+        XCTAssertGreaterThanOrEqual(w.h, 2 * TimelineMetrics.waveHalf)
+        XCTAssertLessThan(TimelineMetrics.clipY + TimelineMetrics.clipH, TimelineMetrics.zoomY)
+    }
+
     func testViewportMapping() {
         var v = TimelineViewport(width: 1000, duration: 10)
         XCTAssertEqual(v.x(0), TimelineMetrics.gutter, accuracy: 1e-9)
@@ -176,6 +194,42 @@ final class TimelineTests: XCTestCase {
         XCTAssertEqual(scene.newZoomSlot(from: 6, to: 20), 6...9)
         XCTAssertEqual(scene.newZoomSlot(from: 8, to: 6.5), 6.5...8, "dragging leftwards works too")
         XCTAssertNil(scene.newZoomSlot(from: 6, to: 6.1), "shorter than the minimum")
+    }
+
+    func testHoverDotOnlyWhereAZoomFits() throws {
+        let scene = TimelineScene.build(project: try project(), track: nil)
+        XCTAssertEqual(scene.zoomAnchor(at: 7), 7, "the dot sits under the pointer")
+        XCTAssertNil(scene.zoomAnchor(at: 3), "no dot on a segment")
+        XCTAssertEqual(scene.zoomAnchor(at: 5), 5, "right at a segment's end is free")
+        XCTAssertNil(scene.zoomAnchor(at: -1))
+    }
+
+    func testSnapPullsToNearbyTargetsOnly() throws {
+        let scene = TimelineScene.build(project: try project(), track: nil)
+        let v = viewport(scene)
+        let targets = scene.snapTargets(playhead: 6.5, excludingZoom: "z1")
+        XCTAssertTrue(targets.contains(6.5), "the playhead")
+        XCTAssertTrue(targets.contains(9) && targets.contains(11), "the other zoom's edges")
+        XCTAssertFalse(targets.contains(2), "the dragged zoom's own edges are not targets")
+        XCTAssertTrue(targets.contains(8), "a cut")
+        let near = 6.5 + 0.5 * TimelineScene.snapDistance / v.pps
+        XCTAssertEqual(TimelineScene.snap(near, to: targets, viewport: v).time, 6.5)
+        XCTAssertEqual(TimelineScene.snap(near, to: targets, viewport: v).guide, 6.5)
+        let far = 6.5 + 2 * TimelineScene.snapDistance / v.pps
+        XCTAssertEqual(TimelineScene.snap(far, to: targets, viewport: v).time, far, "too far: no snap")
+        XCTAssertNil(TimelineScene.snap(far, to: targets, viewport: v).guide)
+    }
+
+    func testSnapMoveUsesTheNearerEdge() throws {
+        let scene = TimelineScene.build(project: try project(), track: nil)
+        let v = viewport(scene)
+        let eps = 0.3 * TimelineScene.snapDistance / v.pps
+        // A 2 s segment whose end comes close to 9 snaps by its end.
+        let r = TimelineScene.snapMove(start: 7 - eps, length: 2, to: [9], viewport: v)
+        XCTAssertEqual(r.start, 7, accuracy: 1e-9)
+        XCTAssertEqual(r.guide, 9)
+        XCTAssertEqual(TimelineScene.snapMove(start: 5 + eps, length: 2, to: [5], viewport: v).start, 5, accuracy: 1e-9)
+        XCTAssertNil(TimelineScene.snapMove(start: 6, length: 1, to: [3], viewport: v).guide)
     }
 
     func testLaneHits() throws {

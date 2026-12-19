@@ -52,20 +52,20 @@ struct RecordHUD: View {
     private var idleLayer: some View {
         HStack(spacing: 12) {
             CapsuleSegmented(items: [
-                SegItem(id: RecordModel.Source.display, title: nil, symbol: "display", accessibility: "Display"),
-                SegItem(id: RecordModel.Source.window, title: nil, symbol: "macwindow", accessibility: "Window"),
-                SegItem(id: RecordModel.Source.area, title: nil, symbol: "viewfinder", accessibility: "Area"),
+                SegItem(id: RecordModel.Source.display, title: nil, symbol: "display", accessibility: "显示器"),
+                SegItem(id: RecordModel.Source.window, title: nil, symbol: "macwindow", accessibility: "窗口"),
+                SegItem(id: RecordModel.Source.area, title: nil, symbol: "viewfinder", accessibility: "区域"),
             ], selection: model.source, height: 32) { model.source = $0 }
                 .frame(width: 3 * 44 + 4)
             HStack(spacing: 8) {
-                audioToggle(symbol: "mic", label: "Microphone", on: model.mic, level: model.micLevel) { model.mic.toggle() }
-                audioToggle(symbol: "speaker.wave.2", label: "System audio", on: model.systemAudio, level: nil) { model.systemAudio.toggle() }
-                audioToggle(symbol: model.camera ? "video.fill" : "video", label: "Camera", on: model.camera, level: nil, bars: false) { model.camera.toggle() }
+                audioToggle(symbol: "mic", label: "麦克风", on: model.mic, level: model.micLevel) { model.mic.toggle() }
+                audioToggle(symbol: "speaker.wave.2", label: "系统声音", on: model.systemAudio, level: nil) { model.systemAudio.toggle() }
+                audioToggle(symbol: model.camera ? "video.fill" : "video", label: "摄像头", on: model.camera, level: nil, bars: false) { model.camera.toggle() }
             }
             Button { model.record() } label: {
                 HStack(spacing: 8) {
                     Circle().fill(.white).frame(width: 10, height: 10)
-                    Text("Record").font(.system(size: 13, weight: .semibold))
+                    Text("录制").font(.system(size: 13, weight: .semibold))
                 }
                 .foregroundStyle(.white).padding(.leading, 14).padding(.trailing, 16).frame(height: 36)
                 .background(RoundedRectangle(cornerRadius: Radius.control + 1, style: .continuous).fill(Palette.record))
@@ -73,7 +73,7 @@ struct RecordHUD: View {
             .buttonStyle(PressScale(scale: 0.97))
             .opacity(model.canRecord ? 1 : 0.45)
             .disabled(!model.canRecord)
-            .accessibilityLabel("Record")
+            .accessibilityLabel("录制")
         }
         .padding(.horizontal, 14)
     }
@@ -100,7 +100,7 @@ struct RecordHUD: View {
         }
         .buttonStyle(PressScale(scale: 0.97))
         .accessibilityLabel(label)
-        .accessibilityValue(on ? "on" : "off")
+        .accessibilityValue(on ? "开启" : "关闭")
         .accessibilityAddTraits(.isButton)
     }
 
@@ -119,7 +119,7 @@ struct RecordHUD: View {
                 .transition(.scale(scale: 0.2).combined(with: .opacity))
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Countdown \(countText)")
+        .accessibilityLabel("倒计时 \(countText)")
     }
 
     private var countText: String { if case .countdown(let n) = model.phase { "\(n)" } else { "" } }
@@ -132,9 +132,9 @@ struct RecordHUD: View {
             }
             Spacer()
             HStack(spacing: 6) {
-                IconButton(symbol: model.phase == .paused ? "play.fill" : "pause.fill", label: model.phase == .paused ? "Resume" : "Pause",
+                IconButton(symbol: model.phase == .paused ? "play.fill" : "pause.fill", label: model.phase == .paused ? "继续" : "暂停",
                            background: Palette.ink.opacity(0.06)) { model.togglePause() }
-                IconButton(symbol: "stop.fill", label: "Stop", tint: .white, background: Palette.record) { model.stop() }
+                IconButton(symbol: "stop.fill", label: "停止", tint: .white, background: Palette.record) { model.stop() }
             }
         }
         .padding(.leading, 22).padding(.trailing, 10)
@@ -155,7 +155,7 @@ struct RecordHUD: View {
                 Button { model.selectedDisplay = d.id } label: {
                     HStack(spacing: 6) {
                         Image(systemName: d.isMain ? "laptopcomputer" : "display").font(.system(size: 12))
-                        Text(d.name ?? "Display \(d.id)").font(.system(size: 12, weight: on ? .semibold : .medium)).lineLimit(1)
+                        Text(d.name ?? "显示器 \(d.id)").font(.system(size: 12, weight: on ? .semibold : .medium)).lineLimit(1)
                         Text(verbatim: "\(d.pixelSize.first ?? 0)×\(d.pixelSize.last ?? 0)").font(.system(size: 11)).monospacedDigit()
                             .foregroundStyle(Palette.muted)
                     }
@@ -165,7 +165,7 @@ struct RecordHUD: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(PressScale(scale: 0.97))
-                .accessibilityLabel(d.name ?? "Display \(d.id)")
+                .accessibilityLabel(d.name ?? "显示器 \(d.id)")
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
         }
@@ -229,7 +229,7 @@ struct RecordHUD: View {
     }
 
     private func title(_ k: RecordModel.Problem.Kind) -> String {
-        switch k { case .microphone: "Microphone"; case .camera: "Camera"; case .screen: "Screen recording"; case .input: "Input Monitoring"; case .other: "Error" }
+        switch k { case .microphone: "麦克风"; case .camera: "摄像头"; case .screen: "屏幕录制"; case .input: "输入监控"; case .other: "错误" }
     }
 
     private func problemCapsule(_ p: RecordModel.Problem) -> some View {
@@ -239,9 +239,9 @@ struct RecordHUD: View {
                 .padding(.leading, 8)
             Text(title(p.kind)).font(.system(size: 12.5, weight: .medium))
             if p.settingsURL != nil {
-                PillButton(title: "Open", symbol: nil, label: "Open System Settings", prominent: true) { model.fixProblem() }
+                PillButton(title: "打开", symbol: nil, label: "打开系统设置", prominent: true) { model.fixProblem() }
             }
-            IconButton(symbol: "xmark", label: "Dismiss", size: 26) { model.dismissProblem() }
+            IconButton(symbol: "xmark", label: "忽略", size: 26) { model.dismissProblem() }
         }
         .padding(4).frame(height: 38).glass(radius: Radius.card)
         .help(p.message)
@@ -301,7 +301,7 @@ struct AreaOverlayView: View {
             .animation(Motion.spring, value: model.areaRect == nil)
         }
         .ignoresSafeArea()
-        .accessibilityLabel("Capture area")
+        .accessibilityLabel("录制区域")
     }
 
     private func point(of h: AreaGeometry.Handle, in r: CGRect) -> CGPoint {

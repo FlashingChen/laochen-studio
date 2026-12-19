@@ -59,7 +59,7 @@ final class ExportModel {
     private func save(_ op: OutputSetOp) {
         settingsChanged()
         guard !loading else { return }
-        _ = try? session.apply(label: "Output", ops: [.outputSet(op)], dryRun: false, author: .user)
+        _ = try? session.apply(label: "输出设置", ops: [.outputSet(op)], dryRun: false, author: .user)
     }
 
     private func settingsChanged() {
@@ -199,7 +199,7 @@ final class ExportModel {
                     self.phase = .idle; self.progress = 0
                     return
                 case .failed:
-                    self.phase = .failed(s.error?.message ?? "Export failed.")
+                    self.phase = .failed(s.error?.message ?? "导出失败。")
                     return
                 }
                 try? await Task.sleep(for: .milliseconds(80))

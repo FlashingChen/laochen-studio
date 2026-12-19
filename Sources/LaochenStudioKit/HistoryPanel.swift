@@ -17,13 +17,13 @@ struct HistoryPanel: View {
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 8) {
-                    TextField("", text: $newName, prompt: Text("Checkpoint name").foregroundStyle(Palette.faint))
+                    TextField("", text: $newName, prompt: Text("检查点名称").foregroundStyle(Palette.faint))
                         .textFieldStyle(.plain).font(.system(size: 12.5))
                         .padding(.horizontal, 10).frame(height: 28)
                         .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).fill(Palette.track))
                         .onSubmit(add)
-                        .accessibilityLabel("Checkpoint name")
-                    PillButton(title: "Add", symbol: "flag", label: "Add checkpoint", prominent: true) { add() }
+                        .accessibilityLabel("检查点名称")
+                    PillButton(title: "添加", symbol: "flag", label: "添加检查点", prominent: true) { add() }
                 }
                 .padding(10)
                 .hairline(.bottom)
@@ -37,7 +37,10 @@ struct HistoryPanel: View {
                                     if case .checkpoint(let name) = item.kind { model.restore(checkpoint: name); selectedCheckpoint = nil }
                                 }
                             }
-                            if model.historyItems.isEmpty { Color.clear.frame(height: 40) }
+                            if model.historyItems.isEmpty {
+                                Text("暂无历史记录").font(.system(size: 12.5)).foregroundStyle(Palette.muted)
+                                    .frame(maxWidth: .infinity, minHeight: 40)
+                            }
                         }
                     }
                     .padding(6)
@@ -91,9 +94,42 @@ private struct HistoryRow: View {
         HStack(spacing: 10) {
             Image(systemName: author.symbol).font(.system(size: 10.5, weight: .medium)).foregroundStyle(author.badgeForeground)
                 .frame(width: 22, height: 22).background(Circle().fill(author.badgeBackground))
-                .accessibilityLabel(author.accessibilityName)
-            Text(item.title).font(.system(size: 12.5)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityLabel(Self.authorLabel(author))
+            Text(Self.localizedTitle(item.title)).font(.system(size: 12.5)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
             Text(timeFormatter.string(from: item.date)).font(.system(size: 11.5)).monospacedDigit().foregroundStyle(Palette.muted)
+        }
+    }
+
+    private static func authorLabel(_ author: EditAuthor) -> String {
+        switch author {
+        case .user: "我"
+        case .agent: "助手"
+        case .cli: "CLI"
+        }
+    }
+
+    private static func localizedTitle(_ title: String) -> String {
+        switch title {
+        case "Restore": "恢复"
+        case "Batch": "批量操作"
+        case "Idle": "静止片段"
+        case "Auto zoom": "自动缩放"
+        case "Split": "分割"
+        case "Cut": "剪辑"
+        case "Trim": "裁剪"
+        case "Speed": "速度"
+        case "Cursor": "光标"
+        case "Style": "样式"
+        case "Audio": "音频"
+        case "Zoom": "缩放"
+        case "Tilt": "倾斜"
+        case "Aspect": "画面比例"
+        case "Output": "输出设置"
+        case "Camera": "摄像头"
+        case "Card": "画面卡片"
+        case "Speed up idle": "加速静止片段"
+        case "Normal speed": "恢复原速"
+        default: title
         }
     }
 
@@ -109,15 +145,15 @@ private struct HistoryRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Checkpoint \(item.title)")
+            .accessibilityLabel("检查点 \(item.title)")
             Button(action: restore) {
-                Text("Restore").font(.system(size: 12, weight: .medium))
+                Text("恢复").font(.system(size: 12, weight: .medium))
                     .foregroundStyle(.white).padding(.horizontal, 10).frame(height: 24)
-                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Palette.ink))
+                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Palette.primary))
             }
             .buttonStyle(PressScale(scale: 0.97))
             .frame(width: selected ? 70 : 0).opacity(selected ? 1 : 0).clipped()
-            .accessibilityLabel("Restore")
+            .accessibilityLabel("恢复")
         }
     }
 }
@@ -140,7 +176,7 @@ private struct CheckpointCompare: View {
     private func card(title: String?, project: Project, highlight: Bool) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(title ?? "Now").font(.system(size: 12.5, weight: .semibold)).lineLimit(1)
+                Text(title ?? "当前").font(.system(size: 12.5, weight: .semibold)).lineLimit(1)
                 Spacer()
                 Text(PlayheadClock.timecode(project.timelineDuration)).font(.system(size: 11.5)).monospacedDigit().foregroundStyle(Palette.muted)
             }

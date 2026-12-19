@@ -58,13 +58,13 @@ final class AgentPanelModel {
 
     /// For snapshots only: a finished run with a few command chips.
     func loadDemo() {
-        lastRequest = "Cut the silences"
+        lastRequest = "剪掉静音片段"
         var t = AgentTranscript()
         for (i, cmd) in ["laochen checkpoint create x", "laochen project tracks --json", "laochen edit idle --mode cut", "laochen zoom regenerate", "laochen render --frame 4 --out /tmp/c.png"].enumerated() {
             t.apply(.commandStarted(id: "d\(i)", text: cmd))
             if i < 4 { t.apply(.commandFinished(id: "d\(i)", ok: true)) }
         }
-        t.apply(.result("Removed the long pauses and refreshed the zooms.", isError: false))
+        t.apply(.result("已移除长停顿并更新了缩放。", isError: false))
         transcript = t
         checkpointName = "demo"
         durationDelta = -48
@@ -77,15 +77,15 @@ final class AgentPanelModel {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard canSend, let executable = available[kind] else { return }
         guard let cli = cliLocator() else {
-            state = .failed("The laochen command line tool was not found next to the app.")
+            state = .failed("未在应用旁找到 laochen 命令行工具。")
             return
         }
         // AI-6: a checkpoint before every hand-off, so the user can always roll back.
         let f = DateFormatter()
         f.dateFormat = "HH.mm.ss"
-        let name = "before agent \(f.string(from: Date()))"
-        do { _ = try session.createCheckpoint(name: name, note: "Created before an assistant request") } catch {
-            state = .failed("Could not create a checkpoint: \((error as? LaochenError)?.message ?? error.localizedDescription)")
+        let name = "助手修改前 \(f.string(from: Date()))"
+        do { _ = try session.createCheckpoint(name: name, note: "在执行助手请求前创建") } catch {
+            state = .failed("无法创建快照：\((error as? LaochenError)?.message ?? error.localizedDescription)")
             return
         }
         checkpointName = name
@@ -149,14 +149,14 @@ final class AgentPanelModel {
         durationDelta = session.project.timelineDuration - durationBefore
         if let why = exit.launchFailure {
             transcript.finishRunning(ok: false)
-            state = .failed("Could not start \(kind.displayName): \(why)")
+            state = .failed("无法启动 \(kind.displayName)：\(why)")
         } else if exit.wasCancelled {
             transcript.finishRunning(ok: false)
             state = .cancelled
         } else if exit.status != 0 || transcript.finalIsError {
             transcript.finishRunning(ok: false)
             let detail = transcript.finalIsError ? (transcript.finalText ?? "") : stderrTail.trimmingCharacters(in: .whitespacesAndNewlines)
-            state = .failed(detail.isEmpty ? "\(kind.displayName) exited with code \(exit.status)." : detail)
+            state = .failed(detail.isEmpty ? "\(kind.displayName) 已退出，状态码 \(exit.status)。" : detail)
         } else {
             transcript.finishRunning(ok: true)
             state = .finished

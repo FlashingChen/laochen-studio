@@ -22,6 +22,9 @@ public final class SourceVideo {
     private var readerStart = 0.0
     /// A forward jump larger than this restarts the reader instead of decoding through.
     private let restartGap = 1.5
+    /// How far before a jump target a new reader starts. The decoder starts at the previous keyframe anyway; a
+    /// longer window only converts and hands over frames nobody shows (1 s cost about 50 ms more per jump).
+    private let seekBack = 0.15
     private let eps = 1e-4
 
     private init(url: URL, asset: AVURLAsset, track: AVAssetTrack, size: CGSize, duration: Double) {
@@ -51,10 +54,16 @@ public final class SourceVideo {
 
     public func frame(at time: Double) throws -> CVPixelBuffer? {
         let target = max(0, time)
-        if needsRestart(for: target) { try restart(at: target, fromZero: false) }
+        if needsRestart(for: target) { try restart(at: target, back: seekBack) }
         advance(to: target)
+        // Nothing at or before the target in the window read: the screen did not change for a while (variable
+        // frame rate). Look further back, then from the start.
         if current == nil, readerStart > 0 {
-            try restart(at: target, fromZero: true)
+            try restart(at: target, back: 4)
+            advance(to: target)
+        }
+        if current == nil, readerStart > 0 {
+            try restart(at: target, back: .infinity)
             advance(to: target)
         }
         return current?.buffer ?? pending?.buffer
@@ -70,10 +79,10 @@ public final class SourceVideo {
         return target < readerStart - eps || target - readerStart > restartGap
     }
 
-    private func restart(at target: Double, fromZero: Bool) throws {
+    private func restart(at target: Double, back: Double) throws {
         reader?.cancelReading()
         reader = nil; output = nil; current = nil; pending = nil; exhausted = false
-        let start = fromZero ? 0 : max(0, target - 1.0)
+        let start = max(0, target - back)
         readerStart = start
         let r: AVAssetReader
         do { r = try AVAssetReader(asset: asset) } catch {

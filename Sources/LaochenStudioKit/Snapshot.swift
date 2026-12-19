@@ -9,7 +9,7 @@ import SwiftUI
 ///
 /// Camera: `--select camera-window|camera|<segment id>` selects the small window or a camera segment, `--tab camera`
 /// opens its tab, `--time` puts the playhead (and the stage) at a moment, `--stage-aspect 3:4` the stage aspect.
-/// Views: editor, agent, history, export, record-idle, record-countdown, record-recording, record-camera (HUD with the camera
+/// Views: library (`--folder <dir>`, optional `--select <name>`, `--query`), editor, agent, history, export, record-idle, record-countdown, record-recording, record-camera (HUD with the camera
 /// toggle on and a stand-in picture), camera-preview (the floating preview alone).
 /// The live Metal preview does not render offscreen, so the stage shows a still from the same renderer
 /// (`ProjectRenderer.renderBGRA`) instead.
@@ -66,7 +66,15 @@ enum SnapshotTool {
         let host = AppModel()
         var root: AnyView
 
-        if view == "camera-preview" {
+        if view == "library" {
+            // `--folder <dir>`: the library of that folder (the person's own projects folder is never read).
+            guard let folder = option("--folder", args) else { throw LaochenError(.missingArgument, "--folder is required.") }
+            let lib = LibraryModel(host: host, folder: URL(fileURLWithPath: folder, isDirectory: true))
+            await lib.loadNow()
+            if let sel = option("--select", args) { lib.selection = lib.entries.first { $0.name == sel }?.path }
+            if let q = option("--query", args) { lib.query = q }
+            root = AnyView(LibraryView(model: lib, onRecord: {}, onOpenPanel: {}))
+        } else if view == "camera-preview" {
             root = AnyView(ZStack { Wallpaper(); CameraPreviewBubble(content: .placeholder) })
         } else if view.hasPrefix("record") {
             let rm = RecordModel(host: host)
@@ -140,6 +148,15 @@ enum SnapshotTool {
                     if phase == "busy" { ex.setSnapshotPhase(.running, progress: 0.62) }
                     if phase == "done" { ex.setSnapshotPhase(.done, progress: 1) }
                 }
+            }
+            // `--timeline-dot 7`, `--timeline-draft 6,8.5`, `--timeline-guide 8.5`, `--timeline-hover z2`.
+            let dot = option("--timeline-dot", args).flatMap(Double.init)
+            let draft = option("--timeline-draft", args).map { $0.split(separator: ",").compactMap { Double($0) } }
+            let guide = option("--timeline-guide", args).flatMap(Double.init)
+            let hover = option("--timeline-hover", args)
+            if dot != nil || draft != nil || guide != nil || hover != nil {
+                TimelineCanvasView.snapshotPose = .init(dot: dot, draft: draft.flatMap { $0.count == 2 ? $0[0]...$0[1] : nil },
+                                                        guide: guide, hover: hover)
             }
             root = AnyView(EditorView(model: editor))
         }

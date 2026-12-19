@@ -7,17 +7,23 @@ import MetalKit
 
 /// Draws the preview into an MTKView with the one renderer (`ProjectRenderer`): compose at the playhead,
 /// fetch the source frame, encode into the drawable. Everything visual comes from `FrameComposer`.
+///
+/// The work runs on `PreviewWorker`'s serial queue, never on the main thread: a jump in the video (skimming,
+/// scrubbing) decodes from the previous keyframe, 50-120 ms for a Retina HEVC recording, and must not freeze the
+/// pointer or the timeline. Requests coalesce: while a frame is being made only the newest request waits.
 @MainActor
-final class PreviewController: NSObject, MTKViewDelegate {
+final class PreviewController: NSObject {
     private weak var view: MTKView?
-    private var renderer: ProjectRenderer?
+    private var worker: PreviewWorker?
     private var opening = false
     private var project: Project
     private var cursorTrack: CursorTrack?
+    private var revision = 0
     private let packageURL: URL
     private let timeProvider: @MainActor () -> Double
     private(set) var failure: String?
     var onFailure: (@MainActor (String?) -> Void)?
+    private var sizeObserver: NSObjectProtocol?
 
     init(project: Project, packageURL: URL, cursorTrack: CursorTrack?, timeProvider: @escaping @MainActor () -> Double) {
         self.project = project
@@ -35,22 +41,36 @@ final class PreviewController: NSObject, MTKViewDelegate {
         view.isPaused = true
         view.enableSetNeedsDisplay = false
         view.autoResizeDrawable = true
-        view.delegate = self
+        view.delegate = nil
         (view.layer as? CAMetalLayer)?.isOpaque = false
+        (view.layer as? CAMetalLayer)?.maximumDrawableCount = 3
+        view.postsFrameChangedNotifications = true
+        sizeObserver = NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: view, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.redraw() }
+        }
         openRenderer()
     }
 
     func update(project: Project, cursorTrack: CursorTrack?) {
         self.project = project
         self.cursorTrack = cursorTrack
-        renderer?.update(project: project, cursorTrack: cursorTrack)
+        revision += 1
         redraw()
     }
 
-    func redraw() { view?.draw() }
+    /// Asks for a frame at the current time. Cheap: the frame is made on the worker queue.
+    func redraw() {
+        guard let worker, let view, let layer = view.layer as? CAMetalLayer else { return }
+        let scale = view.window?.backingScaleFactor ?? 2
+        let size = CGSize(width: (view.bounds.width * scale).rounded(), height: (view.bounds.height * scale).rounded())
+        guard size.width >= 2, size.height >= 2 else { return }
+        if layer.drawableSize != size { layer.drawableSize = size }
+        let t = min(max(timeProvider(), 0), max(project.timelineDuration, 0))
+        worker.request(.init(time: t, size: size, revision: revision, project: project, cursorTrack: cursorTrack, layer: LayerRef(layer)))
+    }
 
     private func openRenderer() {
-        guard renderer == nil, !opening else { return }
+        guard worker == nil, !opening else { return }
         opening = true
         let p = project, url = packageURL, track = cursorTrack
         Task { [weak self] in
@@ -58,8 +78,7 @@ final class PreviewController: NSObject, MTKViewDelegate {
                 let r = try await ProjectRenderer.open(project: p, packageURL: url, cursorTrack: track)
                 guard let self else { return }
                 self.opening = false
-                r.update(project: self.project, cursorTrack: self.cursorTrack)
-                self.renderer = r
+                self.worker = PreviewWorker(renderer: r)
                 self.failure = nil
                 self.onFailure?(nil)
                 self.redraw()
@@ -72,27 +91,67 @@ final class PreviewController: NSObject, MTKViewDelegate {
             }
         }
     }
+}
 
-    // MARK: MTKViewDelegate
+/// A CAMetalLayer handed to the worker queue (getting a drawable and presenting are fine off the main thread).
+struct LayerRef: @unchecked Sendable {
+    let layer: CAMetalLayer
+    init(_ layer: CAMetalLayer) { self.layer = layer }
+}
 
-    nonisolated func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {
-        MainActor.assumeIsolated { self.redraw() }
+/// Owns the preview's `ProjectRenderer` (not thread-safe) and uses it only on its serial queue.
+final class PreviewWorker: @unchecked Sendable {
+    struct Job: Sendable {
+        var time: Double
+        var size: CGSize
+        var revision: Int
+        var project: Project
+        var cursorTrack: CursorTrack?
+        var layer: LayerRef
     }
 
-    nonisolated func draw(in view: MTKView) {
-        MainActor.assumeIsolated { self.drawFrame(in: view) }
+    private let renderer: ProjectRenderer
+    private let queue = DispatchQueue(label: "laochen.preview", qos: .userInteractive)
+    private let lock = NSLock()
+    private var pending: Job?
+    private var busy = false
+    private var appliedRevision = -1
+
+    init(renderer: ProjectRenderer) { self.renderer = renderer }
+
+    func request(_ job: Job) {
+        lock.lock()
+        pending = job
+        let start = !busy
+        busy = true
+        lock.unlock()
+        if start { queue.async { self.drain() } }
     }
 
-    private func drawFrame(in view: MTKView) {
-        guard let renderer, let ctx = MetalContext.shared else { return }
-        let size = view.drawableSize
-        guard size.width >= 2, size.height >= 2, let drawable = view.currentDrawable else { return }
-        let canvas = CanvasSize(width: Int(size.width), height: Int(size.height))
-        let t = min(max(timeProvider(), 0), max(project.timelineDuration, 0))
+    private func drain() {
+        while true {
+            lock.lock()
+            guard let job = pending else { busy = false; lock.unlock(); return }
+            pending = nil
+            lock.unlock()
+            autoreleasepool { render(job) }
+        }
+    }
+
+    private func render(_ job: Job) {
+        guard let ctx = MetalContext.shared else { return }
+        if job.revision != appliedRevision {
+            renderer.update(project: job.project, cursorTrack: job.cursorTrack)
+            appliedRevision = job.revision
+        }
+        let canvas = CanvasSize(width: Int(job.size.width), height: Int(job.size.height))
         do {
-            let description = try renderer.compose(timelineTime: t, canvas: canvas)
+            let description = try renderer.compose(timelineTime: job.time, canvas: canvas)
             let frame = try renderer.video.frame(at: description.sourceTime)
-            guard let cb = ctx.queue.makeCommandBuffer() else { return }
+            var cameraBuffer: CVPixelBuffer?
+            if description.webcam != nil { cameraBuffer = try? renderer.cameraVideo?.frame(at: description.sourceTime) }
+            // Only now take a drawable: holding one through a slow decode would starve the layer.
+            guard let drawable = job.layer.layer.nextDrawable(), let cb = ctx.queue.makeCommandBuffer() else { return }
             var hold: CVMetalTexture?
             var sourceTexture: MTLTexture?
             if let frame {
@@ -100,16 +159,15 @@ final class PreviewController: NSObject, MTKViewDelegate {
                 sourceTexture = tex; hold = cv
             }
             var cameraFrame: (MTLTexture, CVMetalTexture)?
-            if description.webcam != nil, let buffer = try? renderer.cameraVideo?.frame(at: description.sourceTime) {
-                cameraFrame = try renderer.sourceTexture(for: buffer)
-            }
+            if let cameraBuffer { cameraFrame = try renderer.sourceTexture(for: cameraBuffer) }
+            guard drawable.texture.width == canvas.width, drawable.texture.height == canvas.height else { return }
             try renderer.encode(description, source: sourceTexture, camera: cameraFrame?.0, target: drawable.texture, commandBuffer: cb)
             let keepAlive = TextureHold(hold, cameraFrame?.1)
             cb.addCompletedHandler { _ in withExtendedLifetime(keepAlive) {} }
             cb.present(drawable)
             cb.commit()
         } catch {
-            // A failed frame is skipped; the next tick tries again.
+            // A failed frame is skipped; the next request tries again.
         }
     }
 }

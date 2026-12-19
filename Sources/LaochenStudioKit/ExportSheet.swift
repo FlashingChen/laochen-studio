@@ -64,7 +64,7 @@ struct ExportSheet: View {
                 .font(.system(size: 11)).monospacedDigit().foregroundStyle(Palette.muted)
                 .lineLimit(1).minimumScaleFactor(0.7)
                 .frame(width: max(w, Self.captionWidth))
-                .accessibilityLabel("\(a.rawValue), \(c.width) by \(c.height)")
+                .accessibilityLabel("\(a.rawValue)，\(c.width) × \(c.height)")
         }
         .frame(width: max(w, Self.captionWidth), height: h + 26, alignment: .top)
         .transition(.opacity)
@@ -75,7 +75,7 @@ struct ExportSheet: View {
             HStack {
                 Spacer()
                 // While exporting, Cancel is the way out (closing would hide a running export).
-                IconButton(symbol: "xmark", label: "Close export", size: 26) { onClose() }
+                IconButton(symbol: "xmark", label: "关闭导出", size: 26) { onClose() }
                     .opacity(export.isBusy ? 0 : 1).allowsHitTesting(!export.isBusy)
             }
             Spacer(minLength: 0)
@@ -89,8 +89,8 @@ struct ExportSheet: View {
                     SegItem(id: $0, title: $0.title, symbol: nil, accessibility: $0.title)
                 }, selection: export.resolution, height: 28) { export.resolution = $0 }.frame(width: 3 * 80 + 4))
                 row("speedometer", CapsuleSegmented(items: [
-                    SegItem(id: 30, title: "30", symbol: nil, accessibility: "30 fps"),
-                    SegItem(id: 60, title: "60", symbol: nil, accessibility: "60 fps"),
+                    SegItem(id: 30, title: "30", symbol: nil, accessibility: "30 帧/秒"),
+                    SegItem(id: 60, title: "60", symbol: nil, accessibility: "60 帧/秒"),
                 ], selection: export.fps, height: 28) { export.fps = $0 }.frame(width: 2 * 80 + 4))
             }
             .disabled(export.isBusy)
@@ -122,7 +122,7 @@ struct ExportSheet: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(PressScale(scale: 0.97))
-                .accessibilityLabel("Export \(a.rawValue)")
+                .accessibilityLabel("导出 \(a.rawValue)")
                 .accessibilityAddTraits(on ? .isSelected : [])
                 .help(a.rawValue)
             }
@@ -157,7 +157,7 @@ struct ExportSheet: View {
         }
         .padding(.horizontal, 4)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Estimated size \(t.number) \(t.unit)")
+        .accessibilityLabel("预计大小 \(t.number) \(t.unit)")
     }
 
     private var exportButton: some View {
@@ -167,7 +167,7 @@ struct ExportSheet: View {
                 if export.phase == .running {
                     GeometryReader { g in
                         ZStack(alignment: .leading) {
-                            Rectangle().fill(Palette.ink).frame(width: max(0, g.size.width * export.progress))
+                            Rectangle().fill(Palette.primary).frame(width: max(0, g.size.width * export.progress))
                                 .animation(Motion.snap, value: export.progress)
                             Text("\(Int(export.progress * 100))%").font(.system(size: 12.5, weight: .medium)).monospacedDigit()
                                 .foregroundStyle(.white).blendMode(.difference)
@@ -179,30 +179,30 @@ struct ExportSheet: View {
                     Image(systemName: "checkmark").font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
                         .transition(.opacity)
                 } else {
-                    Text(isFailed ? "Retry" : "Export").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
+                    Text(isFailed ? "重试" : "导出").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
                 }
             }
             .frame(width: export.phase == .done ? 40 : nil, height: 36)
             .contentShape(Rectangle())
             .onTapGesture { if export.phase != .running, export.phase != .done { export.start() } }
             .accessibilityElement()
-            .accessibilityLabel(export.phase == .running ? "Exporting" : "Export")
+            .accessibilityLabel(export.phase == .running ? "正在导出" : "导出")
             .accessibilityAddTraits(.isButton)
             if export.phase == .running {
-                IconButton(symbol: "xmark", label: "Cancel export", size: 36, background: Palette.control) { export.cancel() }
+                IconButton(symbol: "xmark", label: "取消导出", size: 36, background: Palette.control) { export.cancel() }
             }
             if export.phase == .done {
                 Button { export.reveal() } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "folder").font(.system(size: 12.5))
-                        Text(export.outputURLs.count > 1 ? "Reveal files" : "Reveal in Finder").font(.system(size: 13, weight: .medium))
+                        Text(export.outputURLs.count > 1 ? "显示文件" : "在访达中显示").font(.system(size: 13, weight: .medium))
                     }
                     .foregroundStyle(Palette.ink).frame(maxWidth: .infinity).frame(height: 36)
                     .background(RoundedRectangle(cornerRadius: Radius.control + 1, style: .continuous).fill(Palette.control))
                 }
                 .buttonStyle(PressScale(scale: 0.97))
                 .transition(.opacity)
-                .accessibilityLabel("Reveal in Finder")
+                .accessibilityLabel("在访达中显示")
             }
         }
         .frame(height: 36)
@@ -212,7 +212,7 @@ struct ExportSheet: View {
 
     private var background: Color {
         switch export.phase {
-        case .idle: Palette.ink
+        case .idle: Palette.primary
         case .running: Palette.ink.opacity(0.1)
         case .done: Palette.ok
         case .failed: Palette.record

@@ -4,31 +4,41 @@ import SwiftUI
 
 // MARK: - Tokens
 
-/// Neutral, quiet chrome so the video is the only colorful thing on screen. The accent marks selection,
-/// focus and the playhead, nothing else; primary actions are ink.
+/// Light and quiet, after Google's surfaces with Apple's details ("Google frame + Apple details", chosen from the
+/// style canvas): a #F8FAFD window, white cards without shadows, system blue for selection, focus, the playhead
+/// and primary buttons, capsule controls. The video is the only colorful thing on screen.
 enum Palette {
-    static let ink = Color(hex: 0x1C1C1E)
-    static let muted = Color(hex: 0x6E6E73)
+    static let ink = Color(hex: 0x1D1D1F)
+    static let muted = Color(hex: 0x5E5E63)
     static let faint = Color(hex: 0xAEAEB2)
-    static let accent = Color(hex: 0x4F46E5)
-    /// Neutral fill of small buttons and pressed / selected rows.
-    static let control = Color(hex: 0x1C1C1E, opacity: 0.06)
+    /// Apple system blue: selection, focus, the playhead.
+    static let accent = Color(hex: 0x007AFF)
+    /// Fill of primary buttons (Export, Record, Send).
+    static let primary = Color(hex: 0x007AFF)
+    /// Zoom segments on the timeline (system purple), so zooms read apart from the selection blue.
+    static let zoom = Color(hex: 0xAF52DE)
+    static let zoomInk = Color(hex: 0x8E3DB8)
+    /// Tonal fill of secondary buttons and pressed / selected rows.
+    static let control = Color(hex: 0xEDF2FA)
     static let record = Color(hex: 0xD1243A)
     static let ok = Color(hex: 0x12805C)
-    static let track = Color(hex: 0x1C1C1E, opacity: 0.06)
-    static let groupFill = Color(hex: 0x1C1C1E, opacity: 0.03)
-    static let hairline = Color(hex: 0x1C1C1E, opacity: 0.09)
-    /// Window chrome (toolbar, timeline), the stage well behind the preview, and raised surfaces.
-    static let chrome = Color(hex: 0xF6F6F7)
-    static let well = Color(hex: 0xECECEE)
+    /// The groove of segmented controls and sliders.
+    static let track = Color(hex: 0x000000, opacity: 0.06)
+    static let groupFill = Color(hex: 0x1D1D1F, opacity: 0.03)
+    static let hairline = Color(hex: 0xE1E3E1)
+    /// Empty timeline lanes and the wave strip of a clip.
+    static let lane = Color(hex: 0xF0F4F9)
+    /// Window ground (toolbar, stage) and raised cards (inspector, timeline, popovers).
+    static let chrome = Color(hex: 0xF8FAFD)
+    static let well = Color(hex: 0xF8FAFD)
     static let surface = Color.white
 }
 
-/// Corner radii: containers are rectangles with small radii; only small controls are capsules.
+/// Corner radii: cards are 16, controls are capsules (a 14 radius on 26-32 pt controls).
 enum Radius {
-    static let control: CGFloat = 7
-    static let card: CGFloat = 10
-    static let sheet: CGFloat = 14
+    static let control: CGFloat = 14
+    static let card: CGFloat = 16
+    static let sheet: CGFloat = 16
 }
 
 extension Color {
@@ -165,7 +175,7 @@ struct PillButton: View {
             .padding(.horizontal, 12)
             .frame(maxWidth: fullWidth ? .infinity : nil)
             .frame(height: 28)
-            .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).fill(prominent ? tint : Palette.control))
+            .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).fill(prominent ? (tint == Palette.ink ? Palette.primary : tint) : Palette.control))
             .contentShape(RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
         }
         .buttonStyle(PressScale(scale: 0.97))
@@ -206,7 +216,7 @@ struct CapsuleSegmented<ID: Hashable>: View {
                     .frame(height: height)
                     .background {
                         if on {
-                            RoundedRectangle(cornerRadius: Radius.control - 1, style: .continuous).fill(Color.white)
+                            Capsule().fill(Color.white)
                                 .shadow(color: Color.black.opacity(0.12), radius: 0.5, y: 0.5)
                                 .shadow(color: Color.black.opacity(0.06), radius: 2, y: 1)
                                 .matchedGeometryEffect(id: "thumb", in: ns)
@@ -222,7 +232,7 @@ struct CapsuleSegmented<ID: Hashable>: View {
             }
         }
         .padding(2)
-        .background(RoundedRectangle(cornerRadius: Radius.control + 1, style: .continuous).fill(Palette.track))
+        .background(Capsule().fill(Palette.track))
         .animation(Motion.spring, value: selection)
     }
 }
@@ -252,8 +262,8 @@ struct CapsuleSlider: View {
             let frac = span > 0 ? min(max((shown - range.lowerBound) / span, 0), 1) : 0
             let travel = max(1, g.size.width - thumb)
             ZStack(alignment: .leading) {
-                Capsule().fill(Palette.ink.opacity(0.1)).frame(height: 4)
-                Capsule().fill(Palette.ink.opacity(0.72)).frame(width: thumb / 2 + travel * frac, height: 4)
+                Capsule().fill(Palette.ink.opacity(0.12)).frame(height: 4)
+                Capsule().fill(Palette.accent).frame(width: thumb / 2 + travel * frac, height: 4)
                 Circle().fill(Color.white)
                     .frame(width: thumb, height: thumb)
                     .overlay(Circle().strokeBorder(Palette.ink.opacity(0.14), lineWidth: 0.5))
@@ -306,7 +316,7 @@ struct CapsuleToggle: View {
     var body: some View {
         Button { onToggle(!isOn) } label: {
             ZStack(alignment: .leading) {
-                Capsule().fill(isOn ? Palette.ink : Palette.ink.opacity(0.16))
+                Capsule().fill(isOn ? Palette.accent : Palette.ink.opacity(0.16))
                 Circle().fill(Color.white).frame(width: 16, height: 16)
                     .shadow(color: Color.black.opacity(0.2), radius: 1, y: 1)
                     .offset(x: isOn ? 16 : 2)

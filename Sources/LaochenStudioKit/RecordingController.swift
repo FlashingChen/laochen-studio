@@ -30,6 +30,8 @@ final class RecordingController {
     init(model: AppModel) { self.model = model }
 
     var isActive: Bool { session != nil }
+    /// The package being recorded into, while a recording runs.
+    var packagePath: String? { session.map { AppModel.key($0.package.url) } }
 
     func status() -> RecordingStatus { session?.status() ?? .idle }
 
@@ -83,7 +85,7 @@ final class RecordingController {
         if let out, !out.isEmpty {
             url = URL(fileURLWithPath: out)
         } else {
-            let folder = fm.homeDirectoryForCurrentUser.appendingPathComponent("Movies/Laochen Studio", isDirectory: true)
+            let folder = ProjectsFolder.current
             let f = DateFormatter()
             f.dateFormat = "yyyy-MM-dd HH.mm.ss"
             url = folder.appendingPathComponent("Recording \(f.string(from: Date()))")

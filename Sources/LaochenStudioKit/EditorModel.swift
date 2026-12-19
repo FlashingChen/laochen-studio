@@ -10,13 +10,13 @@ enum SidebarTab: Int, CaseIterable, Identifiable {
     var id: Int { rawValue }
     var title: String {
         switch self {
-        case .zoom: "Zoom"
-        case .tilt: "Tilt"
-        case .camera: "Camera"
-        case .cursor: "Cursor"
-        case .style: "Style"
-        case .audio: "Audio"
-        case .agent: "Agent"
+        case .zoom: "缩放"
+        case .tilt: "倾斜"
+        case .camera: "摄像头"
+        case .cursor: "光标"
+        case .style: "样式"
+        case .audio: "音频"
+        case .agent: "助手"
         }
     }
     var symbol: String {
@@ -68,6 +68,11 @@ final class EditorModel {
     private(set) var micPeaks: WaveformPeaks?
     private(set) var systemPeaks: WaveformPeaks?
     private(set) var checkpoints: [CheckpointInfo] = []
+    /// The few project values the editor's frame shows, kept as their own properties: a view that read
+    /// `project` would re-run on every drag tick (each draft is a new project), and the whole window with it.
+    private(set) var stageAspect: String
+    private(set) var projectName: String
+    @ObservationIgnored private var lastRevision = -1
     private(set) var previewFailure: String?
 
     @ObservationIgnored private var lastAudioKey: AudioKey?
@@ -134,6 +139,8 @@ final class EditorModel {
         let track = try? session.package.loadCursorTrack(for: session.project)
         cursorTrack = track
         scene = TimelineScene.build(project: session.displayProject, track: track)
+        stageAspect = session.displayProject.export.aspect
+        projectName = session.displayProject.name
         playback.setDuration(session.displayProject.timelineDuration)
         playback.onFrame = { [weak self] in self?.preview.redraw() }
         preview.onFailure = { [weak self] in self?.previewFailure = $0 }
@@ -142,6 +149,36 @@ final class EditorModel {
         rebuildAudio()
         observeProject()
         observeStageMode()
+        // Profiling aid: `LAOCHEN_DEBUG_AUTOPLAY=1` plays the project in a loop, `=skim` sweeps the skim time, `=drag`
+        // resizes the first zoom back and forth (a draft, never committed).
+        if let mode = ProcessInfo.processInfo.environment["LAOCHEN_DEBUG_AUTOPLAY"] { startDebugAutoplay(mode) }
+    }
+
+    private func startDebugAutoplay(_ mode: String) {
+        // Main-thread latency: how late a 4 ms timer fires (what a person feels as lag), logged every 2 s.
+        LatencyProbe.shared.start()
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(1.5))
+            var k = 0
+            while let self {
+                if mode == "drag", let z = self.committedProject.zoomSegments.first,
+                   let end = TimelineScene.build(project: self.committedProject, track: nil).zooms.first(where: { $0.id == z.id })?.end {
+                    // A slow back-and-forth drag of the first zoom's end, like a person resizing it.
+                    self.selectedZoomId = z.id
+                    self.timelineResizeChanged(id: z.id, edge: .end, to: end - 0.3 + 0.3 * sin(Double(k) / 20))
+                    k += 1
+                    try? await Task.sleep(for: .milliseconds(8))
+                } else if mode == "skim" {
+                    let d = self.scene.duration
+                    self.skimTime = Double((k * 7919) % 211) / 211 * d
+                    k += 1
+                    try? await Task.sleep(for: .milliseconds(16))
+                } else {
+                    if !self.playback.isPlaying { self.playback.seek(to: 0); self.playback.play() }
+                    try? await Task.sleep(for: .milliseconds(200))
+                }
+            }
+        }
     }
 
     func shutdown() {
@@ -175,7 +212,13 @@ final class EditorModel {
         if p.sources.camera == nil { selectedCameraId = nil; cameraWindowSelected = false }
         if let id = selection.clipId, !scene.clips.contains(where: { $0.id == id }) { selection.clipId = nil }
         if let r = selection.range, r.upperBound > scene.duration + 1e-6 { selection.range = nil }
-        refreshCheckpoints()
+        if stageAspect != p.export.aspect { stageAspect = p.export.aspect }
+        if projectName != p.name { projectName = p.name }
+        // Checkpoints change with saved edits, not with drag drafts.
+        if session.revision != lastRevision {
+            lastRevision = session.revision
+            refreshCheckpoints()
+        }
         let c = session.project
         let key = AudioKey(timeline: c.timeline, audio: c.audio, mic: c.sources.mic?.file, system: c.sources.system?.file)
         if key != lastAudioKey { rebuildAudio() }
@@ -210,7 +253,10 @@ final class EditorModel {
         }
     }
 
-    func refreshCheckpoints() { checkpoints = (try? session.package.listCheckpoints()) ?? [] }
+    func refreshCheckpoints() {
+        let list = (try? session.package.listCheckpoints()) ?? []
+        if list != checkpoints { checkpoints = list }
+    }
 
     // MARK: Writing (always through the session)
 
@@ -227,7 +273,7 @@ final class EditorModel {
 
     /// Uses a wallpaper (copied into the package) as the video background: one undo step.
     func useWallpaper(_ path: String) {
-        do { try session.setWallpaper(URL(fileURLWithPath: path), label: "Background", author: .user) }
+        do { try session.setWallpaper(URL(fileURLWithPath: path), label: "背景", author: .user) }
         catch { showError(message(error)) }
     }
 
@@ -275,10 +321,17 @@ final class EditorModel {
         committedProject.timeMap.source(forTimeline: playback.time)?.source ?? 0
     }
 
+    /// Timeline magnification, 1 = the whole timeline fits (`TimelineViewport.zoom`). The slider over the timeline
+    /// writes it; pinching or Command-scrolling on the timeline reports back here.
+    var timelineZoom = 1.0
+
+    /// Moves the playhead to the previous or next cut or clip edge.
+    func jumpCut(forward: Bool) { seek(to: scene.edge(from: playback.time, forward: forward)) }
+
     func split() {
         let t = playback.time
         guard t > 0.001, t < scene.duration - 0.001 else { return }
-        commit("Split", [.split(SplitOp(time: t))])
+        commit("分割", [.split(SplitOp(time: t))])
     }
 
     func deleteSelection() {
@@ -286,7 +339,7 @@ final class EditorModel {
         if selection.isEmpty, let id = selectedTiltId { removeTilt(id); return }
         if selection.isEmpty, let id = selectedCameraId { removeCamera(id); return }
         guard let ops = selection.deleteOps(scene: scene) else { return }
-        if commit("Cut", ops) { selection = TimelineSelection() }
+        if commit("删除", ops) { selection = TimelineSelection() }
     }
 
     /// Selecting a zoom frames it on the stage; the playhead moves into the segment (its middle) when it is
@@ -357,7 +410,7 @@ final class EditorModel {
     }
 
     func tiltMoveEnded(id: String, to t: Double) {
-        dragEnd("Move keyframe", tiltMoveOps(id, to: t))
+        dragEnd("移动关键帧", tiltMoveOps(id, to: t))
         seek(to: t)
     }
 
@@ -374,7 +427,7 @@ final class EditorModel {
     }
 
     func timelineResizeEnded(id: String, edge: ZoomEdge, to t: Double) {
-        dragEnd("Zoom", TimelineScene.resizeOps(project: committedProject, zoomId: id, edge: edge, toTimeline: t))
+        dragEnd("缩放", TimelineScene.resizeOps(project: committedProject, zoomId: id, edge: edge, toTimeline: t))
     }
 
     /// Adds a 2 s zoom at the playhead looking at `center` (normalized card coordinates) and selects it.
@@ -383,7 +436,7 @@ final class EditorModel {
         let end = min(t + 2, scene.duration)
         guard end - t >= TimelineMetrics.minZoomDuration else { return }
         let before = Set(session.project.zoomSegments.map(\.id))
-        if commit("Zoom", [.zoomAdd(ZoomAddOp(start: t, end: end, at: center, scale: scale, origin: .manual))]) {
+        if commit("缩放", [.zoomAdd(ZoomAddOp(start: t, end: end, at: center, scale: scale, origin: .manual))]) {
             selectedZoomId = session.project.zoomSegments.first { !before.contains($0.id) }?.id
         }
     }
@@ -399,7 +452,7 @@ final class EditorModel {
     }
 
     func removeZoom(_ id: String) {
-        if commit("Zoom", [.zoomRemove(ZoomRemoveOp(id: id))]), selectedZoomId == id { selectedZoomId = nil }
+        if commit("缩放", [.zoomRemove(ZoomRemoveOp(id: id))]), selectedZoomId == id { selectedZoomId = nil }
     }
 
     /// A click or drag on the empty zoom lane: adds a zoom over that timeline range, aimed where the recorded
@@ -412,7 +465,7 @@ final class EditorModel {
            let b = p.timeMap.source(forTimeline: slot.upperBound, edge: .end),
            let c = EditorOps.followCursor(track: track, start: a.source, end: b.source) { center = c }
         let before = Set(p.zoomSegments.map(\.id))
-        guard commit("Zoom", TimelineScene.addZoomOps(slot, center: center)),
+        guard commit("缩放", TimelineScene.addZoomOps(slot, center: center)),
               let id = session.project.zoomSegments.first(where: { !before.contains($0.id) })?.id else { return }
         selection = TimelineSelection()
         selectZoom(id)
@@ -423,7 +476,7 @@ final class EditorModel {
     }
 
     func timelineMoveEnded(id: String, to start: Double) {
-        dragEnd("Move zoom", TimelineScene.moveOps(project: committedProject, zoomId: id, toTimelineStart: start))
+        dragEnd("移动缩放", TimelineScene.moveOps(project: committedProject, zoomId: id, toTimelineStart: start))
     }
 
     /// A click on the empty keyframe row: a tilt keyframe there, holding the pose the card already has.
@@ -433,7 +486,7 @@ final class EditorModel {
         guard let loc = committedProject.timeMap.source(forTimeline: min(max(t, 0), scene.duration), edge: .start),
               EditorOps.nearestTilt(committedProject, atSource: loc.source, tolerance: 0.08) == nil else { return }
         let before = Set(committedProject.tiltKeyframes.map(\.id))
-        if commit("Tilt", EditorOps.tilt(committedProject, atSource: loc.source)),
+        if commit("倾斜", EditorOps.tilt(committedProject, atSource: loc.source)),
            let id = session.project.tiltKeyframes.first(where: { !before.contains($0.id) })?.id {
             selectedZoomId = nil
             clearCameraSelection()
@@ -443,7 +496,7 @@ final class EditorModel {
     }
 
     func removeTilt(_ id: String) {
-        commit("Tilt", [.tiltRemove(TiltRemoveOp(id: id))])
+        commit("倾斜", [.tiltRemove(TiltRemoveOp(id: id))])
     }
 
     func regenerateZooms() {
@@ -454,12 +507,12 @@ final class EditorModel {
     func addTiltAtPlayhead() {
         let s = sourceTimeAtPlayhead
         guard EditorOps.nearestTilt(committedProject, atSource: s, tolerance: 0.08) == nil else { return }
-        commit("Tilt", EditorOps.tilt(committedProject, atSource: s))
+        commit("倾斜", EditorOps.tilt(committedProject, atSource: s))
     }
 
     func removeTiltAtPlayhead() {
         guard let k = EditorOps.nearestTilt(committedProject, atSource: sourceTimeAtPlayhead, tolerance: 0.08) else { return }
-        commit("Tilt", [.tiltRemove(TiltRemoveOp(id: k.id))])
+        commit("倾斜", [.tiltRemove(TiltRemoveOp(id: k.id))])
     }
 
     /// Moves the playhead to the previous or next tilt keyframe.
@@ -518,18 +571,18 @@ final class EditorModel {
     }
 
     func removeCamera(_ id: String) {
-        if commit("Camera", [.cameraRemove(CameraRemoveOp(id: id))]), selectedCameraId == id { selectedCameraId = nil }
+        if commit("摄像头", [.cameraRemove(CameraRemoveOp(id: id))]), selectedCameraId == id { selectedCameraId = nil }
     }
 
     func setCameraMode(_ id: String, _ mode: CameraMode) {
-        commit("Camera", [.cameraUpdate(CameraUpdateOp(id: id, mode: mode))])
+        commit("摄像头", [.cameraUpdate(CameraUpdateOp(id: id, mode: mode))])
     }
 
     /// A click or drag on the empty camera lane: a full segment over that timeline range, selected.
     func addCamera(over slot: ClosedRange<Double>) {
         let p = committedProject
         let before = Set(p.camera.segments.map(\.id))
-        guard let ops = CameraLane.addOps(project: p, slot: slot), commit("Camera", ops),
+        guard let ops = CameraLane.addOps(project: p, slot: slot), commit("摄像头", ops),
               let id = session.project.camera.segments.first(where: { !before.contains($0.id) })?.id else { return }
         selectCamera(id)
     }
@@ -539,7 +592,7 @@ final class EditorModel {
     }
 
     func cameraMoveEnded(id: String, to start: Double) {
-        dragEnd("Move camera", CameraLane.moveOps(project: committedProject, id: id, toTimelineStart: start))
+        dragEnd("移动摄像头", CameraLane.moveOps(project: committedProject, id: id, toTimelineStart: start))
     }
 
     func cameraResizeChanged(id: String, edge: ZoomEdge, to t: Double) {
@@ -547,7 +600,7 @@ final class EditorModel {
     }
 
     func cameraResizeEnded(id: String, edge: ZoomEdge, to t: Double) {
-        dragEnd("Camera", CameraLane.resizeOps(project: committedProject, id: id, edge: edge, toTimeline: t))
+        dragEnd("摄像头", CameraLane.resizeOps(project: committedProject, id: id, edge: edge, toTimeline: t))
     }
 
     /// Double-click on the webcam: leaves the full segment under the playhead, or makes the camera full from
@@ -556,7 +609,7 @@ final class EditorModel {
         let t = min(max(playback.time, 0), scene.duration)
         guard let ops = CameraLane.toggleFullOps(project: committedProject, atTimeline: t, slot: scene.newCameraSlot(at: t)) else { return }
         let before = Set(committedProject.camera.segments.map(\.id))
-        guard commit("Camera", ops) else { return }
+        guard commit("摄像头", ops) else { return }
         if let id = session.project.camera.segments.first(where: { !before.contains($0.id) })?.id {
             dropOtherSelections()
             cameraWindowSelected = false
@@ -579,7 +632,7 @@ final class EditorModel {
         let trimmed = name.trimmingCharacters(in: .whitespaces)
         let f = DateFormatter()
         f.dateFormat = "HH.mm.ss"
-        let final = trimmed.isEmpty ? "Checkpoint \(f.string(from: Date()))" : trimmed
+        let final = trimmed.isEmpty ? "快照 \(f.string(from: Date()))" : trimmed
         do { _ = try session.createCheckpoint(name: final, note: nil); refreshCheckpoints() }
         catch { showError(message(error)) }
     }
@@ -608,5 +661,37 @@ final class EditorModel {
     func openExport() {
         playback.pause()
         exportModel = ExportModel(session: session, host: host, time: playback.time, cursorTrack: cursorTrack)
+    }
+}
+
+/// Debug only (`LAOCHEN_DEBUG_AUTOPLAY`): logs how late a 4 ms main-thread timer fires, p50 / p95 / max.
+@MainActor
+final class LatencyProbe: NSObject {
+    static let shared = LatencyProbe()
+    private var late: [Double] = []
+    private var expected = 0.0
+    private var lastLog = 0.0
+    private var timer: Timer?
+
+    func start() {
+        guard timer == nil else { return }
+        expected = CACurrentMediaTime() + 0.004
+        lastLog = CACurrentMediaTime()
+        let t = Timer(timeInterval: 0.004, target: self, selector: #selector(tick), userInfo: nil, repeats: true)
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
+    }
+
+    @objc private func tick() {
+        let now = CACurrentMediaTime()
+        late.append(max(0, now - expected) * 1000)
+        expected = now + 0.004
+        guard now - lastLog > 2, !late.isEmpty else { return }
+        lastLog = now
+        late.sort()
+        let line = String(format: "latency ms p50 %.1f p95 %.1f max %.1f (n %d)\n", late[late.count / 2], late[late.count * 95 / 100],
+                          late.last ?? 0, late.count)
+        FileHandle.standardError.write(Data(line.utf8))
+        late.removeAll()
     }
 }

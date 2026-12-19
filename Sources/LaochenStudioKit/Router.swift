@@ -35,6 +35,9 @@ final class Router {
 
     private struct NewParams: Decodable { var name: String; var directory: String; var fromVideo: String? }
     private struct PathParams: Decodable { var path: String }
+    private struct NameParams: Decodable { var name: String }
+    private struct DuplicateParams: Decodable { var name: String? }
+    private struct ListParams: Decodable { var folder: String? }
     private struct TimesParams: Decodable { var times: [Double] }
     private struct StepsParams: Decodable { var steps: Int? }
     private struct CheckpointParams: Decodable { var name: String; var note: String? }
@@ -147,6 +150,24 @@ final class Router {
         case "project.tracks":
             let s = try model.session(for: request.project)
             return try encode(s.package.tracks(for: s.project))
+
+        case "project.list":
+            let p = try params(request, ListParams.self)
+            let folder = p.folder.map { URL(fileURLWithPath: $0, isDirectory: true) } ?? ProjectsFolder.current
+            return try encode(model.library(folder: folder))
+
+        case "project.rename":
+            let p = try params(request, NameParams.self)
+            return try encode(model.rename(path: request.project, to: p.name))
+
+        case "project.duplicate":
+            let p = try params(request, DuplicateParams.self)
+            return try encode(model.duplicate(path: request.project, name: p.name))
+
+        case "project.trash":
+            // The path is a required parameter, never the current project by default: trashing must be explicit.
+            let p = try params(request, PathParams.self)
+            return ["trashed": .string(try model.trash(path: p.path))]
 
         case "project.close":
             let closed = try model.close(path: request.project)

@@ -8,7 +8,7 @@ import Observation
 @MainActor
 @Observable
 final class ProjectSession {
-    let package: ProjectPackage
+    private(set) var package: ProjectPackage
     private(set) var edit: EditSession
     /// Bumped after every committed change so views and watchers can react.
     private(set) var revision = 0
@@ -40,6 +40,24 @@ final class ProjectSession {
     }
 
     func stopWatching() { watcher?.stop(); watcher = nil }
+
+    /// The package folder was moved to `url` (a rename) and now carries `name`. The undo history stays; the
+    /// new name is written into `project.json` and into every history step, so undo never restores the old one.
+    func relocate(to url: URL, name: String) throws {
+        let wasWatching = watcher != nil
+        stopWatching()
+        package = ProjectPackage(url: url)
+        var next = edit
+        next.setName(name)
+        if next.project != edit.project {
+            try package.save(next.project)
+            lastWritten = try? Data(contentsOf: package.projectFileURL)
+        }
+        edit = next
+        draft = nil
+        revision += 1
+        if wasWatching { startWatching() }
+    }
 
     /// Compares `project.json` with what the host last wrote (called by the watcher; tests call it directly).
     func checkExternalChange() {

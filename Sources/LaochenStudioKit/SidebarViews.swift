@@ -35,28 +35,53 @@ struct SidebarTabs: View {
     @Bindable var model: EditorModel
     @Namespace private var ns
 
+    /// The tabs the sidebar shows: the Agent tab lives in the toolbar, the Camera tab only with a camera.
+    private var tabs: [SidebarTab] {
+        SidebarTab.allCases.filter { $0 != .agent && ($0 != .camera || model.hasCamera) }
+    }
+
     var body: some View {
         HStack(spacing: 2) {
-            ForEach(SidebarTab.allCases.filter { $0 != .agent && ($0 != .camera || model.hasCamera) }) { tab in
+            ForEach(tabs) { tab in
                 let on = model.tab == tab
                 Button { withAnimation(Motion.spring) { model.tab = tab } } label: {
-                    Image(systemName: tab.symbol).font(.system(size: 13, weight: on ? .medium : .regular))
-                        .foregroundStyle(on ? Palette.ink : Palette.muted)
-                        .frame(maxWidth: .infinity).frame(height: 28)
-                        .background {
-                            if on {
-                                RoundedRectangle(cornerRadius: Radius.control, style: .continuous).fill(Palette.ink.opacity(0.08))
-                                    .matchedGeometryEffect(id: "tabthumb", in: ns)
-                            }
+                    HStack(spacing: 5) {
+                        Image(systemName: tab.symbol)
+                            .font(.system(size: 13, weight: on ? .medium : .regular))
+                            .frame(width: 16)
+                        // Only the selected tab names itself, inside the sliding pill.
+                        if on {
+                            Text(tab.title)
+                                .font(.system(size: 12, weight: .medium))
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                                .transition(.asymmetric(
+                                    insertion: .opacity.combined(with: .scale(scale: 0.9, anchor: .leading)),
+                                    removal: .opacity))
                         }
-                        .contentShape(Rectangle())
+                    }
+                    .foregroundStyle(on ? Palette.accent : Palette.muted)
+                    .padding(.horizontal, on ? 10 : 0)
+                    // The selected tab keeps its ideal width; the others share what is left evenly.
+                    .frame(minWidth: 30, maxWidth: on ? nil : .infinity)
+                    .frame(height: 30)
+                    .background {
+                        if on {
+                            Capsule().fill(Palette.control)
+                                .matchedGeometryEffect(id: "tabthumb", in: ns)
+                        }
+                    }
+                    .contentShape(Rectangle())
                 }
+                .layoutPriority(on ? 1 : 0)
                 .buttonStyle(PressScale(scale: 0.96))
                 .help(tab.title)
                 .accessibilityLabel(tab.title)
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
         }
+        // Programmatic switches (selecting a zoom, tilt or camera segment) glide too.
+        .animation(Motion.spring, value: model.tab)
         .padding(.horizontal, 10)
         .frame(height: 44)
         .frame(maxWidth: .infinity)
@@ -119,12 +144,12 @@ struct ZoomPanel: View {
             if let z = selected {
             ControlGroup {
                 VStack(alignment: .leading, spacing: 6) {
-                    FieldHeader(title: "Easing", value: easeName(z.ease))
+                    FieldHeader(title: "缓动", value: easeName(z.ease))
                     CapsuleSegmented(items: [
-                        SegItem(id: Ease.inOut, title: "Soft", symbol: "scribble.variable", accessibility: "Soft ease"),
-                        SegItem(id: Ease.out, title: "Snap", symbol: "bolt", accessibility: "Snap ease"),
-                        SegItem(id: Ease.linear, title: "Line", symbol: "line.diagonal", accessibility: "Linear ease"),
-                    ], selection: z.ease) { e in model.commit("Zoom", EditorOps.zoomEase(z.id, e)) }
+                        SegItem(id: Ease.inOut, title: "柔和", symbol: "scribble.variable", accessibility: "柔和缓动"),
+                        SegItem(id: Ease.out, title: "利落", symbol: "bolt", accessibility: "利落缓动"),
+                        SegItem(id: Ease.linear, title: "线性", symbol: "line.diagonal", accessibility: "线性缓动"),
+                    ], selection: z.ease) { e in model.commit("缩放", EditorOps.zoomEase(z.id, e)) }
                 }
             }
             }
@@ -135,7 +160,7 @@ struct ZoomPanel: View {
                 } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "arrow.triangle.2.circlepath").font(.system(size: 12)).rotationEffect(.degrees(spin))
-                        Text("Regenerate auto zooms").font(.system(size: 12.5, weight: .medium))
+                        Text("重新生成自动缩放").font(.system(size: 12.5, weight: .medium))
                     }
                     .foregroundStyle(Palette.ink)
                     .frame(maxWidth: .infinity).frame(height: 28)
@@ -145,13 +170,13 @@ struct ZoomPanel: View {
                 .buttonStyle(PressScale(scale: 0.97))
                 .disabled(model.cursorTrack == nil)
                 .opacity(model.cursorTrack == nil ? 0.4 : 1)
-                .accessibilityLabel("Regenerate auto zooms")
+                .accessibilityLabel("重新生成自动缩放")
             }
         }
     }
 
     private func easeName(_ e: Ease) -> String {
-        switch e { case .inOut: "Soft"; case .out: "Snap"; case .linear: "Line"; case .in: "In" }
+        switch e { case .inOut: "柔和"; case .out: "利落"; case .linear: "线性"; case .in: "渐入" }
     }
 }
 
@@ -173,29 +198,29 @@ struct TiltPanel: View {
                 // Keyframe navigation only when there are keyframes to move between.
                 if !model.committedProject.tiltKeyframes.isEmpty {
                 HStack(spacing: 6) {
-                    IconButton(symbol: "chevron.left", label: "Previous keyframe", size: 28) { model.jumpTilt(forward: false) }
+                    IconButton(symbol: "chevron.left", label: "上一个关键帧", size: 28) { model.jumpTilt(forward: false) }
                     Text(keyframeLabel)
                         .font(.system(size: 12)).monospacedDigit().foregroundStyle(Palette.muted)
                         .frame(maxWidth: .infinity).frame(height: 28)
-                    IconButton(symbol: "chevron.right", label: "Next keyframe", size: 28) { model.jumpTilt(forward: true) }
-                    IconButton(symbol: "trash", label: "Delete keyframe", size: 28, enabled: keyframe != nil) { model.removeTiltAtPlayhead() }
+                    IconButton(symbol: "chevron.right", label: "下一个关键帧", size: 28) { model.jumpTilt(forward: true) }
+                    IconButton(symbol: "trash", label: "删除关键帧", size: 28, enabled: keyframe != nil) { model.removeTiltAtPlayhead() }
                 }
                 }
-                FieldHeader(title: "Preset", value: nil)
+                FieldHeader(title: "预设", value: nil)
                 CapsuleSegmented(items: [
-                    SegItem(id: 0, title: "Flat", symbol: "rectangle", accessibility: "Flat"),
-                    SegItem(id: 1, title: "Soft", symbol: "rectangle.portrait.rotate", accessibility: "Soft tilt"),
-                    SegItem(id: 2, title: "Deep", symbol: "perspective", accessibility: "Deep tilt"),
+                    SegItem(id: 0, title: "平面", symbol: "rectangle", accessibility: "平面"),
+                    SegItem(id: 1, title: "轻柔", symbol: "rectangle.portrait.rotate", accessibility: "轻柔倾斜"),
+                    SegItem(id: 2, title: "深邃", symbol: "perspective", accessibility: "深邃倾斜"),
                 ], selection: presetIndex) { i in
                     let p = [(0.0, 0.0), (8.0, -10.0), (16.0, -20.0)][i]
-                    model.commit("Tilt", EditorOps.tilt(model.committedProject, atSource: source, rotateX: p.0, rotateY: p.1))
+                    model.commit("倾斜", EditorOps.tilt(model.committedProject, atSource: source, rotateX: p.0, rotateY: p.1))
                 }
-                OpSlider(model: model, title: "Rotate X", valueText: String(format: "%.0f°", pose.x), value: pose.x, range: -30...30, step: 1,
-                         label: "Tilt X", commitLabel: "Tilt") { EditorOps.tilt(model.committedProject, atSource: source, rotateX: $0) }
-                OpSlider(model: model, title: "Rotate Y", valueText: String(format: "%.0f°", pose.y), value: pose.y, range: -30...30, step: 1,
-                         label: "Tilt Y", commitLabel: "Tilt") { EditorOps.tilt(model.committedProject, atSource: source, rotateY: $0) }
-                OpSlider(model: model, title: "Perspective", valueText: String(format: "%.2f", pose.p), value: pose.p, range: 0...1, step: 0.05,
-                         label: "Perspective", commitLabel: "Tilt") { EditorOps.tilt(model.committedProject, atSource: source, perspective: $0) }
+                OpSlider(model: model, title: "X 轴旋转", valueText: String(format: "%.0f°", pose.x), value: pose.x, range: -30...30, step: 1,
+                         label: "X 轴旋转", commitLabel: "倾斜") { EditorOps.tilt(model.committedProject, atSource: source, rotateX: $0) }
+                OpSlider(model: model, title: "Y 轴旋转", valueText: String(format: "%.0f°", pose.y), value: pose.y, range: -30...30, step: 1,
+                         label: "Y 轴旋转", commitLabel: "倾斜") { EditorOps.tilt(model.committedProject, atSource: source, rotateY: $0) }
+                OpSlider(model: model, title: "透视", valueText: String(format: "%.2f", pose.p), value: pose.p, range: 0...1, step: 0.05,
+                         label: "透视", commitLabel: "倾斜") { EditorOps.tilt(model.committedProject, atSource: source, perspective: $0) }
             }
         }
     }
@@ -228,28 +253,28 @@ struct CameraPanel: View {
         PanelScroll {
             if let c = selected {
                 ControlGroup {
-                    FieldHeader(title: "Segment", value: String(format: "%.1fs", c.end - c.start))
+                    FieldHeader(title: "片段", value: String(format: "%.1f 秒", c.end - c.start))
                     CapsuleSegmented(items: [
-                        SegItem(id: CameraMode.full, title: "Full", symbol: "rectangle.inset.filled", accessibility: "Full camera"),
-                        SegItem(id: CameraMode.hidden, title: "Hidden", symbol: "video.slash", accessibility: "Hidden camera"),
+                        SegItem(id: CameraMode.full, title: "全屏", symbol: "rectangle.inset.filled", accessibility: "全屏摄像头"),
+                        SegItem(id: CameraMode.hidden, title: "隐藏", symbol: "video.slash", accessibility: "隐藏摄像头"),
                     ], selection: c.mode) { m in model.setCameraMode(c.id, m) }
                 }
             }
             ControlGroup {
                 HStack {
-                    Text("Mirror").font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.ink)
+                    Text("镜像").font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.ink)
                     Spacer()
-                    CapsuleToggle(isOn: camera.mirror, label: "Mirror camera") { model.commit("Camera", EditorOps.camera(mirror: $0)) }
+                    CapsuleToggle(isOn: camera.mirror, label: "镜像摄像头") { model.commit("摄像头", EditorOps.camera(mirror: $0)) }
                 }
                 .frame(height: 26)
-                OpSlider(model: model, title: "Roundness", valueText: String(format: "%.0f%%", camera.roundness * 200), value: camera.roundness,
-                         range: 0...0.5, step: 0.01, label: "Roundness", commitLabel: "Camera") { EditorOps.camera(roundness: $0) }
+                OpSlider(model: model, title: "圆角", valueText: String(format: "%.0f%%", camera.roundness * 200), value: camera.roundness,
+                         range: 0...0.5, step: 0.01, label: "圆角", commitLabel: "摄像头") { EditorOps.camera(roundness: $0) }
             }
             ControlGroup {
-                Button { model.commit("Camera", EditorOps.cameraReset(aspect: key)) } label: {
+                Button { model.commit("摄像头", EditorOps.cameraReset(aspect: key)) } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "arrow.counterclockwise").font(.system(size: 12))
-                        Text("Reset \(key) layout").font(.system(size: 12.5, weight: .medium))
+                        Text("重置 \(key) 布局").font(.system(size: 12.5, weight: .medium))
                     }
                     .foregroundStyle(Palette.ink)
                     .frame(maxWidth: .infinity).frame(height: 28)
@@ -259,7 +284,7 @@ struct CameraPanel: View {
                 .buttonStyle(PressScale(scale: 0.97))
                 .disabled(!hasLayout)
                 .opacity(hasLayout ? 1 : 0.4)
-                .accessibilityLabel("Reset camera layout")
+                .accessibilityLabel("重置摄像头布局")
             }
         }
     }
@@ -274,30 +299,30 @@ struct CursorPanel: View {
         let c = model.project.cursor
         PanelScroll {
             ControlGroup {
-                OpSlider(model: model, title: "Size", valueText: String(format: "%.1f×", c.size), value: c.size, range: 0.5...3, step: 0.1,
-                         label: "Cursor size", commitLabel: "Cursor") { EditorOps.cursor(size: $0) }
-                OpSlider(model: model, title: "Smoothing", valueText: String(format: "%.2f", c.smoothing), value: c.smoothing, range: 0...1, step: 0.05,
-                         label: "Smoothing", commitLabel: "Cursor") { EditorOps.cursor(smoothing: $0) }
+                OpSlider(model: model, title: "大小", valueText: String(format: "%.1f×", c.size), value: c.size, range: 0.5...3, step: 0.1,
+                         label: "光标大小", commitLabel: "光标") { EditorOps.cursor(size: $0) }
+                OpSlider(model: model, title: "平滑", valueText: String(format: "%.2f", c.smoothing), value: c.smoothing, range: 0...1, step: 0.05,
+                         label: "光标平滑", commitLabel: "光标") { EditorOps.cursor(smoothing: $0) }
             }
             ControlGroup {
-                FieldHeader(title: "Click effect", value: nil)
+                FieldHeader(title: "点击效果", value: nil)
                 CapsuleSegmented(items: [
-                    SegItem(id: ClickEffect.ripple, title: "Ripple", symbol: "circle.dashed", accessibility: "Ripple"),
-                    SegItem(id: ClickEffect.pulse, title: "Burst", symbol: "circle.fill", accessibility: "Burst"),
-                    SegItem(id: ClickEffect.none, title: "Off", symbol: "nosign", accessibility: "No click effect"),
-                ], selection: c.clickEffect) { e in model.commit("Cursor", EditorOps.cursor(effect: e)) }
+                    SegItem(id: ClickEffect.ripple, title: "波纹", symbol: "circle.dashed", accessibility: "波纹"),
+                    SegItem(id: ClickEffect.pulse, title: "脉冲", symbol: "circle.fill", accessibility: "脉冲"),
+                    SegItem(id: ClickEffect.none, title: "无", symbol: "nosign", accessibility: "无点击效果"),
+                ], selection: c.clickEffect) { e in model.commit("光标", EditorOps.cursor(effect: e)) }
             }
             ControlGroup {
                 HStack {
-                    Text("Visible").font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.ink)
+                    Text("显示光标").font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.ink)
                     Spacer()
-                    CapsuleToggle(isOn: c.visible, label: "Cursor visible") { model.commit("Cursor", EditorOps.cursor(visible: $0)) }
+                    CapsuleToggle(isOn: c.visible, label: "显示光标") { model.commit("光标", EditorOps.cursor(visible: $0)) }
                 }
                 .frame(height: 26)
                 HStack {
-                    Text("Hide when idle").font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.ink)
+                    Text("闲置时隐藏").font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.ink)
                     Spacer()
-                    CapsuleToggle(isOn: c.hideWhenIdle, label: "Hide cursor when idle") { model.commit("Cursor", EditorOps.cursor(hideWhenIdle: $0)) }
+                    CapsuleToggle(isOn: c.hideWhenIdle, label: "闲置时隐藏光标") { model.commit("光标", EditorOps.cursor(hideWhenIdle: $0)) }
                 }
                 .frame(height: 26)
             }
@@ -313,13 +338,13 @@ struct BackgroundSwatch: Identifiable, Equatable {
     var colors: [String]
     /// Quiet, low-saturation backdrops; the Mac's wallpapers above them are the colorful choice.
     static let all: [BackgroundSwatch] = [
-        .init(id: "graphite", name: "Graphite", colors: ["#3A3F48", "#1C1F24"]),
-        .init(id: "ink", name: "Ink", colors: ["#2B3A55", "#141B2A"]),
-        .init(id: "moss", name: "Moss", colors: ["#46523F", "#1F261E"]),
-        .init(id: "clay", name: "Clay", colors: ["#B8A28E", "#8A7462"]),
-        .init(id: "fog", name: "Fog", colors: ["#E9EAEE", "#C6CAD3"]),
-        .init(id: "paper", name: "Paper", colors: ["#F4F1EA", "#DED7C9"]),
-        .init(id: "slate", name: "Slate", colors: ["#1f2937", "#4b5563"]),
+        .init(id: "graphite", name: "石墨", colors: ["#3A3F48", "#1C1F24"]),
+        .init(id: "ink", name: "墨蓝", colors: ["#2B3A55", "#141B2A"]),
+        .init(id: "moss", name: "苔绿", colors: ["#46523F", "#1F261E"]),
+        .init(id: "clay", name: "陶土", colors: ["#B8A28E", "#8A7462"]),
+        .init(id: "fog", name: "雾灰", colors: ["#E9EAEE", "#C6CAD3"]),
+        .init(id: "paper", name: "纸白", colors: ["#F4F1EA", "#DED7C9"]),
+        .init(id: "slate", name: "岩灰", colors: ["#1f2937", "#4b5563"]),
     ]
     func matches(_ b: Background) -> Bool {
         b.type == .gradient && (b.colors ?? []).map { $0.lowercased() } == colors.map { $0.lowercased() }
@@ -334,24 +359,24 @@ struct StylePanel: View {
         let s = model.project.style
         PanelScroll {
             ControlGroup {
-                FieldHeader(title: "Wallpaper", value: nil)
+                FieldHeader(title: "壁纸", value: nil)
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
                     ForEach(wallpapers) { w in
                         let on = s.background.type == .image && s.background.path == Wallpapers.packagePath(for: URL(fileURLWithPath: w.path))
                         Button { model.useWallpaper(w.path) } label: { WallpaperThumb(item: w, selected: on) }
                             .buttonStyle(PressScale(scale: 0.97))
                             .help(w.name)
-                            .accessibilityLabel("\(w.name) wallpaper")
+                            .accessibilityLabel("\(w.name) 壁纸")
                             .accessibilityAddTraits(on ? .isSelected : [])
                     }
                 }
             }
             ControlGroup {
-                FieldHeader(title: "Color", value: BackgroundSwatch.all.first { $0.matches(s.background) }?.name)
+                FieldHeader(title: "颜色", value: BackgroundSwatch.all.first { $0.matches(s.background) }?.name)
                 HStack(spacing: 0) {
                     ForEach(BackgroundSwatch.all) { sw in
                         let on = sw.matches(s.background)
-                        Button { model.commit("Style", EditorOps.style(background: .gradient(sw.colors))) } label: {
+                        Button { model.commit("样式", EditorOps.style(background: .gradient(sw.colors))) } label: {
                             Circle()
                                 .fill(LinearGradient(colors: sw.colors.compactMap { Color(hexString: $0) }, startPoint: .topLeading, endPoint: .bottomTrailing))
                                 .frame(width: 24, height: 24)
@@ -361,17 +386,17 @@ struct StylePanel: View {
                         }
                         .buttonStyle(PressScale(scale: 0.94))
                         .help(sw.name)
-                        .accessibilityLabel("\(sw.name) background")
+                        .accessibilityLabel("\(sw.name) 背景")
                         .accessibilityAddTraits(on ? .isSelected : [])
                         if sw.id != BackgroundSwatch.all.last?.id { Spacer(minLength: 0) }
                     }
                 }
             }
             ControlGroup {
-                OpSlider(model: model, title: "Shadow", valueText: String(format: "%.0f%%", s.shadow.opacity * 100), value: s.shadow.opacity * 100, range: 0...100, step: 5,
-                         label: "Shadow strength", commitLabel: "Style") { EditorOps.style(shadow: ShadowPatch(opacity: $0 / 100)) }
-                OpSlider(model: model, title: "Shadow softness", valueText: String(format: "%.0f", s.shadow.radius), value: s.shadow.radius, range: 0...120, step: 5,
-                         label: "Shadow softness", commitLabel: "Style") { EditorOps.style(shadow: ShadowPatch(radius: $0)) }
+                OpSlider(model: model, title: "阴影", valueText: String(format: "%.0f%%", s.shadow.opacity * 100), value: s.shadow.opacity * 100, range: 0...100, step: 5,
+                         label: "阴影强度", commitLabel: "样式") { EditorOps.style(shadow: ShadowPatch(opacity: $0 / 100)) }
+                OpSlider(model: model, title: "阴影柔度", valueText: String(format: "%.0f", s.shadow.radius), value: s.shadow.radius, range: 0...120, step: 5,
+                         label: "阴影柔度", commitLabel: "样式") { EditorOps.style(shadow: ShadowPatch(radius: $0)) }
             }
         }
         .onAppear { if wallpapers.isEmpty { wallpapers = Wallpapers.list() } }
@@ -407,9 +432,9 @@ struct AudioPanel: View {
     var body: some View {
         let p = model.project
         PanelScroll {
-            track(title: "Mic", symbol: "mic", present: p.sources.mic != nil, settings: p.audio.mic,
+            track(title: "麦克风", symbol: "mic", present: p.sources.mic != nil, settings: p.audio.mic,
                   gainOps: { AudioSetOp(mic: AudioPatch(gain: $0)) }, muteOps: { AudioSetOp(mic: AudioPatch(muted: $0)) })
-            track(title: "System", symbol: "speaker.wave.2", present: p.sources.system != nil, settings: p.audio.system,
+            track(title: "系统音频", symbol: "speaker.wave.2", present: p.sources.system != nil, settings: p.audio.system,
                   gainOps: { AudioSetOp(system: AudioPatch(gain: $0)) }, muteOps: { AudioSetOp(system: AudioPatch(muted: $0)) })
         }
     }
@@ -417,12 +442,12 @@ struct AudioPanel: View {
     private func track(title: String, symbol: String, present: Bool, settings: AudioTrackSettings,
                        gainOps: @escaping (Double) -> AudioSetOp, muteOps: @escaping (Bool) -> AudioSetOp) -> some View {
         ControlGroup {
-            FieldHeader(title: title, value: present ? (settings.muted ? "Muted" : String(format: "%+.0f dB", settings.gain)) : "—")
+            FieldHeader(title: title, value: present ? (settings.muted ? "已静音" : String(format: "%+.0f dB", settings.gain)) : "—")
             HStack(spacing: 10) {
-                CapsuleSlider(value: settings.gain, range: -30...12, step: 1, label: "\(title) gain",
+                CapsuleSlider(value: settings.gain, range: -30...12, step: 1, label: "\(title)增益",
                               onChange: { model.dragChange([.audioSet(gainOps($0))]) },
-                              onEnd: { model.dragEnd("Audio", [.audioSet(gainOps($0))]) })
-                Button { model.commit("Audio", [.audioSet(muteOps(!settings.muted))]) } label: {
+                              onEnd: { model.dragEnd("音频", [.audioSet(gainOps($0))]) })
+                Button { model.commit("音频", [.audioSet(muteOps(!settings.muted))]) } label: {
                     Image(systemName: settings.muted ? (symbol == "mic" ? "mic.slash" : "speaker.slash") : symbol)
                         .font(.system(size: 13))
                         .foregroundStyle(settings.muted ? Color.white : Palette.ink)
@@ -430,7 +455,7 @@ struct AudioPanel: View {
                         .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).fill(settings.muted ? Palette.ink : Palette.control))
                 }
                 .buttonStyle(PressScale())
-                .accessibilityLabel(settings.muted ? "Unmute \(title.lowercased())" : "Mute \(title.lowercased())")
+                .accessibilityLabel(settings.muted ? "取消静音\(title)" : "静音\(title)")
                 .accessibilityAddTraits(.isButton)
             }
         }

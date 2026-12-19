@@ -145,6 +145,14 @@ public struct EditSession: Sendable {
         project = next
     }
 
+    /// Renames the project everywhere in the session, history included: the name follows the package folder,
+    /// so undo and redo never bring an old name back. Not an undo step itself.
+    public mutating func setName(_ name: String) {
+        project.name = name
+        for i in undoStack.indices { undoStack[i].before.name = name; undoStack[i].after.name = name }
+        for i in redoStack.indices { redoStack[i].before.name = name; redoStack[i].after.name = name }
+    }
+
     // MARK: Undo / redo
 
     /// Undoes up to `steps` steps. Throws `nothing_to_undo` if there is nothing at all.

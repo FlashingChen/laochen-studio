@@ -35,18 +35,20 @@ struct StageOverlay: View {
     var body: some View {
         let layout = StageLayout(size: size, project: model.project)
         let cam = CameraStage(stage: layout, project: model.project)
-        let time = model.playback.time
+        let playing = model.playback.isPlaying
+        // While playing nothing here is interactive: do not read the time then, or this re-runs every frame.
+        let time = playing ? 0 : model.playback.time
         // While the camera is full the card is not on screen: its grips and clicks must not work on thin air.
-        let cardGone = (cam?.state(atTimeline: time).cardOpacity ?? 1) < 0.05
+        let cardGone = !playing && (cam?.state(atTimeline: time).cardOpacity ?? 1) < 0.05
         ZStack(alignment: .topLeading) {
-            if model.playback.isPlaying {
+            if playing {
                 Color.clear.allowsHitTesting(false)
             } else if model.isFraming, let z = model.selectedZoom {
                 framing(layout, z)
                     .transition(.opacity)
             } else if cardGone {
                 Color.clear.allowsHitTesting(false)
-            } else if StageLayout.showsFlatCard(model.project, timelineTime: model.playback.time) {
+            } else if StageLayout.showsFlatCard(model.project, timelineTime: time) {
                 cardGrips(layout)
             } else if let id = model.zoomAtPlayhead {
                 // The frame is zoomed: a click on it selects that zoom, which opens its framing box here.
@@ -54,7 +56,7 @@ struct StageOverlay: View {
                     .frame(width: size.width, height: size.height)
                     .onTapGesture { withAnimation(Motion.spring) { model.selectZoom(id) } }
                     .onHover { inside in if inside { NSCursor.pointingHand.push() } else { NSCursor.pop() } }
-                    .accessibilityLabel("Edit zoom")
+                    .accessibilityLabel("编辑缩放")
                     .accessibilityAddTraits(.isButton)
             }
             // The webcam is above the card, so it is the last layer: its hit areas win over the card's.
@@ -91,7 +93,7 @@ struct StageOverlay: View {
             .contentShape(Rectangle())
             .gesture(SpatialTapGesture(coordinateSpace: .named(Self.space)).onEnded { v in
                 if card.contains(v.location) {
-                    model.commit("Zoom", layout.recenterOps(committed(z), at: v.location))
+                    model.commit("缩放", layout.recenterOps(committed(z), at: v.location))
                 } else {
                     withAnimation(Motion.spring) { model.selectZoom(nil) }
                 }
@@ -107,14 +109,14 @@ struct StageOverlay: View {
                     .onChanged { v in
                         let c = committed(z)
                         if moveStart == nil { moveStart = StageLayout.center(c) }
-                        model.stageEdit("Zoom", layout.moveOps(c, from: moveStart!, translation: v.translation), ended: false)
+                        model.stageEdit("缩放", layout.moveOps(c, from: moveStart!, translation: v.translation), ended: false)
                     }
                     .onEnded { v in
                         let c = committed(z)
-                        model.stageEdit("Zoom", layout.moveOps(c, from: moveStart ?? StageLayout.center(c), translation: v.translation), ended: true)
+                        model.stageEdit("缩放", layout.moveOps(c, from: moveStart ?? StageLayout.center(c), translation: v.translation), ended: true)
                         moveStart = nil
                     })
-                .accessibilityLabel("Zoom framing")
+                .accessibilityLabel("缩放取景框")
 
             ForEach(Array(corners(box).enumerated()), id: \.offset) { i, p in
                 Circle()
@@ -129,13 +131,13 @@ struct StageOverlay: View {
                     .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.space))
                         .onChanged { v in
                             if activeGrip == nil { withAnimation(Motion.snap) { activeGrip = "corner\(i)" } }
-                            model.stageEdit("Zoom", layout.scaleOps(committed(z), corner: v.location), ended: false)
+                            model.stageEdit("缩放", layout.scaleOps(committed(z), corner: v.location), ended: false)
                         }
                         .onEnded { v in
-                            model.stageEdit("Zoom", layout.scaleOps(committed(z), corner: v.location), ended: true)
+                            model.stageEdit("缩放", layout.scaleOps(committed(z), corner: v.location), ended: true)
                             withAnimation(Motion.snap) { activeGrip = nil }
                         })
-                    .accessibilityLabel("Zoom scale")
+                    .accessibilityLabel("缩放比例")
             }
 
             if box.width > 90, box.height > 50 {
@@ -153,11 +155,11 @@ struct StageOverlay: View {
             .onChanged { v in
                 let c = committed(z)
                 if pinchStart == nil { pinchStart = c.scale }
-                model.stageEdit("Zoom", layout.scaleOps(c, scale: pinchStart! * v.magnification), ended: false)
+                model.stageEdit("缩放", layout.scaleOps(c, scale: pinchStart! * v.magnification), ended: false)
             }
             .onEnded { v in
                 let c = committed(z)
-                model.stageEdit("Zoom", layout.scaleOps(c, scale: (pinchStart ?? c.scale) * v.magnification), ended: true)
+                model.stageEdit("缩放", layout.scaleOps(c, scale: (pinchStart ?? c.scale) * v.magnification), ended: true)
                 pinchStart = nil
             })
     }
@@ -186,7 +188,7 @@ struct StageOverlay: View {
                     let c = ZoomFraming.clampCenter(n, scale: 2, canvas: layout.canvas, cardSize: layout.cardSize)
                     withAnimation(Motion.spring) { model.addZoomAtPlayhead(center: [c.x, c.y], scale: 2) }
                 })
-                .accessibilityLabel("Card")
+                .accessibilityLabel("画面卡片")
 
             ForEach(StageLayout.Edge.allCases, id: \.self) { edge in
                 let horizontal = edge == .left || edge == .right
@@ -206,13 +208,13 @@ struct StageOverlay: View {
                     .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.space))
                         .onChanged { v in
                             if activeGrip == nil { withAnimation(Motion.snap) { activeGrip = id } }
-                            model.stageEdit("Style", layout.paddingOps(edge: edge, to: v.location), ended: false)
+                            model.stageEdit("样式", layout.paddingOps(edge: edge, to: v.location), ended: false)
                         }
                         .onEnded { v in
-                            model.stageEdit("Style", layout.paddingOps(edge: edge, to: v.location), ended: true)
+                            model.stageEdit("样式", layout.paddingOps(edge: edge, to: v.location), ended: true)
                             withAnimation(Motion.snap) { activeGrip = nil }
                         })
-                    .accessibilityLabel("Padding")
+                    .accessibilityLabel("边距")
             }
 
             Circle()
@@ -228,13 +230,13 @@ struct StageOverlay: View {
                 .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.space))
                     .onChanged { v in
                         if activeGrip == nil { withAnimation(Motion.snap) { activeGrip = "radius" } }
-                        model.stageEdit("Style", layout.radiusOps(to: v.location), ended: false)
+                        model.stageEdit("样式", layout.radiusOps(to: v.location), ended: false)
                     }
                     .onEnded { v in
-                        model.stageEdit("Style", layout.radiusOps(to: v.location), ended: true)
+                        model.stageEdit("样式", layout.radiusOps(to: v.location), ended: true)
                         withAnimation(Motion.snap) { activeGrip = nil }
                     })
-                .accessibilityLabel("Corner radius")
+                .accessibilityLabel("圆角")
         }
     }
 }
@@ -291,17 +293,17 @@ extension StageOverlay {
                         camDrag = d
                         let r = c.moveOps(from: d.start, translation: v.translation, snap: !NSEvent.modifierFlags.contains(.option))
                         camGuides = r.guides.isEmpty ? nil : r.guides
-                        model.stageEdit("Camera", r.ops, ended: false)
+                        model.stageEdit("摄像头", r.ops, ended: false)
                     }
                     .onEnded { v in
                         defer { camDrag = nil; camGuides = nil }
                         guard let c = committedCamera(), let d = camDrag, d.moved else { return }
                         let r = c.moveOps(from: d.start, translation: v.translation, snap: !NSEvent.modifierFlags.contains(.option))
-                        model.stageEdit("Camera", r.ops, ended: true)
+                        model.stageEdit("摄像头", r.ops, ended: true)
                     })
                 .simultaneousGesture(TapGesture(count: 2).onEnded { withAnimation(Motion.spring) { model.toggleFullAtPlayhead() } })
-                .accessibilityLabel("Camera window")
-                .accessibilityHint("Drag to move, double-click for full")
+                .accessibilityLabel("摄像头窗口")
+                .accessibilityHint("拖动以移动，双击切换全屏")
                 .accessibilityAddTraits(.isButton)
 
             RoundedRectangle(cornerRadius: radius, style: .continuous)
@@ -339,14 +341,14 @@ extension StageOverlay {
                             guard var d = camDrag, d.moved || hypot(v.translation.width, v.translation.height) > CameraStage.dragSlop else { return }
                             d.moved = true
                             camDrag = d
-                            model.stageEdit("Camera", c.resizeOps(from: d.start, corner: corner, translation: v.translation), ended: false)
+                            model.stageEdit("摄像头", c.resizeOps(from: d.start, corner: corner, translation: v.translation), ended: false)
                         }
                         .onEnded { v in
                             defer { camDrag = nil; withAnimation(Motion.snap) { activeGrip = nil } }
                             guard let c = committedCamera(), let d = camDrag, d.moved else { return }
-                            model.stageEdit("Camera", c.resizeOps(from: d.start, corner: corner, translation: v.translation), ended: true)
+                            model.stageEdit("摄像头", c.resizeOps(from: d.start, corner: corner, translation: v.translation), ended: true)
                         })
-                    .accessibilityLabel("Camera size")
+                    .accessibilityLabel("摄像头大小")
             }
         }
     }
@@ -372,15 +374,15 @@ extension StageOverlay {
                 .onChanged { v in
                     guard let c = committedCamera() else { return }
                     if focusStart == nil { focusStart = c.fullCrop.center }
-                    model.stageEdit("Camera", c.focusOps(startFocus: focusStart!, translation: v.translation), ended: false)
+                    model.stageEdit("摄像头", c.focusOps(startFocus: focusStart!, translation: v.translation), ended: false)
                 }
                 .onEnded { v in
                     defer { focusStart = nil }
                     guard let c = committedCamera() else { return }
-                    model.stageEdit("Camera", c.focusOps(startFocus: focusStart ?? c.fullCrop.center, translation: v.translation), ended: true)
+                    model.stageEdit("摄像头", c.focusOps(startFocus: focusStart ?? c.fullCrop.center, translation: v.translation), ended: true)
                 })
             .simultaneousGesture(TapGesture(count: 2).onEnded { withAnimation(Motion.spring) { model.toggleFullAtPlayhead() } })
-            .accessibilityLabel("Camera picture")
+            .accessibilityLabel("摄像头画面")
             .accessibilityAddTraits(.isButton)
     }
 }

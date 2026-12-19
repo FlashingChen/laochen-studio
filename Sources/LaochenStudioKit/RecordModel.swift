@@ -96,7 +96,7 @@ final class RecordModel {
             if selectedWindow == nil || !windows.contains(where: { $0.id == selectedWindow }) { selectedWindow = windows.first?.id }
             if case .screen? = problem?.kind { problem = nil }
             if problem == nil, !inputNoticeDismissed, !PermissionStatus.current().canTapEvents {
-                problem = Problem(kind: .input, message: "Typing is not recorded, so it makes no zooms. Grant Input Monitoring, then quit and reopen the app.")
+                problem = Problem(kind: .input, message: "无法记录按键输入，因此不会自动生成缩放。请授予输入监控权限，然后退出并重新打开应用。")
             }
         } catch let e as LaochenError {
             problem = Self.problem(from: e)
@@ -135,7 +135,7 @@ final class RecordModel {
         problem = nil
         if !CGPreflightScreenCaptureAccess() {
             CGRequestScreenCaptureAccess()
-            problem = Problem(kind: .screen, message: "Screen recording permission is not granted.")
+            problem = Problem(kind: .screen, message: "未授予屏幕录制权限。")
             return
         }
         countdownTask?.cancel()
@@ -143,13 +143,13 @@ final class RecordModel {
             guard let self else { return }
             if self.mic {
                 if await !Permissions.ensureMicrophone() {
-                    self.problem = Problem(kind: .microphone, message: "Microphone permission is not granted.")
+                    self.problem = Problem(kind: .microphone, message: "未授予麦克风权限。")
                     return
                 }
             }
             if self.camera {
                 if await !Permissions.ensureCamera() {
-                    self.problem = Problem(kind: .camera, message: "Camera permission is not granted.")
+                    self.problem = Problem(kind: .camera, message: "未授予摄像头权限。")
                     self.camera = false
                     return
                 }
@@ -214,7 +214,7 @@ final class RecordModel {
     private func startCameraPreview() async {
         // The person turned the camera on, so macOS may ask once.
         guard await Permissions.ensureCamera() else {
-            problem = Problem(kind: .camera, message: "Camera permission is not granted.")
+            problem = Problem(kind: .camera, message: "未授予摄像头权限。")
             camera = false
             return
         }
@@ -225,7 +225,7 @@ final class RecordModel {
             cameraLoss = CameraCapture.shared.onLoss { [weak self] message in
                 Task { @MainActor in
                     guard let self, self.phase == .idle else { return }
-                    self.problem = Problem(kind: .other, message: "Camera: \(message)")
+                    self.problem = Problem(kind: .other, message: "摄像头：\(message)")
                     self.camera = false
                 }
             }

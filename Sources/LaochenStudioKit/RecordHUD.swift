@@ -394,11 +394,11 @@ struct RecordHUD: View {
     }
 
     private func icon(_ k: RecordModel.Problem.Kind) -> String {
-        switch k { case .microphone: "mic.slash"; case .camera: "video.slash"; case .screen: "lock"; case .input: "keyboard"; case .other: "exclamationmark.triangle" }
+        switch k { case .microphone: "mic.slash"; case .camera: "video.slash"; case .screen: "lock"; case .input: "keyboard"; case .accessibility: "accessibility"; case .other: "exclamationmark.triangle" }
     }
 
     private func title(_ k: RecordModel.Problem.Kind) -> String {
-        switch k { case .microphone: "麦克风"; case .camera: "摄像头"; case .screen: "屏幕录制"; case .input: "输入监控"; case .other: "错误" }
+        switch k { case .microphone: "麦克风"; case .camera: "摄像头"; case .screen: "屏幕录制"; case .input: "输入监控"; case .accessibility: "辅助功能"; case .other: "错误" }
     }
 
     @ViewBuilder

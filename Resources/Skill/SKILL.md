@@ -119,6 +119,8 @@ Recording runs inside `LaochenStudio.app`, which holds the macOS TCC permissions
 
 Any AI agent—even without native Computer Use—can direct smooth, natural product demos with **zero LLM thinking pauses** during capture. `laochen act` executes inside `LaochenStudio.app` (using its macOS Accessibility grant), moving the cursor along curved Bézier trajectories with Fitts-law velocity from its live position so `CursorRecorder` records fluid motion, click ripples, and `AutoZoom` shots automatically.
 
+Before taking over the mouse or keyboard, `LaochenStudio.app` always shows a native top-right approval HUD displaying the estimated total duration and concise action summary. Execution begins only after the user clicks **允许接管** (Approve). Clicking **拒绝** / pressing `Esc` returns `user_denied`; no response within 60 s returns `approval_timeout`. During execution the HUD switches to a compact countdown bar (`AI 演示中 · 剩余 Xs`) with a **停止 / Esc** abort button that stops between steps and returns `action_cancelled`. The CLI raises the IPC socket timeout for `act` commands (`300s` for `act run`, `180s` for single-step commands) so approval wait time plus script execution time will not hit the default 120 s timeout.
+
 1. **Check permissions & get target bounds:**
    ```sh
    laochen record permissions --json     # verify screenRecording + accessibility are true

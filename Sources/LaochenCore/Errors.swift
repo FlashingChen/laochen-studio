@@ -19,6 +19,10 @@ public enum ErrorCode: String, Codable, Sendable, CaseIterable {
     case targetNotFound = "target_not_found"
     case captureFailed = "capture_failed"
     case noCursorData = "no_cursor_data"
+    // Action runner approval and control
+    case userDenied = "user_denied"
+    case approvalTimeout = "approval_timeout"
+    case actionCancelled = "action_cancelled"
     // Rendering and export
     case renderFailed = "render_failed"
     case exportFailed = "export_failed"

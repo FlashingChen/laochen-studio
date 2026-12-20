@@ -11,12 +11,26 @@ final class Router {
 
     private let model: AppModel
     private let quit: @MainActor () -> Void
+    private let actionApprover: any ActionApproving
+    private let actionExecutor: @Sendable ([ActionStep], ActionCancellationToken) async throws -> ActionRunReport
+    private let approvalTimeout: TimeInterval
     private var recording: RecordingController { model.recording }
     private var exports: ExportManager { model.exports }
 
-    init(model: AppModel, quit: @escaping @MainActor () -> Void) {
+    init(
+        model: AppModel,
+        quit: @escaping @MainActor () -> Void,
+        actionApprover: (any ActionApproving)? = nil,
+        approvalTimeout: TimeInterval = ActApprovalHUDController.defaultApprovalTimeout,
+        actionExecutor: @escaping @Sendable ([ActionStep], ActionCancellationToken) async throws -> ActionRunReport = { steps, cancellation in
+            try await ActionRunner.run(steps, cancellation: cancellation)
+        }
+    ) {
         self.model = model
         self.quit = quit
+        self.actionApprover = actionApprover ?? ActApprovalHUDController.shared
+        self.approvalTimeout = approvalTimeout
+        self.actionExecutor = actionExecutor
     }
 
     func handle(_ request: IPCRequest) async -> IPCResponse {
@@ -300,7 +314,29 @@ final class Router {
 
         case "act.run":
             let p = try params(request, ActRunParams.self)
-            return try encode(try await ActionRunner.run(p.steps))
+            try ActionRunner.validate(p.steps)
+            let estimate = HumanMotion.estimate(steps: p.steps, from: ActionRunner.currentPointerLocation())
+            let decision = await actionApprover.requestApproval(estimate: estimate, timeout: approvalTimeout)
+            switch decision {
+            case .denied:
+                throw LaochenError(
+                    .userDenied,
+                    "User denied permission for `laochen act` to control the mouse and keyboard.",
+                    hint: "No mouse or keyboard events were sent. Re-run only when the user is ready to approve."
+                )
+            case .timedOut:
+                throw LaochenError(
+                    .approvalTimeout,
+                    "Approval prompt timed out after \(Int(approvalTimeout.rounded())) seconds without a response.",
+                    hint: "No mouse or keyboard events were sent. Retry when the user can click Approve."
+                )
+            case .approved:
+                break
+            }
+            let cancellation = ActionCancellationToken()
+            actionApprover.beginExecution(estimate: estimate, cancellation: cancellation)
+            defer { actionApprover.endExecution() }
+            return try encode(try await actionExecutor(p.steps, cancellation))
 
         case "record.stop":
             let outcome = try await recording.stop()

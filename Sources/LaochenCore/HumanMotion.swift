@@ -169,8 +169,58 @@ public struct ActionStep: Codable, Equatable, Sendable {
     }
 }
 
+/// Estimated runtime and action breakdown for a `laochen act` script.
+public struct ActionEstimate: Codable, Equatable, Sendable {
+    public var stepCount: Int
+    public var estimatedDuration: Double
+    public var actionCounts: [String: Int]
+    public var summaryText: String
+    public var formattedDuration: String
+
+    public init(
+        stepCount: Int,
+        estimatedDuration: Double,
+        actionCounts: [String: Int],
+        summaryText: String,
+        formattedDuration: String
+    ) {
+        self.stepCount = stepCount
+        self.estimatedDuration = estimatedDuration
+        self.actionCounts = actionCounts
+        self.summaryText = summaryText
+        self.formattedDuration = formattedDuration
+    }
+
+    /// Formats a duration in seconds as a compact Chinese estimate label (e.g. `"~16 秒"`, `"~1 分 12 秒"`).
+    public static func formatDuration(_ seconds: Double) -> String {
+        let clamped = max(0.0, seconds.isFinite ? seconds : 0.0)
+        if clamped < 1.0 {
+            return clamped < 0.05 ? "~0 秒" : String(format: "~%.1f 秒", clamped)
+        }
+        let rounded = Int(clamped.rounded())
+        if rounded < 60 {
+            return "~\(rounded) 秒"
+        }
+        let mins = rounded / 60
+        let secs = rounded % 60
+        return secs == 0 ? "~\(mins) 分" : "~\(mins) 分 \(secs) 秒"
+    }
+}
+
 /// Pure human-motion trajectory, scroll, and typing cadence math.
 public enum HumanMotion {
+    /// Default pauses and hold timings shared by `ActionRunner` and duration estimation.
+    public static let defaultHoverPause: Double = 0.16
+    public static let defaultAfterPause: Double = 0.25
+    public static let defaultClickHold: Double = 0.045
+    public static let defaultDoubleClickGap: Double = 0.055
+    public static let defaultDragDownHold: Double = 0.05
+    public static let defaultDragUpHold: Double = 0.035
+    public static let defaultKeyHold: Double = 0.035
+    public static let defaultTypeKeyHold: Double = 0.018
+    public static let defaultScrollDuration: Double = 0.45
+    public static let defaultTypingWPM: Double = 68
+
     public struct MotionPoint: Equatable, Sendable {
         public var x: Double
         public var y: Double
@@ -181,6 +231,127 @@ public enum HumanMotion {
             self.y = y
             self.dt = dt
         }
+    }
+
+    /// Estimates total duration (in seconds) and produces a concise summary for an action script.
+    /// Mirrors `ActionRunner`'s exact per-step trajectory, pause, click, scroll, typing, and key timings.
+    public static func estimate(steps: [ActionStep], from start: (Double, Double)? = nil) -> ActionEstimate {
+        var current = start ?? (0.0, 0.0)
+        var total = 0.0
+        var counts: [String: Int] = [:]
+
+        func moveDuration(to target: (Double, Double), duration: Double?) -> Double {
+            let distance = hypot(target.0 - current.0, target.1 - current.1)
+            let dur = max(0.0, duration ?? defaultMoveDuration(distance: distance))
+            current = target
+            return dur
+        }
+
+        for step in steps {
+            counts[step.action, default: 0] += 1
+            switch step.action {
+            case "move":
+                if let x = step.x, let y = step.y {
+                    total += moveDuration(to: (x, y), duration: step.duration)
+                }
+
+            case "click", "doubleClick", "rightClick":
+                if let x = step.x, let y = step.y {
+                    total += moveDuration(to: (x, y), duration: step.duration)
+                    total += max(0.0, step.hoverPause ?? defaultHoverPause)
+                } else if let hover = step.hoverPause {
+                    total += max(0.0, hover)
+                }
+                if step.action == "doubleClick" {
+                    total += defaultClickHold + defaultDoubleClickGap + defaultClickHold
+                } else {
+                    total += defaultClickHold
+                }
+                total += max(0.0, step.afterPause ?? defaultAfterPause)
+
+            case "drag":
+                if let x = step.x, let y = step.y {
+                    total += moveDuration(to: (x, y), duration: step.duration)
+                    total += max(0.0, step.hoverPause ?? defaultHoverPause)
+                }
+                total += defaultDragDownHold
+                if let toX = step.toX, let toY = step.toY {
+                    total += moveDuration(to: (toX, toY), duration: step.duration)
+                }
+                total += defaultDragUpHold
+                total += max(0.0, step.afterPause ?? defaultAfterPause)
+
+            case "scroll":
+                if let x = step.x, let y = step.y {
+                    total += moveDuration(to: (x, y), duration: nil)
+                    total += max(0.0, step.hoverPause ?? defaultHoverPause)
+                }
+                let sSteps = scrollSteps(
+                    dx: step.dx ?? 0,
+                    dy: step.dy ?? 0,
+                    duration: step.duration ?? defaultScrollDuration,
+                    fps: 60
+                )
+                total += sSteps.reduce(0.0) { $0 + $1.dt }
+                if let after = step.afterPause {
+                    total += max(0.0, after)
+                }
+
+            case "type":
+                if let text = step.text, !text.isEmpty {
+                    let delays = typingDelays(for: text, wpm: step.wpm ?? defaultTypingWPM)
+                    total += Double(delays.count) * defaultTypeKeyHold
+                    total += delays.reduce(0.0, +)
+                }
+                if let after = step.afterPause {
+                    total += max(0.0, after)
+                }
+
+            case "key":
+                total += defaultKeyHold
+                total += max(0.0, step.afterPause ?? defaultAfterPause)
+
+            case "wait":
+                total += max(0.0, step.seconds ?? 0)
+
+            default:
+                break
+            }
+        }
+
+        let orderedCategories: [(label: String, actions: [String])] = [
+            ("点击", ["click", "doubleClick", "rightClick"]),
+            ("输入", ["type"]),
+            ("按键", ["key"]),
+            ("滚动", ["scroll"]),
+            ("拖拽", ["drag"]),
+            ("移动", ["move"]),
+            ("等待", ["wait"]),
+        ]
+        let presentLabels = orderedCategories.compactMap { entry -> String? in
+            entry.actions.contains(where: { (counts[$0] ?? 0) > 0 }) ? entry.label : nil
+        }
+        let summaryText: String
+        if steps.isEmpty {
+            summaryText = "0 步"
+        } else if presentLabels.isEmpty {
+            summaryText = "\(steps.count) 步"
+        } else {
+            summaryText = "\(steps.count) 步：" + presentLabels.joined(separator: " · ")
+        }
+
+        return ActionEstimate(
+            stepCount: steps.count,
+            estimatedDuration: total,
+            actionCounts: counts,
+            summaryText: summaryText,
+            formattedDuration: ActionEstimate.formatDuration(total)
+        )
+    }
+
+    /// Convenience helper returning only the estimated duration in seconds.
+    public static func estimateDuration(steps: [ActionStep], from start: (Double, Double)? = nil) -> Double {
+        estimate(steps: steps, from: start).estimatedDuration
     }
 
     /// Fitts-law movement duration in seconds, clamped to `[0.18, 0.90]` (or `0.05` when `distance < 2`).

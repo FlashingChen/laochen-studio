@@ -178,7 +178,7 @@ public enum CaptureTargets {
     // MARK: Helpers
 
     /// Titles of the app's own recording HUD and area overlay. They never appear in a recording.
-    public static let hudWindowTitles: Set<String> = ["LaochenRecordHUD", "LaochenAreaOverlay", "LaochenCameraPreview"]
+    public static let hudWindowTitles: Set<String> = ["LaochenRecordHUD", "LaochenAreaOverlay", "LaochenCameraPreview", "LaochenActApprovalHUD"]
 
     private static func ownHUDWindows(_ content: SCShareableContent) -> [SCWindow] {
         let myPID = ProcessInfo.processInfo.processIdentifier

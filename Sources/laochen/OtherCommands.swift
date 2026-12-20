@@ -747,10 +747,11 @@ struct ActCommand: ParsableCommand {
         static let configuration = CommandConfiguration(
             commandName: "run",
             abstract: "Execute a JSON action script from a file or stdin (\"-\").",
-            discussion: "Accepts {\"steps\": [...]} or a bare array [...]. Steps run sequentially in one IPC call."
+            discussion: "Accepts {\"steps\": [...]} or a bare array [...]. Steps run sequentially in one IPC call after user approval."
         )
         @OptionGroup var global: GlobalOptions
         @Argument(help: "Path to the JSON script file, or \"-\" for stdin.") var file: String
+        var timeout: TimeInterval { 300 }
 
         func request() throws -> (method: String, params: JSONValue) {
             ("act.run", .object(try readActionScriptJSON(from: file)))
@@ -764,6 +765,7 @@ struct ActCommand: ParsableCommand {
         @Argument(help: "Target Y coordinate in screen points.") var y: Double
         @Option(name: .long, help: "Movement duration in seconds (default: Fitts-law auto).") var duration: Double?
         @Option(name: .long, help: "Perpendicular Bézier curve factor (default 0.12).") var arc: Double?
+        var timeout: TimeInterval { 180 }
 
         func request() throws -> (method: String, params: JSONValue) {
             actRequest(["action": .string("move"), "x": x.json, "y": y.json, "duration": duration.json, "arc": arc.json])
@@ -778,6 +780,7 @@ struct ActCommand: ParsableCommand {
         @Flag(name: .long, help: "Right click.") var right = false
         @Flag(name: .long, help: "Double click.") var double = false
         @Option(name: .long, help: "Movement duration in seconds when coordinates are given.") var duration: Double?
+        var timeout: TimeInterval { 180 }
 
         func request() throws -> (method: String, params: JSONValue) {
             if right && double {
@@ -799,6 +802,7 @@ struct ActCommand: ParsableCommand {
         @Argument(help: "Destination X coordinate in screen points.") var toX: Double
         @Argument(help: "Destination Y coordinate in screen points.") var toY: Double
         @Option(name: .long, help: "Drag duration in seconds.") var duration: Double?
+        var timeout: TimeInterval { 180 }
 
         func request() throws -> (method: String, params: JSONValue) {
             actRequest(["action": .string("drag"), "x": fromX.json, "y": fromY.json,
@@ -813,6 +817,7 @@ struct ActCommand: ParsableCommand {
         @Option(name: .long, help: "Horizontal scroll delta in pixels/points.") var dx: Double?
         @Option(name: .long, help: "Move to screen coordinates x,y before scrolling.") var at: String?
         @Option(name: .long, help: "Scroll duration in seconds (default 0.45).") var duration: Double?
+        var timeout: TimeInterval { 180 }
 
         func request() throws -> (method: String, params: JSONValue) {
             let point = try at.map(parseScreenPoint)
@@ -832,6 +837,7 @@ struct ActCommand: ParsableCommand {
         @OptionGroup var global: GlobalOptions
         @Argument(help: "Text to type.") var text: String
         @Option(name: .long, help: "Typing speed in words per minute (10-300, default 68).") var wpm: Double?
+        var timeout: TimeInterval { 180 }
 
         func request() throws -> (method: String, params: JSONValue) {
             actRequest(["action": .string("type"), "text": .string(text), "wpm": wpm.json])
@@ -843,6 +849,7 @@ struct ActCommand: ParsableCommand {
         @OptionGroup var global: GlobalOptions
         @Argument(help: "Key name (return, tab, escape, delete, space, up, down, left, right, or single letter/digit).") var key: String
         @Option(name: .long, help: "Comma-separated modifiers: cmd, shift, alt, ctrl.") var modifiers: String?
+        var timeout: TimeInterval { 180 }
 
         func request() throws -> (method: String, params: JSONValue) {
             let mods: JSONValue? = modifiers.map { raw in
@@ -856,6 +863,7 @@ struct ActCommand: ParsableCommand {
         static let configuration = CommandConfiguration(commandName: "wait", abstract: "Pause for a number of seconds.")
         @OptionGroup var global: GlobalOptions
         @Argument(help: "Duration in seconds (0-60).") var seconds: Double
+        var timeout: TimeInterval { 180 }
 
         func request() throws -> (method: String, params: JSONValue) {
             actRequest(["action": .string("wait"), "seconds": seconds.json])

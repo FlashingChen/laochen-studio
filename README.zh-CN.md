@@ -144,7 +144,17 @@ flowchart LR
 
 ## 快速开始
 
-**环境要求：** macOS 15+，Xcode / Swift 6 工具链。
+**环境要求：** macOS 15+，Xcode / Swift 6 工具链（或直接从 Releases 下载预编译 DMG/ZIP）。
+
+**预编译版本放行：** 当前 GitHub Release 的 DMG/ZIP 采用 ad-hoc 签名、暂未做 Apple 公证。首次打开若被 Gatekeeper 拦截（「无法验证开发者」或「已损坏」），终端执行一次放行即可（或在「系统设置 → 隐私与安全性」里点「仍要打开」）：
+
+```sh
+xattr -cr /Applications/LaochenStudio.app
+# 把 LaochenStudio.app 和 laochen 一起拖进 /Applications，再软链 CLI 到 PATH：
+ln -sf /Applications/laochen /usr/local/bin/laochen   # 或 /opt/homebrew/bin/laochen
+```
+
+**从源码构建：**
 
 ```sh
 # 编译全部 Target 并运行 5 组测试套件（Core、IPC、Capture、Render、Studio）

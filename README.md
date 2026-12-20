@@ -143,7 +143,17 @@ flowchart LR
 
 ## Quick Start
 
-**Requirements:** macOS 15+, Xcode / Swift 6 toolchain.
+**Requirements:** macOS 15+, Xcode / Swift 6 toolchain (or download the prebuilt DMG/ZIP from Releases).
+
+**Prebuilt Release:** GitHub Release builds are ad-hoc signed and not Apple-notarized yet. On first launch, if Gatekeeper warns that the app can't be verified or is damaged, clear quarantine once (or click **Open Anyway** in System Settings → Privacy & Security):
+
+```sh
+xattr -cr /Applications/LaochenStudio.app
+# Drag LaochenStudio.app and laochen into /Applications, then expose the CLI:
+ln -sf /Applications/laochen /usr/local/bin/laochen   # or /opt/homebrew/bin/laochen
+```
+
+**Build from source:**
 
 ```sh
 # Build and run all 5 test suites (Core, IPC, Capture, Render, Studio)

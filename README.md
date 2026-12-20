@@ -24,12 +24,12 @@ English · [简体中文](README.zh-CN.md)
 
 ---
 
-**Highlights in v0.6.0**
+**What's New in v0.6.0**
 
-- **UV-space dynamic privacy masks (Track 4):** Frosted blur (default) or mosaic with 0.22 s fade-in/out and keyframe tracking (`--end-rect` / `--keyframes` + canvas keyframes). Applied before zoom and 3D tilt so redactions never drift, across `clean`, `cursor`, and `composed` layers.
-- **Guarded AI screen control (`laochen act`):** Estimates total runtime up front and opens a top-right approval HUD (`sharingType = .none`, excluded from capture; mouse-click only, Return won't confirm; 60 s auto-cancel). Turns into a countdown bar with `Esc` abort within 50 ms, plus `--window` relative coordinates and 24 pt drift abort.
-- **Tiny native macOS footprint:** Built with Swift 6 + Metal + hardware HEVC — the `v0.6.0` arm64 release is **~6.8 MB DMG / 6.1 MB ZIP**, no Electron. Native Metal GIF export runs in both the **GUI Export Sheet** and **async CLI** with progress/cancel, and exports replace existing files atomically via a temp file.
-- **One-click CLI install:** After launching the app, install `laochen` straight from **`Laochen Studio → 安装命令行工具 (laochen)…`**.
+- **Privacy redaction that never drifts:** Box an API key, email, or DM to soften it with blur (or mosaic) and gentle fades—it even tracks moving or scrolling content. Stays locked in place through zooms and 3D tilts, across screenshots and exports.
+- **AI records your demo, only after you say yes:** Before touching your mouse, a small top-right prompt tells you how long the run will take and waits for your click to allow (never captured in the video). Press `Esc` anytime to stop immediately; when tied to a window, it stops automatically if the window moves.
+- **Under 7 MB native Mac app — 4K and GIF built in:** No Electron bloat—the installer is just 6.8 MB. Export MP4 or GIF straight from the app without ffmpeg, and cancelling or failing never deletes an existing video.
+- **No API keys — bring the AI you already use:** Works with Claude Code, Codex, Antigravity, and Orca on the exact same project and undo history. One click in the menu bar (`Laochen Studio → 安装命令行工具 (laochen)…`) sets up the CLI.
 
 ---
 
@@ -111,8 +111,8 @@ Everything else you expect from a native macOS recorder stays out of the way and
 - **Auto-zoom, cursor & idle compression**: Click/typing activity clusters into critically damped spring camera moves (auto-follow or manual framing); vector cursor redraw with click ripples/pulses; automatic idle speed-up (`8×`) or cut via `laochen edit idle`.
 - **3D tilt segments**: Non-overlapping source-time 3D motion segments (`rotateX/Y/Z`, perspective, scale, X/Y offset) with adjacent-segment blending.
 - **Webcam & styling**: Rounded PiP, `full`, and `hidden` camera segments with border and shrink-on-zoom; solid, OKLab gradient, bundled, or macOS desktop wallpapers with remembered defaults.
-- **UV-space privacy masks (Track 4)**: Blur (default) or mosaic redactions with 0.22 s smooth fade-in/out and dynamic keyframes (`--end-rect` / `--keyframes` or canvas editing); rendered before zoom and 3D tilt across `clean`, `cursor`, and `composed` layers so API keys, IPs, and emails never leak.
-- **Multi-aspect hardware export**: One `export.start` job renders `source`, `16:9`, `4:3`, `1:1`, `3:4`, and `9:16` via VideoToolbox H.264/HEVC up to 4K 120 fps (or native Metal GIF from the GUI and async CLI), with pitch-preserved audio stretching up to `2×` and atomic temp-file replacement so failed or cancelled runs never delete existing files.
+- **Privacy masks that stay put**: Blur (default) or mosaic redactions with smooth fade-in/out that can follow moving content; stays locked through zooms and 3D tilts across screenshots and exports (`--end-rect` / `--keyframes` available via CLI).
+- **Multi-aspect export**: Export `source`, `16:9`, `4:3`, `1:1`, `3:4`, and `9:16` up to 4K 120 fps, or animated GIF directly from the app and CLI—existing files are never deleted if an export is cancelled or fails.
 - **Logical project library**: Group, rename, duplicate (APFS clone), and trash `.laochen` packages via UI or `laochen project batch` without moving files on disk.
 
 <div align="center">

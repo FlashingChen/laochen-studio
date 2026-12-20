@@ -6,8 +6,9 @@
 
 **Open-source macOS screen recording and automated demo infrastructure for humans and AI agents.**
 
-English · [简体中文](README.zh-CN.md)
+[Website](https://studio.chenyuxia.com) · English · [简体中文](README.zh-CN.md)
 
+[![Website](https://img.shields.io/badge/Website-studio.chenyuxia.com-111111?style=flat-square)](https://studio.chenyuxia.com)
 [![macOS 15+](https://img.shields.io/badge/macOS-15%2B-000000?style=flat-square&logo=apple&logoColor=white)](#quick-start)
 [![Swift 6](https://img.shields.io/badge/Swift-6-F05138?style=flat-square&logo=swift&logoColor=white)](#quick-start)
 [![Metal](https://img.shields.io/badge/Renderer-Metal-5E5CE6?style=flat-square)](#architecture)

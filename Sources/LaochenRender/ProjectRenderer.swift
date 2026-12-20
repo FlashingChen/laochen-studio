@@ -30,7 +30,7 @@ public final class ProjectRenderer {
     public var shutter: Double = FrameComposer.defaultShutter
 
     public static func open(project: Project, packageURL: URL, cursorTrack: CursorTrack?,
-                            context: MetalContext? = nil) async throws -> ProjectRenderer {
+                            context: MetalContext? = nil) async throws -> sending ProjectRenderer {
         guard let ctx = context ?? MetalContext.shared else { throw LaochenError(.renderFailed, "No Metal device is available.") }
         let video = try await SourceVideo.open(url: packageURL.appendingPathComponent(project.sources.screen.file))
         var camera: SourceVideo?

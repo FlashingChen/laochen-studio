@@ -153,7 +153,7 @@ struct EditorView: View {
     private var aspectMenu: some View {
         let current = AspectRatio(rawValue: model.stageAspect) ?? .widescreen
         return Menu {
-            ForEach(AspectRatio.allCases, id: \.self) { a in
+            ForEach(Array(AspectRatio.allCases), id: \.rawValue) { a in
                 Button {
                     withAnimation(Motion.spring) { model.commit("画面比例", [.outputSet(OutputSetOp(aspect: a.rawValue))]) }
                 } label: {

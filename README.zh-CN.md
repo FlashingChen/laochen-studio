@@ -7,8 +7,9 @@
 
 **同时面向人类与 AI Agent 的开源录屏和自动演示基础设施。**
 
-[English](README.md) · 简体中文
+[官网](https://studio.chenyuxia.com/?lang=zh-CN) · [English](README.md) · 简体中文
 
+[![官网](https://img.shields.io/badge/%E5%AE%98%E7%BD%91-studio.chenyuxia.com-111111?style=flat-square)](https://studio.chenyuxia.com/?lang=zh-CN)
 [![macOS 15+](https://img.shields.io/badge/macOS-15%2B-000000?style=flat-square&logo=apple&logoColor=white)](#快速开始)
 [![Swift 6](https://img.shields.io/badge/Swift-6-F05138?style=flat-square&logo=swift&logoColor=white)](#快速开始)
 [![Metal](https://img.shields.io/badge/Renderer-Metal-5E5CE6?style=flat-square)](#架构设计)

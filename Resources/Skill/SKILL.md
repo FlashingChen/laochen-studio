@@ -375,16 +375,41 @@ laochen redo --steps 1 --project "$PROJ" --json
 
 ## Visual Inspection (`laochen render`)
 
-Render either a single high-res frame (`--frame`) or a timestamped contact sheet (`--frames`, PNG or JPEG) using the exact export renderer:
+Render either a single high-res frame (`--frame`), a timestamped contact sheet (`--frames`, PNG or JPEG), or a range contact sheet (`--from`/`--to`/`--every`, capped at 25 frames) using the exact export renderer:
 
 ```sh
 # Contact sheet of 6 evenly spaced frames (auto, auto:N, or comma-separated times)
 laochen render --frames auto --out /tmp/grid.jpg --project "$PROJ" --json
 laochen render --frames 1.5,5,9.5,14 --columns 2 --width 640 --out /tmp/grid.png --project "$PROJ" --json
 
-# Single frame check
+# Single frame check (PNG or JPEG by extension)
 laochen render --frame 12.5 --out /tmp/check.png --width 1280 --project "$PROJ" --json
 ```
+
+---
+
+## Article / Docs Asset Extraction
+
+Extract clean screenshots, click-moment timelines, contact sheets, and native Metal animated GIFs directly for tutorials, blog posts, and product docs without needing `ffmpeg` or image scripts:
+
+```sh
+# 1. Find interactive click moments (deduplicated within 0.6s, returning sourceTime & timelineTime)
+laochen project moments --kind click --project "$PROJ" --json
+
+# 2. Scan a section cleanly with a range contact sheet (defaults to source aspect, max 25 frames)
+laochen render --from 10 --to 60 --every 5 --layer clean --out /tmp/sheet.jpg --project "$PROJ" --json
+
+# 3. Extract a clean full-res screenshot (or --layer cursor to keep vector cursor & click ripples)
+laochen render --frame 42.5 --source --layer clean --width 1920 --out /tmp/shot.png --project "$PROJ" --json
+
+# 4. Export a native Metal animated GIF with spring auto-zoom, vector cursor, and click ripples
+laochen export --format gif --range 12.0 16.5 --fps 12 --width 900 --out /tmp/demo.gif --project "$PROJ" --json
+```
+
+**Render layers (`--layer`):**
+- `composed` (default): full editor output (background, padding, shadow, rounded corners, zoom, 3D tilt, webcam, cursor).
+- `cursor`: clean screen at source aspect + vector cursor & click effects (no background, padding, shadow, zoom, tilt, or webcam).
+- `clean`: raw screen frame at source aspect without background, padding, shadow, webcam, tilt, zoom, or cursor.
 
 ---
 

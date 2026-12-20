@@ -397,49 +397,73 @@ struct RecordCommand: ParsableCommand {
 struct Render: HostCommand {
     static let configuration = CommandConfiguration(
         commandName: "render",
-        abstract: "Render one timeline moment (--frame) or a contact sheet grid (--frames) with every effect applied.",
+        abstract: "Render one moment (--frame) or a contact sheet grid (--frames or --from/--to/--every).",
         discussion: """
-            The same renderer as export. Use --frame to render one PNG, or --frames to composite multiple \
-            timeline moments into one timestamped contact sheet (PNG or JPEG based on extension). \
-            --frames accepts comma-separated times (1.5,5,9.5,14), "auto" (6 evenly spaced frames), or "auto:N".
+            The same renderer as export. Use --frame to render one PNG/JPEG, --frames for specific/auto \
+            times, or --from/--to/--every for a range contact sheet (capped at 25 frames). \
+            Pass --layer clean for raw screen captures, --layer cursor for cursor without padding/zoom/tilt, \
+            or --layer composed (default). Pass --source to interpret times as source recording times.
             Examples:
               laochen render --frame 12.5 --out /tmp/frame.png --width 1280
+              laochen render --frame 42.5 --source --layer clean --width 1920 --out /tmp/clean.png
               laochen render --frames auto --out /tmp/grid.jpg
-              laochen render --frames 1.5,5,9.5,14 --columns 2 --out /tmp/grid.png
+              laochen render --from 10 --to 60 --every 5 --layer clean --out /tmp/sheet.jpg
             """
     )
     @OptionGroup var global: GlobalOptions
-    @Option(name: .long, help: "Single timeline time: seconds (12.5) or mm:ss.ms.") var frame: String?
-    @Option(name: .long, help: "Multiple timeline times (e.g. 1.5,5,9.5) or \"auto\" / \"auto:N\" for a contact sheet.") var frames: String?
-    @Option(name: .long, help: "Grid columns when using --frames.") var columns: Int?
-    @Option(name: .long, help: "Output image path (PNG for --frame; PNG or JPEG for --frames).") var out: String
-    @Option(name: .long, help: "Output width in pixels (default 1280/720 for --frame; per-tile width default 640 for --frames).") var width: Int?
-    @Option(name: .long, help: "Aspect: source, 16:9, 4:3, 1:1, 3:4 or 9:16. Default: the project's export setting.") var aspect: String?
+    @Option(name: .long, help: "Single time: seconds (12.5) or mm:ss.ms.") var frame: String?
+    @Option(name: .long, help: "Multiple times (e.g. 1.5,5,9.5) or \"auto\" / \"auto:N\" for a contact sheet.") var frames: String?
+    @Option(name: .long, help: "Range contact sheet start time.") var from: String?
+    @Option(name: .long, help: "Range contact sheet end time.") var to: String?
+    @Option(name: .long, help: "Step in seconds for range contact sheet (requires --from and --to).") var every: Double?
+    @Option(name: .long, help: "Render layer: composed (default), cursor, or clean.") var layer: String?
+    @Flag(name: .long, help: "Interpret time(s) as source time instead of timeline time.") var source = false
+    @Option(name: .long, help: "Grid columns when using --frames or --from/--to/--every.") var columns: Int?
+    @Option(name: .long, help: "Output image path (PNG or JPEG by extension).") var out: String
+    @Option(name: .long, help: "Output width in pixels (default 1280/720 for --frame; per-tile width default 640 for grids).") var width: Int?
+    @Option(name: .long, help: "Aspect: source, 16:9, 4:3, 1:1, 3:4 or 9:16. Default: source for clean/cursor, else project setting.") var aspect: String?
 
     func request() throws -> (method: String, params: JSONValue) {
-        switch (frame, frames) {
-        case (nil, nil):
-            throw CLIFailure(code: "missing_argument", message: "Pass either --frame <time> or --frames <times|auto[:N]>.")
-        case (.some, .some):
-            throw CLIFailure(code: "invalid_value", message: "Use either --frame or --frames, not both.")
-        case (let frameText?, nil):
+        let hasFrame = frame != nil
+        let hasFrames = frames != nil
+        let hasRange = from != nil || to != nil || every != nil
+        let activeModes = [hasFrame, hasFrames, hasRange].filter { $0 }.count
+        guard activeModes > 0 else {
+            throw CLIFailure(code: "missing_argument", message: "Pass --frame <time>, --frames <times|auto[:N]>, or --from/--to/--every.")
+        }
+        guard activeModes == 1 else {
+            throw CLIFailure(code: "invalid_value", message: "Use only one of --frame, --frames, or --from/--to/--every.")
+        }
+
+        if let frameText = frame {
             if columns != nil {
-                throw CLIFailure(code: "invalid_value", message: "--columns only applies to --frames.")
+                throw CLIFailure(code: "invalid_value", message: "--columns only applies to contact sheets (--frames or --from/--to/--every).")
             }
             let time = try parseTime(frameText, name: "frame time")
-            return ("render.frame", ["time": .number(time), "out": .string(absolutePath(out)),
-                                     "width": width.map { .number(Double($0)) } ?? .null, "aspect": aspect.json ?? .null])
-        case (nil, let framesText?):
+            return ("render.frame", [
+                "time": .number(time),
+                "out": .string(absolutePath(out)),
+                "width": width.map { .number(Double($0)) } ?? .null,
+                "aspect": aspect.json ?? .null,
+                "source": .bool(source),
+                "layer": layer.json ?? .null,
+            ])
+        }
+
+        var params: [String: JSONValue] = [
+            "out": .string(absolutePath(out)),
+            "tileWidth": width.map { .number(Double($0)) } ?? .null,
+            "columns": columns.map { .number(Double($0)) } ?? .null,
+            "aspect": aspect.json ?? .null,
+            "source": .bool(source),
+            "layer": layer.json ?? .null,
+        ]
+
+        if let framesText = frames {
             let trimmed = framesText.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty else {
                 throw CLIFailure(code: "invalid_value", message: "--frames cannot be empty.")
             }
-            var params: [String: JSONValue] = [
-                "out": .string(absolutePath(out)),
-                "tileWidth": width.map { .number(Double($0)) } ?? .null,
-                "columns": columns.map { .number(Double($0)) } ?? .null,
-                "aspect": aspect.json ?? .null,
-            ]
             let lower = trimmed.lowercased()
             if lower == "auto" {
                 params["autoCount"] = .number(6)
@@ -458,19 +482,28 @@ struct Render: HostCommand {
             }
             return ("render.grid", .object(params))
         }
+
+        guard let fromText = from, let toText = to, let every else {
+            throw CLIFailure(code: "missing_argument", message: "Range contact sheet requires --from, --to, and --every together.")
+        }
+        params["from"] = .number(try parseTime(fromText, name: "from"))
+        params["to"] = .number(try parseTime(toText, name: "to"))
+        params["every"] = .number(every)
+        return ("render.grid", .object(params))
     }
 }
 
 struct Export: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "export",
-        abstract: "Export the timeline to an MP4 (H.264 or HEVC) with the same renderer as render and preview.",
+        abstract: "Export the timeline to an MP4 (H.264 or HEVC) or animated GIF with the same renderer as render and preview.",
         discussion: """
             Defaults come from the project's export settings. Progress goes to stderr (JSON lines with --json); the \
             final result goes to stdout. The host keeps serving other commands meanwhile. \
             Audio: mic and system audio mixed with the project's gain and mute, edits applied; clips faster than 2x are silent.
             Several aspects in one export: --aspect 4:3,3:4 (or repeat --aspect) writes demo-4x3.mp4 and demo-3x4.mp4 \
             with the same length and audio. --camera-out cam.mp4 adds the camera picture alone as one more file in the same job. Without --aspect the project's export aspects are used (`laochen output set --export-aspects`).
+            Animated GIF export: pass `--format gif` with optional `--range <start> <end>`, `--fps` (default 12), `--width` (default 900), `--aspect`, and `--layer composed|cursor|clean`.
             Example: laochen export --out demo.mp4 --aspect 9:16 --resolution 1080p --fps 60
             """,
         subcommands: [Run.self, Status.self, Cancel.self],
@@ -480,25 +513,26 @@ struct Export: ParsableCommand {
     struct Run: ParsableCommand {
         static let configuration = CommandConfiguration(commandName: "run", abstract: "Export (the default).", shouldDisplay: false)
         @OptionGroup var global: GlobalOptions
-        @Option(name: .long, help: "MP4 path to write (overwritten). With several aspects the aspect is added: demo-4x3.mp4.") var out: String
-        @Option(name: .long, help: "h264 or hevc.") var codec: String?
+        @Option(name: .long, help: "Output path to write (overwritten). With several MP4 aspects the aspect is added: demo-4x3.mp4.") var out: String
+        @Option(name: .long, help: "Output format: mp4 (default) or gif.") var format: String = "mp4"
+        @Option(name: .long, help: "h264 or hevc (mp4 only).") var codec: String?
         @Option(name: .long, help: "source, 16:9, 4:3, 1:1, 3:4 or 9:16; a comma list such as 4:3,3:4 (or repeat the option) exports each.") var aspect: [String] = []
-        @Option(name: .long, help: "WxH (1920x1080) or 720p, 1080p, 1440p, 4k. Named sizes are the short side.") var resolution: String?
-        @Option(name: .long, help: "Frames per second, a whole number (30 or 60).") var fps: Double?
+        @Option(name: .long, help: "WxH (1920x1080) or 720p, 1080p, 1440p, 4k. Named sizes are the short side (mp4 only).") var resolution: String?
+        @Option(name: .long, help: "Output width in pixels for GIF export (default 900).") var width: Int?
+        @Option(name: .long, help: "Render layer for GIF export: composed (default), cursor, or clean.") var layer: String?
+        @Option(name: .long, help: "Frames per second (30 or 60 for mp4; 1-30, default 12 for gif).") var fps: Double?
         @Option(name: .long, parsing: .upToNextOption, help: "Timeline range: --range <start> <end>.") var range: [String] = []
         @Option(name: .long, help: "Also write the whole camera picture (uncropped, not mirrored, no audio) to this MP4, with the same cuts, speed, range, fps and frame count.") var cameraOut: String?
         @Flag(name: .long, help: "Start the export and return; follow it with `laochen export status`.") var noWait = false
 
         func run() throws {
             do {
-                var params: [String: JSONValue] = ["out": .string(absolutePath(out))]
-                if let codec { params["codec"] = .string(codec) }
+                let fmt = format.lowercased().trimmingCharacters(in: .whitespaces)
+                guard fmt == "mp4" || fmt == "gif" else {
+                    throw CLIFailure(code: "invalid_value", message: "Unknown format \"\(format)\".", hint: "Use mp4 or gif.")
+                }
                 let aspects = aspect.flatMap { $0.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) } }
-                if aspects.count == 1 { params["aspect"] = .string(aspects[0]) }
-                else if aspects.count > 1 { params["aspects"] = .array(aspects.map(JSONValue.string)) }
-                if let resolution { params["resolution"] = .string(resolution) }
-                if let fps { params["fps"] = .number(fps) }
-                if let cameraOut { params["cameraOut"] = .string(absolutePath(cameraOut)) }
+                var params: [String: JSONValue] = ["out": .string(absolutePath(out))]
                 if !range.isEmpty {
                     guard range.count == 2 else {
                         throw CLIFailure(code: "invalid_range", message: "--range needs two times: --range <start> <end>.")
@@ -506,6 +540,39 @@ struct Export: ParsableCommand {
                     params["start"] = .number(try parseTime(range[0], name: "range start"))
                     params["end"] = .number(try parseTime(range[1], name: "range end"))
                 }
+
+                if fmt == "gif" {
+                    if aspects.count > 1 {
+                        throw CLIFailure(code: "invalid_value", message: "GIF export supports a single --aspect.")
+                    }
+                    if codec != nil {
+                        throw CLIFailure(code: "invalid_value", message: "--codec only applies to mp4 export.")
+                    }
+                    if cameraOut != nil {
+                        throw CLIFailure(code: "invalid_value", message: "--camera-out only applies to mp4 export.")
+                    }
+                    if resolution != nil {
+                        throw CLIFailure(code: "invalid_value", message: "Use --width instead of --resolution for GIF export.")
+                    }
+                    if aspects.count == 1 { params["aspect"] = .string(aspects[0]) }
+                    if let width { params["width"] = .number(Double(width)) }
+                    if let fps { params["fps"] = .number(fps) }
+                    if let layer { params["layer"] = .string(layer) }
+                    try HostLauncher.ensureRunning()
+                    let result = try call("export.gif", .object(params))
+                    Output.success(result, json: global.json)
+                    return
+                }
+
+                if width != nil || layer != nil {
+                    throw CLIFailure(code: "invalid_value", message: "--width and --layer only apply to --format gif.")
+                }
+                if let codec { params["codec"] = .string(codec) }
+                if aspects.count == 1 { params["aspect"] = .string(aspects[0]) }
+                else if aspects.count > 1 { params["aspects"] = .array(aspects.map(JSONValue.string)) }
+                if let resolution { params["resolution"] = .string(resolution) }
+                if let fps { params["fps"] = .number(fps) }
+                if let cameraOut { params["cameraOut"] = .string(absolutePath(cameraOut)) }
                 try HostLauncher.ensureRunning()
                 let started = try call("export.start", .object(params))
                 if noWait { Output.success(started, json: global.json); return }

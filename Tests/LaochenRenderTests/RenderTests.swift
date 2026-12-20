@@ -184,6 +184,99 @@ final class RenderIntegrationTests: XCTestCase {
             XCTFail("expected invalidValue")
         } catch let e as LaochenError { XCTAssertEqual(e.code, .invalidValue) }
     }
+
+    func testRenderLayersAndRangeTimesAndJPEGFrame() async throws {
+        try XCTSkipIf(MetalContext.shared == nil, "no Metal device")
+        var (pkg, project) = try Fixture.makePackage(in: try makeTempDirectory(), seconds: 2, cursor: cursorTrack())
+        try project.run(#"[{"op":"zoom.add","start":0.2,"end":1.8,"at":[0.5,0.5],"scale":2,"source":true}]"#)
+        try project.run(#"[{"op":"tilt.add","start":0.2,"end":1.8,"rotateY":20,"source":true}]"#)
+
+        let cleanProj = RenderService.applyLayer(.clean, to: project)
+        XCTAssertEqual(cleanProj.style.padding, 0)
+        XCTAssertTrue(cleanProj.style.paddings.isEmpty)
+        XCTAssertEqual(cleanProj.style.cornerRadius, 0)
+        XCTAssertEqual(cleanProj.style.shadow.radius, 0)
+        XCTAssertFalse(cleanProj.cursor.visible)
+        XCTAssertNil(cleanProj.sources.camera)
+        XCTAssertTrue(cleanProj.zoomSegments.isEmpty)
+        XCTAssertTrue(cleanProj.tiltSegments.isEmpty)
+
+        let cursorProj = RenderService.applyLayer(.cursor, to: project)
+        XCTAssertTrue(cursorProj.cursor.visible)
+        XCTAssertTrue(cursorProj.zoomSegments.isEmpty)
+
+        // Clean frame in JPEG format fills the corner with the red screen source (no blue padding).
+        let jpgOut = pkg.deletingLastPathComponent().appendingPathComponent("clean.jpg")
+        let cleanRes = try await RenderService.renderFrame(
+            project: project, packageURL: pkg, time: 0.5,
+            canvas: CanvasSize(width: 640, height: 360), output: jpgOut, layer: .clean
+        )
+        XCTAssertEqual(cleanRes.layer, "clean")
+        XCTAssertEqual(cleanRes.width, 640)
+        XCTAssertEqual(cleanRes.height, 360)
+        XCTAssertGreaterThan(cleanRes.bytes, 0)
+        XCTAssertFalse(cleanRes.cursorVisible)
+        let jpgSrc = try XCTUnwrap(CGImageSourceCreateWithURL(jpgOut as CFURL, nil))
+        XCTAssertEqual(CGImageSourceGetType(jpgSrc) as String?, "public.jpeg")
+
+        // Cursor layer reports cursorVisible = true.
+        let cursorOut = pkg.deletingLastPathComponent().appendingPathComponent("cursor.png")
+        let cursorRes = try await RenderService.renderFrame(
+            project: project, packageURL: pkg, time: 0.5,
+            canvas: CanvasSize(width: 640, height: 360), output: cursorOut, layer: .cursor
+        )
+        XCTAssertEqual(cursorRes.layer, "cursor")
+        XCTAssertTrue(cursorRes.cursorVisible)
+
+        // rangeTimes tests
+        let stepped = try RenderService.rangeTimes(from: 0, to: 10, every: 5)
+        XCTAssertEqual(stepped, [0, 5, 10])
+        let capped = try RenderService.rangeTimes(from: 0, to: 100, every: 1, maxFrames: 25)
+        XCTAssertEqual(capped.count, 25)
+        XCTAssertEqual(capped.first ?? -1, 0, accuracy: 1e-9)
+        XCTAssertEqual(capped.last ?? -1, 100, accuracy: 1e-9)
+        XCTAssertThrowsCode(try RenderService.rangeTimes(from: 5, to: 2, every: 1), .invalidRange)
+        XCTAssertThrowsCode(try RenderService.rangeTimes(from: 0, to: 5, every: 0), .invalidValue)
+    }
+
+    func testGifExporterProducesValidAnimatedGif() async throws {
+        try XCTSkipIf(MetalContext.shared == nil, "no Metal device")
+        let dir = try makeTempDirectory()
+        var (pkg, project) = try Fixture.makePackage(in: dir, seconds: 2, cursor: cursorTrack())
+        try project.run(#"[{"op":"zoom.add","start":0.4,"end":1.6,"at":[0.5,0.5],"scale":2,"source":true}]"#)
+
+        let out = dir.appendingPathComponent("demo.gif")
+        let res = try await GifExporter.export(
+            project: project, packageURL: pkg, out: out,
+            range: 0.2...1.2, aspect: "16:9", width: 320, fps: 10, layer: .composed
+        )
+        XCTAssertEqual(res.format, "gif")
+        XCTAssertEqual(res.width, 320)
+        XCTAssertEqual(res.height, 180)
+        XCTAssertEqual(res.fps, 10)
+        XCTAssertEqual(res.frames, 10)
+        XCTAssertEqual(res.duration, 1.0, accuracy: 1e-9)
+        XCTAssertEqual(res.layer, "composed")
+        XCTAssertGreaterThan(res.bytes, 0)
+
+        let src = try XCTUnwrap(CGImageSourceCreateWithURL(out as CFURL, nil))
+        XCTAssertEqual(CGImageSourceGetType(src) as String?, "com.compuserve.gif")
+        XCTAssertEqual(CGImageSourceGetCount(src), 10)
+        let img = try XCTUnwrap(CGImageSourceCreateImageAtIndex(src, 0, nil))
+        XCTAssertEqual(img.width, 320)
+        XCTAssertEqual(img.height, 180)
+
+        // Validation errors
+        do {
+            _ = try await GifExporter.export(project: project, packageURL: pkg, out: out, range: nil, aspect: nil, width: 320, fps: 60)
+            XCTFail("expected invalidValue")
+        } catch let e as LaochenError { XCTAssertEqual(e.code, .invalidValue) }
+
+        do {
+            _ = try await GifExporter.export(project: project, packageURL: pkg, out: out, range: nil, aspect: nil, width: 100, fps: 12)
+            XCTFail("expected invalidValue")
+        } catch let e as LaochenError { XCTAssertEqual(e.code, .invalidValue) }
+    }
 }
 
 final class ExportTests: XCTestCase {

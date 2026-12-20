@@ -6,7 +6,7 @@ struct ProjectCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "project",
         abstract: "Create, open and inspect projects (Name.laochen packages).",
-        subcommands: [New.self, Open.self, Info.self, Tracks.self, Dump.self, Close.self, List.self, Group.self, Rename.self, Duplicate.self, Trash.self, Batch.self]
+        subcommands: [New.self, Open.self, Info.self, Tracks.self, Dump.self, Moments.self, Close.self, List.self, Group.self, Rename.self, Duplicate.self, Trash.self, Batch.self]
     )
 
     struct New: HostCommand {
@@ -59,6 +59,30 @@ struct ProjectCommand: ParsableCommand {
         )
         @OptionGroup var global: GlobalOptions
         func request() throws -> (method: String, params: JSONValue) { ("project.dump", [:]) }
+    }
+
+    struct Moments: HostCommand {
+        static let configuration = CommandConfiguration(
+            commandName: "moments",
+            abstract: "Extract interactive moments (clicks, zooms, tilts) with source and timeline timestamps.",
+            discussion: "Reads cursor.jsonl click events (deduplicated within --dedupe seconds, default 0.6) plus zoom and tilt segments."
+        )
+        @OptionGroup var global: GlobalOptions
+        @Option(name: .long, help: "Moment kind: click, zoom, tilt, or all (default).") var kind: String?
+        @Option(name: .long, help: "Range start time.") var from: String?
+        @Option(name: .long, help: "Range end time.") var to: String?
+        @Flag(name: .long, help: "Filter --from/--to in source time instead of timeline time.") var source = false
+        @Option(name: .long, help: "Deduplicate consecutive clicks within this many seconds (default 0.6).") var dedupe: Double?
+
+        func request() throws -> (method: String, params: JSONValue) {
+            var params: [String: JSONValue] = [:]
+            if let kind { params["kind"] = .string(kind) }
+            if let from { params["from"] = .number(try parseTime(from, name: "from")) }
+            if let to { params["to"] = .number(try parseTime(to, name: "to")) }
+            if source { params["source"] = true }
+            if let dedupe { params["dedupe"] = .number(dedupe) }
+            return ("project.moments", .object(params))
+        }
     }
 
     struct List: HostCommand {

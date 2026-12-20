@@ -49,10 +49,20 @@ final class Router {
         var start: Double?; var end: Double?; var source: Bool?
         var params: AutoZoomParameters?
     }
-    private struct RenderFrameParams: Decodable { var time: Double; var out: String; var width: Int?; var aspect: String? }
+    private struct MomentsParams: Decodable {
+        var kind: String?; var from: Double?; var to: Double?; var source: Bool?; var dedupe: Double?
+    }
+    private struct RenderFrameParams: Decodable {
+        var time: Double; var out: String; var width: Int?; var aspect: String?; var source: Bool?; var layer: String?
+    }
     private struct RenderGridParams: Decodable {
         var times: [Double]?
         var autoCount: Int?
+        var from: Double?
+        var to: Double?
+        var every: Double?
+        var source: Bool?
+        var layer: String?
         var out: String
         var tileWidth: Int?
         var columns: Int?
@@ -63,6 +73,9 @@ final class Router {
         var start: Double?; var end: Double?
         /// Also write the whole camera picture (same cuts, speed and range) to this file.
         var cameraOut: String?
+    }
+    private struct ExportGifParams: Decodable {
+        var out: String; var start: Double?; var end: Double?; var aspect: String?; var width: Int?; var fps: Double?; var layer: String?
     }
     private struct JobParams: Decodable { var job: String? }
     private struct IdleParams: Decodable {
@@ -162,6 +175,41 @@ final class Router {
         case "project.tracks":
             let s = try model.session(for: request.project)
             return try encode(s.package.tracks(for: s.project))
+
+        case "project.moments":
+            let p = try params(request, MomentsParams.self)
+            let session = try model.session(for: request.project)
+            let kind: MomentKind
+            if let raw = p.kind {
+                guard let parsed = MomentKind(rawValue: raw.lowercased().trimmingCharacters(in: .whitespaces)) else {
+                    throw LaochenError(.invalidValue, "Unknown moment kind \"\(raw)\".", hint: "Use click, zoom, tilt, or all.")
+                }
+                kind = parsed
+            } else {
+                kind = .all
+            }
+            let dedupe = p.dedupe ?? 0.6
+            guard dedupe.isFinite, dedupe >= 0 else {
+                throw LaochenError(.invalidValue, "dedupe must be finite and non-negative.")
+            }
+            if let f = p.from, let t = p.to, t < f {
+                throw LaochenError(.invalidRange, "Range end (\(t)) must be >= start (\(f)).")
+            }
+            let cursorTrack = try? session.package.loadCursorTrack(for: session.project)
+            let moments = ProjectMoments.extract(
+                project: session.project,
+                cursor: cursorTrack,
+                kind: kind,
+                from: p.from,
+                to: p.to,
+                source: p.source ?? false,
+                dedupeWindow: dedupe
+            )
+            return [
+                "project": .string(session.project.name),
+                "count": .number(Double(moments.count)),
+                "moments": try encode(moments),
+            ]
 
         case "project.dump":
             let session = try model.session(for: request.project)
@@ -283,20 +331,71 @@ final class Router {
             let p = try params(request, RenderFrameParams.self)
             let session = try model.session(for: request.project)
             let project = session.project, url = session.package.url
+            let layer = try p.layer.map(RenderLayer.parse) ?? .composed
+            let timelineTime: Double
+            if p.source == true {
+                let srcDur = project.sources.screen.duration
+                guard p.time.isFinite, p.time >= 0, p.time <= srcDur + Limits.timeTolerance else {
+                    throw LaochenError(.outOfRange, "Source time \(String(format: "%.3f", p.time)) is outside 0...\(String(format: "%.3f", srcDur)).")
+                }
+                switch project.timeMap.timeline(forSource: p.time) {
+                case .at(let t, _, _): timelineTime = t
+                case .cut:
+                    throw LaochenError(.outOfRange, "Source time \(String(format: "%.3f", p.time)) is not on the timeline (it was cut out).")
+                }
+            } else {
+                timelineTime = p.time
+            }
+            let effectiveAspect = RenderService.effectiveAspect(p.aspect, layer: layer)
             let sourceSize = project.sources.screen.size
-            let base = try OutputSizing.resolve(aspect: p.aspect, resolution: nil, defaults: project.export, sourceSize: sourceSize)
-            let canvas = try OutputSizing.resolve(aspect: p.aspect, resolution: nil, width: p.width ?? (base.width > base.height ? 1280 : 720),
+            let base = try OutputSizing.resolve(aspect: effectiveAspect, resolution: nil, defaults: project.export, sourceSize: sourceSize)
+            let canvas = try OutputSizing.resolve(aspect: effectiveAspect, resolution: nil, width: p.width ?? (base.width > base.height ? 1280 : 720),
                                                   defaults: project.export, sourceSize: sourceSize)
             let out = try outputURL(p.out)
-            return try encode(try await RenderService.renderFrame(project: project, packageURL: url, time: p.time, canvas: canvas, output: out))
+            return try encode(try await RenderService.renderFrame(project: project, packageURL: url, time: timelineTime, canvas: canvas, output: out, layer: layer))
 
         case "render.grid":
             let p = try params(request, RenderGridParams.self)
             let session = try model.session(for: request.project)
             let project = session.project, url = session.package.url
+            let layer = try p.layer.map(RenderLayer.parse) ?? .composed
             let times: [Double]
-            if let explicit = p.times, !explicit.isEmpty {
-                times = explicit
+            if p.from != nil || p.to != nil || p.every != nil {
+                guard let from = p.from, let to = p.to, let every = p.every else {
+                    throw LaochenError(.missingArgument, "Give from, to, and every together.")
+                }
+                let raw = try RenderService.rangeTimes(from: from, to: to, every: every)
+                if p.source == true {
+                    let srcDur = project.sources.screen.duration
+                    guard from >= 0, to <= srcDur + Limits.timeTolerance else {
+                        throw LaochenError(.outOfRange, "Source range \(String(format: "%.3f", from))...\(String(format: "%.3f", to)) is outside 0...\(String(format: "%.3f", srcDur)).")
+                    }
+                    times = raw.compactMap { s in
+                        if case .at(let t, _, _) = project.timeMap.timeline(forSource: s) { return t }
+                        return nil
+                    }
+                    guard !times.isEmpty else {
+                        throw LaochenError(.outOfRange, "No moments in source range \(String(format: "%.3f", from))...\(String(format: "%.3f", to)) are on the timeline.")
+                    }
+                } else {
+                    times = raw
+                }
+            } else if let explicit = p.times, !explicit.isEmpty {
+                if p.source == true {
+                    let srcDur = project.sources.screen.duration
+                    times = try explicit.map { s in
+                        guard s.isFinite, s >= 0, s <= srcDur + Limits.timeTolerance else {
+                            throw LaochenError(.outOfRange, "Source time \(String(format: "%.3f", s)) is outside 0...\(String(format: "%.3f", srcDur)).")
+                        }
+                        switch project.timeMap.timeline(forSource: s) {
+                        case .at(let t, _, _): return t
+                        case .cut:
+                            throw LaochenError(.outOfRange, "Source time \(String(format: "%.3f", s)) is not on the timeline (it was cut out).")
+                        }
+                    }
+                } else {
+                    times = explicit
+                }
             } else {
                 let count = p.autoCount ?? 6
                 guard count >= 1, count <= RenderService.maxGridFrames else {
@@ -317,7 +416,35 @@ final class Router {
             let out = try outputURL(p.out)
             return try encode(try await RenderService.renderGrid(
                 project: project, packageURL: url, times: times,
-                tileWidth: p.tileWidth ?? 640, columns: p.columns, aspect: p.aspect, out: out
+                tileWidth: p.tileWidth ?? 640, columns: p.columns, aspect: p.aspect, layer: layer, out: out
+            ))
+
+        case "export.gif":
+            let p = try params(request, ExportGifParams.self)
+            let session = try model.session(for: request.project)
+            let project = session.project
+            let out = try outputURL(p.out)
+            let layer = try p.layer.map(RenderLayer.parse) ?? .composed
+            var range: ClosedRange<Double>?
+            switch (p.start, p.end) {
+            case (nil, nil): break
+            case (let s?, let e?):
+                guard s >= 0, e > s, e <= project.timelineDuration + 1e-6 else {
+                    throw LaochenError(.invalidRange, "Export range must be within 0...\(String(format: "%.3f", project.timelineDuration)) and end after it starts.")
+                }
+                range = s...e
+            default:
+                throw LaochenError(.missingArgument, "Give both range start and end, or neither.")
+            }
+            return try encode(try await GifExporter.export(
+                project: project,
+                packageURL: session.package.url,
+                out: out,
+                range: range,
+                aspect: p.aspect,
+                width: p.width ?? 900,
+                fps: p.fps ?? 12,
+                layer: layer
             ))
 
         case "export.start":

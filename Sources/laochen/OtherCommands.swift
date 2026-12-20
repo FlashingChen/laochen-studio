@@ -747,14 +747,23 @@ struct ActCommand: ParsableCommand {
         static let configuration = CommandConfiguration(
             commandName: "run",
             abstract: "Execute a JSON action script from a file or stdin (\"-\").",
-            discussion: "Accepts {\"steps\": [...]} or a bare array [...]. Steps run sequentially in one IPC call after user approval."
+            discussion: "Accepts {\"steps\": [...]} or a bare array [...]. Pass --window and --coordinate-space window for normalized 0...1 window-relative coordinates with pre-run activation and drift protection."
         )
         @OptionGroup var global: GlobalOptions
+        @Option(name: .long, help: "Target window id, title substring, or app name. Activates the window before running and aborts if it closes or drifts significantly during approval.") var window: String?
+        @Option(name: .long, help: "Coordinate space: screen (default, global points) or window (normalized 0...1 relative to --window).") var coordinateSpace: String?
         @Argument(help: "Path to the JSON script file, or \"-\" for stdin.") var file: String
         var timeout: TimeInterval { 300 }
 
         func request() throws -> (method: String, params: JSONValue) {
-            ("act.run", .object(try readActionScriptJSON(from: file)))
+            var params = try readActionScriptJSON(from: file)
+            if let window {
+                params["targetWindow"] = .string(window)
+            }
+            if let coordinateSpace {
+                params["coordinateSpace"] = .string(coordinateSpace)
+            }
+            return ("act.run", .object(params))
         }
     }
 

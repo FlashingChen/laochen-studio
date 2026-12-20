@@ -198,19 +198,14 @@ struct ActApprovalHUDView: View {
 }
 
 /// Borderless non-activating panel used for the top-right approval HUD.
-private final class ActApprovalPanel: NSPanel {
+final class ActApprovalPanel: NSPanel {
     var onEscape: (() -> Void)?
-    var onReturn: (() -> Void)?
 
     override var canBecomeKey: Bool { true }
 
     override func keyDown(with event: NSEvent) {
         if event.keyCode == 53 { // Escape
             onEscape?()
-            return
-        }
-        if event.keyCode == 36 || event.keyCode == 76 { // Return / Enter
-            onReturn?()
             return
         }
         super.keyDown(with: event)
@@ -263,7 +258,6 @@ final class ActApprovalHUDController: ActionApproving {
 
         let panel = ensurePanel(with: model)
         panel.onEscape = { [weak self] in self?.resolveApproval(.denied) }
-        panel.onReturn = { [weak self] in self?.resolveApproval(.approved) }
         placePanel(panel, size: model.preferredSize)
         panel.alphaValue = 1
         panel.orderFrontRegardless()
@@ -306,7 +300,6 @@ final class ActApprovalHUDController: ActionApproving {
             self?.activeCancellation?.cancel()
             self?.endExecution()
         }
-        panel.onReturn = nil
         placePanel(panel, size: model.preferredSize)
         panel.alphaValue = 1
         panel.orderFrontRegardless()
@@ -356,11 +349,9 @@ final class ActApprovalHUDController: ActionApproving {
         continuation.resume(returning: result)
     }
 
-    private func ensurePanel(with model: ActApprovalModel) -> ActApprovalPanel {
-        if let existing = panel {
-            existing.contentView = NSHostingView(rootView: ActApprovalHUDView(model: model).preferredColorScheme(.light))
-            return existing
-        }
+    /// Builds a configured approval panel. System-level `sharingType = .none` prevents
+    /// ScreenCaptureKit from capturing this HUD even when created lazily after recording starts.
+    static func makePanel(with model: ActApprovalModel) -> ActApprovalPanel {
         let size = model.preferredSize
         let p = ActApprovalPanel(
             contentRect: NSRect(origin: .zero, size: size),
@@ -369,7 +360,8 @@ final class ActApprovalHUDController: ActionApproving {
             defer: false
         )
         p.appearance = NSAppearance(named: .aqua)
-        p.title = Self.windowTitle
+        p.title = windowTitle
+        p.sharingType = .none
         p.level = .statusBar
         p.isOpaque = false
         p.backgroundColor = .clear
@@ -379,6 +371,16 @@ final class ActApprovalHUDController: ActionApproving {
         p.isMovableByWindowBackground = true
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         p.contentView = NSHostingView(rootView: ActApprovalHUDView(model: model).preferredColorScheme(.light))
+        return p
+    }
+
+    private func ensurePanel(with model: ActApprovalModel) -> ActApprovalPanel {
+        if let existing = panel {
+            existing.sharingType = .none
+            existing.contentView = NSHostingView(rootView: ActApprovalHUDView(model: model).preferredColorScheme(.light))
+            return existing
+        }
+        let p = Self.makePanel(with: model)
         panel = p
         return p
     }
@@ -394,24 +396,27 @@ final class ActApprovalHUDController: ActionApproving {
         }
     }
 
+    /// Key event policy for the approval/execution HUD.
+    /// Approval only accepts Escape (deny); Return/Enter never auto-approves.
+    /// Execution accepts Escape (abort).
+    func handleKeyDown(keyCode: UInt16, forApproval: Bool) -> Bool {
+        if keyCode == 53 {
+            if forApproval {
+                resolveApproval(.denied)
+            } else {
+                activeCancellation?.cancel()
+                endExecution()
+            }
+            return true
+        }
+        return false
+    }
+
     private func installLocalKeyMonitor(forApproval: Bool) {
         removeLocalKeyMonitor()
         localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self else { return event }
-            if event.keyCode == 53 {
-                if forApproval {
-                    self.resolveApproval(.denied)
-                } else {
-                    self.activeCancellation?.cancel()
-                    self.endExecution()
-                }
-                return nil
-            }
-            if forApproval, event.keyCode == 36 || event.keyCode == 76 {
-                self.resolveApproval(.approved)
-                return nil
-            }
-            return event
+            return self.handleKeyDown(keyCode: event.keyCode, forApproval: forApproval) ? nil : event
         }
     }
 

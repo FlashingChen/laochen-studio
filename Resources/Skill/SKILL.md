@@ -126,17 +126,19 @@ Before taking over the mouse or keyboard, `LaochenStudio.app` always shows a nat
    laochen record permissions --json     # verify screenRecording + accessibility are true
    laochen record list-targets --json    # read target window frame [x, y, width, height] in screen points
    ```
-   Coordinates use global screen points (top-left of the main display), matching `list-targets` window frames.
+   Coordinates default to `"screen"` (global screen points from the top-left of the main display). When driving a specific app window, pass `--window "<id|title|app>"` (JSON key `targetWindow`) and optionally `--coordinate-space window` (JSON key `coordinateSpace: "window"`) so `x`, `y`, `toX`, `toY` are normalized `0...1` coordinates relative to the target window. The host activates the window before prompting, re-checks after approval, and aborts if the window closed or moved/resized by more than 24 pt.
+
+   > **Input method note:** When using `type` actions with ASCII/English text or shortcuts, switch macOS to an English input source first; leaving a Chinese IME active may intercept keystrokes or trigger candidate popups.
 
 2. **Start recording, run one continuous script, and stop:**
    ```sh
    laochen record start --window "My App" --group "Demo" --json
 
-   laochen act run - --json <<'EOF'
+   laochen act run - --window "My App" --coordinate-space window --json <<'EOF'
    {
      "steps": [
-       { "action": "move", "x": 420, "y": 260 },
-       { "action": "click", "x": 540, "y": 310 },
+       { "action": "move", "x": 0.35, "y": 0.30 },
+       { "action": "click", "x": 0.45, "y": 0.38 },
        { "action": "type", "text": "Hello Laochen Studio!", "wpm": 72 },
        { "action": "key", "key": "return" },
        { "action": "scroll", "dy": -360, "duration": 0.5 },
@@ -315,18 +317,18 @@ laochen camera set --no-mirror --no-border --no-shrink-on-zoom --project "$PROJ"
 
 Valid ranges: `--size` `0.1`–`0.6` (fraction of canvas short side), `--roundness` `0`–`0.5` (`0.5` = circle, default `0.34`), `--at` / `--focus` normalized `x,y` in `0`–`1`.
 
-### 5. 3D Tilt Keyframes
+### 6. 3D Tilt Segments
 
 ```sh
 laochen tilt list --project "$PROJ" --json
-laochen tilt add 2.0 --rotate-x 6 --rotate-y -10 --rotate-z 0 --perspective 0.5 --ease inOut --source --project "$PROJ" --json
-laochen tilt update t1 --rotate-y 0 --ease inOut --project "$PROJ" --json
+laochen tilt add 2.0 5.5 --rotate-x 6 --rotate-y -10 --rotate-z 0 --perspective 0.5 --scale 1.0 --offset-x 0 --offset-y 0 --ease inOut --source --project "$PROJ" --json
+laochen tilt update t1 --start 2.0 --end 6.0 --rotate-y 0 --scale 1.15 --ease inOut --source --project "$PROJ" --json
 laochen tilt remove t1 --project "$PROJ" --json
 ```
 
-Rotations are degrees within `±80`; `--perspective` is `0`–`1`.
+Segments are anchored to source time and may not overlap. Rotations are degrees within `±60`; `--perspective` is `0`–`1`; `--scale` is `0.4`–`4.0`; `--offset-x`/`--offset-y` are `-1`–`1`.
 
-### 6. Style, Wallpapers, Cursor & Audio
+### 7. Style, Wallpapers, Cursor & Audio
 
 ```sh
 # Wallpapers (copies a downscaled image into the package's backgrounds/ folder)
@@ -351,7 +353,7 @@ laochen audio set --mic-gain 3 --system-gain -6 --project "$PROJ" --json
 laochen audio set --mute-system --unmute-mic --project "$PROJ" --json
 ```
 
-### 7. Aspect Ratio & Export
+### 8. Aspect Ratio & Export
 
 Supported aspects: `source` (follows recorded screen ratio), `16:9`, `4:3`, `1:1`, `3:4`, `9:16`.
 
@@ -373,7 +375,7 @@ laochen export cancel --json
 
 `--resolution` accepts `720p`, `1080p`, `1440p`, `4k` (short side) or `WxH` (e.g. `1920x1080`). Clips faster than `2x` are silent in export audio.
 
-### 8. Safety, History & Rollback
+### 9. Safety, History & Rollback
 
 ```sh
 laochen checkpoint list --project "$PROJ" --json
@@ -440,9 +442,12 @@ Every op uses camelCase keys (unknown keys are rejected):
 | `zoom.add` | `start`, `end`, `at` (`[x,y]`), `scale`, `ease`, `source`, `origin` |
 | `zoom.update` | `id`, `start`, `end`, `at` (`[x,y]`), `scale`, `ease`, `origin`, `source` |
 | `zoom.remove` | `id` |
-| `tilt.add` | `time`, `rotateX`, `rotateY`, `rotateZ`, `perspective`, `ease`, `source` |
-| `tilt.update` | `id`, `time`, `rotateX`, `rotateY`, `rotateZ`, `perspective`, `ease`, `source` |
+| `tilt.add` | `start`, `end`, `rotateX`, `rotateY`, `rotateZ`, `perspective`, `scale`, `offsetX`, `offsetY`, `ease`, `source` |
+| `tilt.update` | `id`, `start`, `end`, `rotateX`, `rotateY`, `rotateZ`, `perspective`, `scale`, `offsetX`, `offsetY`, `ease`, `source` |
 | `tilt.remove` | `id` |
+| `mask.add` | `start`, `end`, `rect` (`[x,y,w,h]`), `style` (`blur`\|`mosaic`), `intensity`, `source` |
+| `mask.update` | `id`, `start`, `end`, `rect` (`[x,y,w,h]`), `style` (`blur`\|`mosaic`), `intensity`, `source` |
+| `mask.remove` | `id` |
 | `camera.add` | `start`, `end`, `mode` (`full`\|`hidden`), `source` |
 | `camera.update` | `id`, `start`, `end`, `mode` (`full`\|`hidden`), `source` |
 | `camera.remove` | `id` |

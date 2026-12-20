@@ -77,7 +77,7 @@ struct Laochen: ParsableCommand {
     }
 
     private static func normalizeActNegativeArgs(_ args: [String], actIndex: Int) -> [String] {
-        let valueOptions: Set<String> = ["--project", "--duration", "--arc", "--dx", "--at", "--wpm", "--modifiers"]
+        let valueOptions: Set<String> = ["--project", "--duration", "--arc", "--dx", "--at", "--wpm", "--modifiers", "--window", "--coordinate-space"]
         let boolFlags: Set<String> = ["--json", "--right", "--double", "--version"]
         let head = Array(args[...(actIndex + 1)]) // up through "act" and its subcommand
         var options: [String] = []

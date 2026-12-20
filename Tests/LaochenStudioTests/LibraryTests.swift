@@ -239,4 +239,41 @@ final class LibraryHostTests: XCTestCase {
         XCTAssertTrue(prompt.contains("把未归类的按主题归类"))
         _ = p2
     }
+
+    func testRecordingControllerGroupValidationAndApply() async throws {
+        XCTAssertNil(try RecordingController.validatedGroup(nil))
+        XCTAssertNil(try RecordingController.validatedGroup(""))
+        XCTAssertNil(try RecordingController.validatedGroup("   \n  "))
+        XCTAssertEqual(try RecordingController.validatedGroup("  Demo Group  "), "Demo Group")
+
+        for bad in ["Demo\u{0001}", String(repeating: "a", count: ProjectGroupNaming.maxLength + 1)] {
+            XCTAssertThrowsError(try RecordingController.validatedGroup(bad)) { err in
+                XCTAssertEqual((err as? LaochenError)?.code, .invalidValue)
+            }
+        }
+
+        let host = AppModel()
+        let router = Router(model: host, quit: {})
+
+        // Invalid --group on record.start fails fast before starting capture or probing TCC.
+        let invalidRes = await router.handle(IPCRequest(
+            method: "record.start",
+            params: .object(["group": .string("bad\u{0007}group")])
+        ))
+        XCTAssertFalse(invalidRes.ok)
+        XCTAssertEqual(invalidRes.error?.code, ErrorCode.invalidValue.rawValue)
+        XCTAssertNil(host.recording.pendingGroup)
+
+        // Applying a pending group updates the opened session, disk project.json, and bumps libraryRevision.
+        let pkg = try makePackage("RecordedDemo")
+        let session = try host.open(path: pkg.path)
+        let beforeRev = host.libraryRevision
+        XCTAssertFalse(try host.recording.applyGroup("   ", to: session))
+        XCTAssertEqual(host.libraryRevision, beforeRev)
+
+        XCTAssertTrue(try host.recording.applyGroup("  Demo  ", to: session))
+        XCTAssertEqual(session.project.group, "Demo")
+        XCTAssertEqual(try ProjectPackage.open(at: pkg).project.group, "Demo")
+        XCTAssertGreaterThan(host.libraryRevision, beforeRev)
+    }
 }

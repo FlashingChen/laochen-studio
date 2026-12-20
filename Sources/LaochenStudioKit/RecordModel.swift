@@ -28,6 +28,14 @@ final class RecordModel {
             case .other: nil
             }
         }
+
+        /// True for macOS TCC list-based permissions where users can drag the `.app` directly into System Settings.
+        var supportsAppDrop: Bool {
+            switch kind {
+            case .screen, .input: true
+            case .microphone, .camera, .other: false
+            }
+        }
     }
 
     var source: Source = .display {
@@ -187,6 +195,15 @@ final class RecordModel {
         return 24 + 24 + 10 + 178 + listHeight
     }
 
+    static func appBundleURL(bundleURL: URL = Bundle.main.bundleURL) -> URL? {
+        bundleURL.pathExtension == "app" ? bundleURL : nil
+    }
+
+    func revealAppInFinder() {
+        guard let url = Self.appBundleURL() else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+
     /// Computes the vertical space needed for the HUD window so it never covers the screen with invisible dead space.
     func hudPanelHeight() -> CGFloat {
         let base: CGFloat
@@ -196,7 +213,7 @@ final class RecordModel {
         case .recording, .paused, .stopping: base = 48
         }
         var extra: CGFloat = 0
-        if problem != nil { extra += 50 }
+        if let p = problem { extra += p.supportsAppDrop ? 98 : 50 }
         if phase == .idle, source == .window { extra += 52 }
         if phase == .idle, cameraDrawerOpen { extra += Self.cameraDrawerHeight(cameraCount: cameras.count) + 12 }
         // Bottom padding (16) + top shadow/animation breathing room (22).
@@ -507,4 +524,7 @@ extension RecordModel {
 
     /// For snapshots only: shows a phase without starting a recording.
     func setSnapshotPhase(_ p: Phase, elapsed: Double = 0) { phase = p; self.elapsed = elapsed }
+
+    /// For snapshots only: shows a permission or error card without probing TCC.
+    func setSnapshotProblem(_ p: Problem?) { problem = p }
 }

@@ -196,7 +196,8 @@ final class Router {
             return try encode(await CaptureTargets.list())
 
         case "record.start":
-            let status = try await recording.start(try params(request, RecordingController.StartParams.self))
+            let p = try params(request, RecordingController.StartParams.self)
+            let status = try await recording.start(p, group: p.group)
             return try encode(status)
 
         case "record.status":

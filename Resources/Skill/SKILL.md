@@ -1,6 +1,6 @@
 ---
 name: laochen-studio
-description: "Edit and export Laochen Studio (.laochen) screen recording projects live via the laochen CLI: AI rough cuts (delete silences, filler words, retakes), zooms (auto-follow or manual framing), webcam layouts/segments, 3D tilt, backgrounds/wallpapers, cursor and audio styling, aspect ratios (source/16:9/4:3/1:1/3:4/9:16), visual frame checks, checkpoints, and MP4 export. 用于通过 laochen CLI 实时剪辑与导出老陈录屏（Laochen Studio / .laochen 工程）：AI 粗剪（去气口、删口误/重说）、缩放片段（自动跟随或手动定位）、摄像头小窗/全屏/隐藏/边框/缩放联动、背景壁纸与样式、光标与音频调节、画幅比例与多比例导出、画面抽帧校验、检查点回滚。"
+description: "Record and edit Laochen Studio (.laochen) screen recording projects live via the laochen CLI: check permissions, list targets, start/pause/resume/stop live recordings (with optional --group), AI rough cuts (delete silences, filler words, retakes), zooms (auto-follow or manual framing), webcam layouts/segments, 3D tilt, backgrounds/wallpapers, cursor and audio styling, aspect ratios (source/16:9/4:3/1:1/3:4/9:16), visual frame checks, checkpoints, and MP4 export. 用于通过 laochen CLI 实时录制、剪辑与导出老陈录屏（Laochen Studio / .laochen 工程）：检查权限、枚举录制目标、开始/暂停/继续/停止录屏（支持 --group 自动归类）、AI 粗剪（去气口、删口误/重说）、缩放片段（自动跟随或手动定位）、摄像头小窗/全屏/隐藏/边框/缩放联动、背景壁纸与样式、光标与音频调节、画幅比例与多比例导出、画面抽帧校验、检查点回滚。"
 ---
 
 # Laochen Studio CLI Skill
@@ -23,6 +23,52 @@ Edit open or closed `.laochen` screen-recording packages safely and live through
 6. **JSON response envelope:** `--json` prints `{"ok": true, "result": ...}` or `{"ok": false, "error": {"code", "message", "hint"}}` and exits non-zero on failure.
 
 If `laochen` is not on `PATH`, check the path provided in the user prompt (typically `<repo>/build/laochen`).
+
+---
+
+## Recording (`laochen record`)
+
+Recording runs inside `LaochenStudio.app`, which holds the macOS TCC permissions.
+
+1. **Check permissions first (never prompts):**
+   ```sh
+   laochen record permissions --json
+   ```
+   - Inspect `screenRecording`, `microphone`, `camera`, `accessibility`, `inputMonitoring`, and `app` (path to `LaochenStudio.app`).
+   - **Never attempt to bypass TCC.** If `screenRecording` (or `inputMonitoring` / `accessibility` for typing auto-zoom, or `microphone` / `camera` when requested) is missing, stop and instruct the user to grant it in System Settings (`Privacy & Security`) — or drag `LaochenStudio.app` directly into the System Settings list — and then run `laochen app quit` once so macOS applies the grant on next launch.
+
+2. **Discover available targets and devices:**
+   ```sh
+   laochen record list-targets --json
+   ```
+   Returns `displays` (`id`, `name`, `frame`, `isMain`), `windows` (`id`, `title`, `app`, `frame`), `microphones`, and `cameras`.
+
+3. **Start recording (`--display`, `--window`, or `--area`):**
+   ```sh
+   # Record a window with mic, system audio, and auto-assign a project group on stop
+   laochen record start --window "My App" --mic --system-audio --group "Demo" --json
+
+   # Or record a display (default: display under pointer), area, or include webcam
+   laochen record start --display 1 --system-audio --camera --json
+   laochen record start --area 100,100,1280,720 --display 1 --codec hevc --fps 60 --out /tmp/Demo.laochen --json
+   ```
+   - `--mic` / `--camera` accept an optional device id from `list-targets` (omit the value for the default device).
+   - `--group <name>` validates the group name up front and files the finished project into that library group automatically upon stop.
+
+4. **Monitor, pause, or resume:**
+   ```sh
+   laochen record status --json
+   laochen record pause --json
+   laochen record resume --json
+   ```
+   Paused stretches are omitted from all recorded media (`screen.mov`, `mic.wav`, `system.wav`, `camera.mov`, `cursor.jsonl`).
+
+5. **Stop and chain into editing / export:**
+   ```sh
+   laochen record stop --json
+   ```
+   - Automatically writes `project.json`, applies auto-zoom from `cursor.jsonl`, applies remembered wallpaper/defaults (when started from GUI), and applies `--group` if specified.
+   - The finished `.laochen` package becomes the active project in the host, ready immediately for rough cuts, zoom/camera/style edits, frame checks, and export.
 
 ---
 

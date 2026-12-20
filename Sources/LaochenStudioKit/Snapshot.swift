@@ -82,6 +82,7 @@ enum SnapshotTool {
             case "record-countdown": rm.setSnapshotPhase(.countdown(2))
             case "record-recording": rm.setSnapshotPhase(.recording, elapsed: 83)
             case "record-window": rm.source = .window
+            case "record-problem": rm.setSnapshotProblem(.init(kind: .screen, message: "未授予屏幕录制权限。"))
             case "record-camera", "record-camera-off": break
             default: break
             }

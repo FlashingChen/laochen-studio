@@ -366,9 +366,46 @@ final class PanelLogicTests: XCTestCase {
         let screen = RecordModel.problem(from: LaochenError(.permissionDenied, "Screen recording permission is not granted."))
         XCTAssertEqual(screen.kind, .screen)
         XCTAssertTrue(screen.settingsURL!.absoluteString.contains("Privacy_ScreenCapture"))
+        XCTAssertTrue(screen.supportsAppDrop)
         let mic = RecordModel.problem(from: LaochenError(.permissionDenied, "Microphone permission is not granted to Laochen Studio."))
         XCTAssertTrue(mic.settingsURL!.absoluteString.contains("Privacy_Microphone"))
+        XCTAssertFalse(mic.supportsAppDrop)
         XCTAssertNil(RecordModel.problem(from: LaochenError(.captureFailed, "x")).settingsURL)
+
+        let input = RecordModel.Problem(kind: .input, message: "input")
+        XCTAssertTrue(input.supportsAppDrop)
+        XCTAssertFalse(RecordModel.Problem(kind: .camera, message: "cam").supportsAppDrop)
+        XCTAssertFalse(RecordModel.Problem(kind: .other, message: "err").supportsAppDrop)
+    }
+
+    func testRecordModelAppBundleURLAndProblemHUDHeight() {
+        let appURL = URL(fileURLWithPath: "/Applications/LaochenStudio.app")
+        XCTAssertEqual(RecordModel.appBundleURL(bundleURL: appURL), appURL)
+        XCTAssertNil(RecordModel.appBundleURL(bundleURL: URL(fileURLWithPath: "/usr/local/bin/laochen")))
+        XCTAssertNil(RecordModel.appBundleURL(bundleURL: URL(fileURLWithPath: "/tmp/BuildFolder")))
+
+        let suiteName = "laochen-problem-height-\(UUID().uuidString)"
+        let suite = UserDefaults(suiteName: suiteName)!
+        defer { suite.removePersistentDomain(forName: suiteName) }
+
+        let host = AppModel(recentsURL: FileManager.default.temporaryDirectory.appendingPathComponent("recents-\(UUID().uuidString).json"))
+        let rm = RecordModel(host: host, defaults: suite)
+        let baseIdleH = rm.hudPanelHeight()
+
+        rm.setSnapshotProblem(.init(kind: .microphone, message: "mic denied"))
+        let micH = rm.hudPanelHeight()
+        XCTAssertEqual(micH, baseIdleH + 50)
+
+        rm.setSnapshotProblem(.init(kind: .screen, message: "screen denied"))
+        let screenH = rm.hudPanelHeight()
+        XCTAssertEqual(screenH, baseIdleH + 98)
+        XCTAssertGreaterThan(screenH, micH)
+
+        rm.setSnapshotProblem(.init(kind: .input, message: "input denied"))
+        XCTAssertEqual(rm.hudPanelHeight(), screenH)
+
+        rm.dismissProblem()
+        XCTAssertEqual(rm.hudPanelHeight(), baseIdleH)
     }
 
     func testLibraryOrganizePromptBuilder() {

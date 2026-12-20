@@ -401,19 +401,118 @@ struct RecordHUD: View {
         switch k { case .microphone: "麦克风"; case .camera: "摄像头"; case .screen: "屏幕录制"; case .input: "输入监控"; case .other: "错误" }
     }
 
+    @ViewBuilder
     private func problemCapsule(_ p: RecordModel.Problem) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: icon(p.kind)).font(.system(size: 12, weight: .medium))
-                .foregroundStyle(p.kind == .input ? Palette.muted : Palette.record)
-                .padding(.leading, 8)
-            Text(title(p.kind)).font(.system(size: 12.5, weight: .medium))
-            if p.settingsURL != nil {
-                PillButton(title: "打开", symbol: nil, label: "打开系统设置", prominent: true) { model.fixProblem() }
+        if p.supportsAppDrop {
+            appDropProblemCard(p)
+        } else {
+            HStack(spacing: 10) {
+                Image(systemName: icon(p.kind)).font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(p.kind == .input ? Palette.muted : Palette.record)
+                    .padding(.leading, 8)
+                Text(title(p.kind)).font(.system(size: 12.5, weight: .medium))
+                if p.settingsURL != nil {
+                    PillButton(title: "打开", symbol: nil, label: "打开系统设置", prominent: true) { model.fixProblem() }
+                }
+                IconButton(symbol: "xmark", label: "忽略", size: 26) { model.dismissProblem() }
             }
-            IconButton(symbol: "xmark", label: "忽略", size: 26) { model.dismissProblem() }
+            .padding(4).frame(height: 38).glass(radius: Radius.card)
+            .help(p.message)
         }
-        .padding(4).frame(height: 38).glass(radius: Radius.card)
+    }
+
+    private func appDropProblemCard(_ p: RecordModel.Problem) -> some View {
+        let appURL = RecordModel.appBundleURL()
+        return VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Image(systemName: icon(p.kind))
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(p.kind == .input ? Palette.muted : Palette.record)
+                Text(title(p.kind))
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(Palette.ink)
+                Spacer(minLength: 8)
+                if p.settingsURL != nil {
+                    PillButton(title: "打开系统设置", symbol: nil, label: "打开系统设置", prominent: true) {
+                        model.fixProblem()
+                    }
+                }
+                IconButton(symbol: "xmark", label: "忽略", size: 26) { model.dismissProblem() }
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 40)
+
+            Palette.hairline.frame(height: 1)
+
+            HStack(spacing: 6) {
+                DraggableAppLogoPill(appURL: appURL)
+                IconButton(symbol: "folder", label: "在访达中显示", size: 28, tint: Palette.muted, enabled: appURL != nil) {
+                    model.revealAppInFinder()
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+        }
+        .frame(width: 364)
+        .glass(radius: Radius.card)
         .help(p.message)
+    }
+}
+
+private struct DraggableAppLogoPill: View {
+    let appURL: URL?
+    @State private var isHovered = false
+
+    var body: some View {
+        let pill = HStack(spacing: 8) {
+            Image(nsImage: NSApplication.shared.applicationIconImage)
+                .resizable()
+                .interpolation(.high)
+                .frame(width: 22, height: 22)
+                .clipShape(RoundedRectangle(cornerRadius: 5.5, style: .continuous))
+            Text(appURL?.lastPathComponent ?? "LaochenStudio.app")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(Palette.ink)
+                .lineLimit(1)
+            Text("拖进系统设置列表")
+                .font(.system(size: 11))
+                .foregroundStyle(Palette.muted)
+                .lineLimit(1)
+            Spacer(minLength: 4)
+            Image(systemName: "line.3.horizontal")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(Palette.faint)
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 32)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(isHovered && appURL != nil ? Palette.ink.opacity(0.07) : Palette.control)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(Palette.hairline, lineWidth: 1)
+        )
+        .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("拖动应用图标到系统设置")
+        .onHover { inside in
+            guard appURL != nil, inside != isHovered else { return }
+            isHovered = inside
+            if inside { NSCursor.openHand.push() } else { NSCursor.pop() }
+        }
+        .onDisappear {
+            if isHovered {
+                isHovered = false
+                NSCursor.pop()
+            }
+        }
+
+        if let appURL {
+            pill.onDrag { NSItemProvider(object: appURL as NSURL) }
+        } else {
+            pill
+        }
     }
 }
 

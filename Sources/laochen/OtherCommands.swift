@@ -51,7 +51,7 @@ struct OutputCommand: ParsableCommand {
     struct Setter: HostCommand {
         static let configuration = CommandConfiguration(commandName: "set", abstract: "Change the output format (one undo step).")
         @OptionGroup var global: GlobalOptions
-        @Option(name: .long, help: "The aspect the stage shows: 16:9, 4:3, 1:1, 3:4 or 9:16.") var aspect: String?
+        @Option(name: .long, help: "The aspect the stage shows: source, 16:9, 4:3, 1:1, 3:4 or 9:16.") var aspect: String?
         @Option(name: .long, help: "Aspects one export writes, comma separated: 4:3,3:4.") var exportAspects: String?
         @Option(name: .long, help: "Codec: hevc or h264.") var codec: String?
         @Option(name: .long, help: "Frames per second, 1 to 120.") var fps: Double?
@@ -150,7 +150,7 @@ struct StyleCommand: ParsableCommand {
         @OptionGroup var global: GlobalOptions
         @Option(name: .long, help: "Color, gradient or image path.") var background: String?
         @Option(name: .long, help: "Padding as a fraction of the frame, 0 to 0.4. Each aspect can have its own (3:4 defaults to 0.008): with --aspect it is stored for that aspect; without, for the stage aspect when that is 3:4 or already has one, else shared.") var padding: Double?
-        @Option(name: .long, help: "The aspect --padding belongs to: 16:9, 4:3, 1:1, 3:4 or 9:16.") var aspect: String?
+        @Option(name: .long, help: "The aspect --padding belongs to: source, 16:9, 4:3, 1:1, 3:4 or 9:16.") var aspect: String?
         @Option(name: .long, help: "Corner radius, 0 to 200.") var cornerRadius: Double?
         @Option(name: .long, help: "Shadow as radius[,opacity[,offsetY]].") var shadow: String?
 
@@ -307,7 +307,7 @@ struct RecordCommand: ParsableCommand {
             commandName: "start",
             abstract: "Create a project package and start recording.",
             discussion: """
-                Target: --display <id> (default: the main display), or --window <id|title>, or --area x,y,w,h \
+                Target: --display <id> (default: the display under the pointer), or --window <id|title>, or --area x,y,w,h \
                 (points from the top-left of the display; add --display to pick which). Find ids with \
                 `laochen record list-targets`. A window title may be part of the title or the app name; if it matches \
                 several windows, pass the id.
@@ -317,16 +317,18 @@ struct RecordCommand: ParsableCommand {
                 device, or --camera <deviceID> from list-targets). The camera starts before the screen. macOS asks \
                 for Camera permission once. Without --camera the camera is never touched.
                 --out is the package path; the default is <projects folder>/Recording <date>.laochen (the projects folder is ~/Movies/Laochen Studio unless changed in the app's library).
+                --group assigns the finished recording to a project group upon stop.
                 """
         )
         @OptionGroup var global: GlobalOptions
-        @Option(name: .long, help: "Display id to record (default: the main display). With --area: the display the area is on.") var display: UInt32?
+        @Option(name: .long, help: "Display id to record (default: the display under the pointer). With --area: the display the area is on.") var display: UInt32?
         @Option(name: .long, help: "Window id, or part of its title or app name.") var window: String?
         @Option(name: .long, help: "Area as x,y,w,h in points from the display's top-left corner.") var area: String?
         @Option(name: .long, help: "Record the microphone: omit the value for the default device, or pass a device id.") var mic: String?
         @Flag(name: .long, help: "Record system audio as a separate track.") var systemAudio = false
         @Option(name: .long, help: "Record the webcam into camera.mov: omit the value for the default camera, or pass a device id.") var camera: String?
         @Option(name: .long, help: "Package path, Name.laochen.") var out: String?
+        @Option(name: .long, help: "Assign the finished recording to a project group.") var group: String?
         @Option(name: .long, help: "Video codec: hevc (default) or h264.") var codec: String?
         @Option(name: .long, help: "Target frame rate (default 60).") var fps: Int?
 
@@ -345,6 +347,7 @@ struct RecordCommand: ParsableCommand {
             if let mic, mic != "default" { params["micDevice"] = .string(mic) }
             if let camera, camera != "default" { params["cameraDevice"] = .string(camera) }
             if let out { params["out"] = .string(absolutePath(out)) }
+            if let group { params["group"] = .string(group) }
             if let codec { params["codec"] = .string(codec) }
             if let fps { params["fps"] = .number(Double(fps)) }
             return ("record.start", .object(params))
@@ -416,7 +419,7 @@ struct Render: HostCommand {
     @Option(name: .long, help: "Timeline time: seconds (12.5) or mm:ss.ms.") var frame: String
     @Option(name: .long, help: "PNG path to write.") var out: String
     @Option(name: .long, help: "Output width in pixels (height follows the aspect). Default 1280 (720 for 9:16).") var width: Int?
-    @Option(name: .long, help: "Aspect: 16:9, 4:3, 1:1, 3:4 or 9:16. Default: the project's export setting.") var aspect: String?
+    @Option(name: .long, help: "Aspect: source, 16:9, 4:3, 1:1, 3:4 or 9:16. Default: the project's export setting.") var aspect: String?
 
     func request() throws -> (method: String, params: JSONValue) {
         let time = try parseTime(frame, name: "frame time")
@@ -446,7 +449,7 @@ struct Export: ParsableCommand {
         @OptionGroup var global: GlobalOptions
         @Option(name: .long, help: "MP4 path to write (overwritten). With several aspects the aspect is added: demo-4x3.mp4.") var out: String
         @Option(name: .long, help: "h264 or hevc.") var codec: String?
-        @Option(name: .long, help: "16:9, 4:3, 1:1, 3:4 or 9:16; a comma list such as 4:3,3:4 (or repeat the option) exports each.") var aspect: [String] = []
+        @Option(name: .long, help: "source, 16:9, 4:3, 1:1, 3:4 or 9:16; a comma list such as 4:3,3:4 (or repeat the option) exports each.") var aspect: [String] = []
         @Option(name: .long, help: "WxH (1920x1080) or 720p, 1080p, 1440p, 4k. Named sizes are the short side.") var resolution: String?
         @Option(name: .long, help: "Frames per second, a whole number (30 or 60).") var fps: Double?
         @Option(name: .long, parsing: .upToNextOption, help: "Timeline range: --range <start> <end>.") var range: [String] = []

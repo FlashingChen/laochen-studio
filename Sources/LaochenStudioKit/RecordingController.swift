@@ -21,11 +21,13 @@ final class RecordingController {
         var out: String?
         var codec: String?
         var fps: Int?
+        var group: String?
     }
 
     private let model: AppModel
     private var session: RecordingSession?
     private var appliesDefaults = false
+    private(set) var pendingGroup: String?
 
     init(model: AppModel) { self.model = model }
 
@@ -37,11 +39,19 @@ final class RecordingController {
 
     // MARK: Start
 
-    func start(_ p: StartParams) async throws -> RecordingStatus {
+    static func validatedGroup(_ group: String?) throws -> String? {
+        guard let group else { return nil }
+        let trimmed = group.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        return try ProjectGroupNaming.validate(trimmed)
+    }
+
+    func start(_ p: StartParams, group: String? = nil) async throws -> RecordingStatus {
         guard session == nil else {
             throw LaochenError(.alreadyRecording, "A recording is already running (\(session?.package.url.path ?? "")).",
                                hint: "Run `laochen record stop` first.")
         }
+        let validatedGroup = try Self.validatedGroup(group ?? p.group)
         let target: CaptureTargetSpec
         if let window = p.window {
             guard p.area == nil, p.display == nil else {
@@ -70,10 +80,12 @@ final class RecordingController {
         let s = RecordingSession(options: options)
         session = s
         appliesDefaults = p.fromGUI ?? false
+        pendingGroup = validatedGroup
         do {
             try await s.start()
         } catch {
             session = nil
+            pendingGroup = nil
             throw error
         }
         return s.status()
@@ -124,16 +136,22 @@ final class RecordingController {
 
     func stop() async throws -> StopOutcome {
         guard let session else { throw LaochenError(.notRecording, "No recording is running.", hint: "Run `laochen record start`.") }
+        let requestedGroup = pendingGroup
         let result: RecordingResult
         do {
             result = try await session.stop()
         } catch {
             self.session = nil
+            self.pendingGroup = nil
             throw error
         }
         self.session = nil
+        self.pendingGroup = nil
         let project = try model.open(path: result.package.url.path)
         var warnings = result.warnings
+        if let requestedGroup {
+            try applyGroup(requestedGroup, to: project)
+        }
         var autoZoom: ZoomRegenerateReport?
         let defaults = appliesDefaults ? RecordingDefaults.load() : nil
         if defaults?.background == nil,
@@ -154,5 +172,13 @@ final class RecordingController {
             warnings.append("Auto-zoom failed: \(e.message)")
         }
         return StopOutcome(project: project, status: result.status, warnings: warnings, autoZoom: autoZoom)
+    }
+
+    @discardableResult
+    func applyGroup(_ group: String?, to project: ProjectSession) throws -> Bool {
+        guard let normalized = try Self.validatedGroup(group) else { return false }
+        try project.setGroup(normalized)
+        model.libraryChanged()
+        return true
     }
 }

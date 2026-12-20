@@ -28,7 +28,7 @@ Both work on the same project at the same time if needed. A person can watch an 
 3. **One write path.** Every change, from a person or an agent, goes through the app. No write conflicts, one undo history.
 4. **WYSIWYG.** Preview and export use the same Metal renderer.
 5. **The agent perceives, laochen executes.** laochen does not transcribe, detect silence or analyze scenes. It exposes clean raw material and a source-to-timeline time mapping.
-6. **Agents operate the computer themselves.** laochen does not drive other apps.
+6. **Built-in human-like demo director (`laochen act`).** Alongside agents using their own computer-use ability, `laochen act` provides an Accessibility-gated demo director inside the host app that executes continuous pointer, scroll, typing, and key scripts with zero LLM pauses between steps. It is scoped to demo recording, not general-purpose desktop automation.
 7. **Safe by default.** Shared undo plus named checkpoints, so an agent's mistakes are cheap to reverse.
 8. **No lock-in to a model or vendor.** No API keys, no backend, no accounts.
 
@@ -434,6 +434,21 @@ laochen export --out video.mp4 [--format mp4|gif] [--codec h264|hevc] [--aspect 
 
 Reports progress and the final file path. For `--format gif`, `--fps` is 1–30 (default 12), `--width` is 160–1920 (default 900), `--aspect` takes a single aspect, and `--layer` selects `composed` (default), `cursor`, or `clean`; `--codec`, `--resolution`, multi-aspect, and `--camera-out` apply to MP4 only.
 
+### act
+
+```
+laochen act run <file|->                                # execute a JSON action script sequentially
+laochen act move <x> <y> [--duration <s>] [--arc <n>]
+laochen act click [<x> <y>] [--right | --double] [--duration <s>]
+laochen act drag <fromX> <fromY> <toX> <toY> [--duration <s>]
+laochen act scroll <dy> [--dx <n>] [--at x,y] [--duration <s>]
+laochen act type <text> [--wpm <n>]
+laochen act key <key> [--modifiers cmd,shift,alt,ctrl]
+laochen act wait <seconds>
+```
+
+Runs human-like mouse movement, scrolling, typing and key events inside `LaochenStudio.app` using global screen coordinates (points). Requires Accessibility permission.
+
 ### Other
 
 ```
@@ -521,7 +536,7 @@ Typed characters are never recorded, only that a key went down.
 - ProRes export. (Video export is MP4 H.264/HEVC; animated GIF export is supported via CLI/IPC.)
 - MCP server.
 - Built-in transcription, silence detection, scene analysis, or any built-in AI model.
-- Driving other apps. Agents operate the Mac with their own computer-use ability.
+- General-purpose desktop automation platforms. (`laochen act` is scoped to demo recording via Accessibility-gated scripts.)
 - Windows, Linux, or any platform other than macOS 15+.
 - Accounts, billing, cloud sync, backend services.
 
@@ -551,6 +566,7 @@ Typed characters are never recorded, only that a key went down.
 - `cursor.jsonl` format: first line `{"type":"meta", captureSize, area, scale, source, keyEventsCaptured, cursorShapesCaptured}`; events `move`, `click` (`button`, `state` down/up), `scroll` (`dx`, `dy`), `key`, `cursor` (`shape`: arrow, ibeam, pointingHand, closedHand, openHand, crosshair, resizeLeftRight, resizeUpDown, notAllowed, contextMenu, other). Positions have `x`,`y` (video pixels, top-left) and `nx`,`ny` (0 to 1, outside the range when the pointer was outside the captured area). Moves are throttled to about 120 Hz. For window recordings the window frame is polled at 20 Hz so `nx`,`ny` follow a moving window. Cursor shapes are polled at 30 Hz with `NSCursor.currentSystem` (best effort, unverified on a real recording).
 - Auto-zoom (`AutoZoomParameters`, all defaults in one struct): clicks (button down) and typing bursts (at least 3 keys without cmd/control, gaps under 1.0 s) are clustered when closer than 1.5 s in time and 0.3 of the frame in space; a segment starts 0.4 s before the first action, ends 0.8 s after the last, lasts at least 1.2 s, scale 2.0 (reduced to fit the activity's bounding box at 85% of the view, no zoom when that is below 1.4), centered on the centroid and clamped so the zoomed rectangle stays in frame. Typing is placed at the last known pointer position. Overlaps with a neighbouring segment are resolved by shortening the earlier one, else dropping the later. Segments are stored with `origin: auto`; `zoom.add` gained an optional `origin` field for this. `zoom regenerate [<start> <end>] [--source]` replaces only auto segments intersecting the range, never touches or overlaps manual ones (drafts are cut around them), as one undo step. `record stop` runs it and reports `autoZoom` in its result; its history entry is "auto-zoom".
 - Idle compression (`IdleParameters`): input activity is any move, click, scroll or key; cursor shape changes do not count. A stretch with no input for longer than `--min-duration` (default 2 s) is idle, minus 0.25 s kept at normal speed beside real input; the recording start and end are unpadded boundaries. `edit idle` emits `edit.speed` (default 8x, skipped where a clip is already that fast) or `edit.delete-range` ops in source time, so footage already cut is ignored and the whole run is one undo step. `--list` reports the ranges and the seconds saved without changing anything. Cutting all footage fails with `empty_timeline` and changes nothing.
+- Human-like demo director (`laochen act`): pure trajectory, Fitts-law duration, hover pause, natural WPM typing, and smooth scroll math live in `LaochenCore/HumanMotion.swift` (`ActionStep` validates bounds for `move`, `click`, `doubleClick`, `rightClick`, `drag`, `scroll`, `type`, `key`, `wait`). `LaochenCapture/ActionRunner.swift` executes scripts sequentially in one `act.run` IPC call via `CGEvent` (90 fps Bézier cursor path, global screen coordinates in points, default arc `0.12`, default scroll duration `0.45 s`, default typing `68` WPM). It is strictly gated by `Permissions.accessibility()` (returning `permission_denied` if not granted) and returns `ActionRunReport` (`steps`, `duration`, `endX`, `endY`).
 - Error codes: `permission_denied`, `already_recording`, `not_recording`, `recording_active`, `target_not_found`, `capture_failed`, `no_cursor_data`.
 - Projects imported with `--from-video` have no `cursor.jsonl`, so `zoom regenerate` and `edit idle` answer `no_cursor_data` for them.
 - ScreenCaptureKit only delivers frames when the screen changes, so `screen.mov` is variable frame rate (about 20 fps on a mostly static screen) and `ffprobe` reports the video stream about 0.2 s shorter than the project duration, which comes from the container (`VideoProbe`).

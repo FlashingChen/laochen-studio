@@ -27,6 +27,7 @@ struct ExportSheet: View {
         .frame(width: 900, height: 560)
         .glass(radius: Radius.sheet)
         .animation(Motion.spring, value: export.aspects)
+        .animation(Motion.spring, value: export.format)
         .animation(Motion.spring, value: export.phase)
     }
 
@@ -36,9 +37,10 @@ struct ExportSheet: View {
                 .fill(ExportStyle.stageFill)
             GeometryReader { g in
                 let area = CGSize(width: g.size.width - 40, height: g.size.height - 40)
-                let h = Self.previewHeight(aspects: export.aspects, sourceSize: export.sourceSize, in: area, gap: 10, caption: 26)
+                let shown = export.activeAspects
+                let h = Self.previewHeight(aspects: shown, sourceSize: export.sourceSize, in: area, gap: 10, caption: 26)
                 HStack(alignment: .top, spacing: 10) {
-                    ForEach(export.aspects, id: \.self) { a in preview(a, height: h) }
+                    ForEach(shown, id: \.self) { a in preview(a, height: h) }
                 }
                 .frame(width: g.size.width, height: g.size.height)
             }
@@ -81,18 +83,33 @@ struct ExportSheet: View {
             }
             Spacer(minLength: 0)
             VStack(alignment: .leading, spacing: 14) {
-                row("rectangle", aspectToggles)
-                row("cpu", CapsuleSegmented(items: [
-                    SegItem(id: ExportCodec.h264, title: "H.264", symbol: nil, accessibility: "H.264"),
-                    SegItem(id: ExportCodec.hevc, title: "HEVC", symbol: nil, accessibility: "HEVC"),
-                ], selection: export.codec, height: 28) { export.codec = $0 }.frame(width: 2 * 80 + 4))
-                row("display", CapsuleSegmented(items: ExportResolution.allCases.map {
-                    SegItem(id: $0, title: $0.title, symbol: nil, accessibility: $0.title)
-                }, selection: export.resolution, height: 28) { export.resolution = $0 }.frame(width: 3 * 80 + 4))
-                row("speedometer", CapsuleSegmented(items: [
-                    SegItem(id: 30, title: "30", symbol: nil, accessibility: "30 帧/秒"),
-                    SegItem(id: 60, title: "60", symbol: nil, accessibility: "60 帧/秒"),
-                ], selection: export.fps, height: 28) { export.fps = $0 }.frame(width: 2 * 80 + 4))
+                row("film", CapsuleSegmented(items: [
+                    SegItem(id: ExportFormat.mp4, title: "MP4", symbol: nil, accessibility: "MP4 视频"),
+                    SegItem(id: ExportFormat.gif, title: "GIF", symbol: nil, accessibility: "GIF 动图"),
+                ], selection: export.format, height: 28) { export.format = $0 }.frame(width: 2 * 80 + 4))
+                if export.format == .mp4 {
+                    row("rectangle", aspectToggles)
+                    row("cpu", CapsuleSegmented(items: [
+                        SegItem(id: ExportCodec.h264, title: "H.264", symbol: nil, accessibility: "H.264"),
+                        SegItem(id: ExportCodec.hevc, title: "HEVC", symbol: nil, accessibility: "HEVC"),
+                    ], selection: export.codec, height: 28) { export.codec = $0 }.frame(width: 2 * 80 + 4))
+                    row("display", CapsuleSegmented(items: ExportResolution.allCases.map {
+                        SegItem(id: $0, title: $0.title, symbol: nil, accessibility: $0.title)
+                    }, selection: export.resolution, height: 28) { export.resolution = $0 }.frame(width: 3 * 80 + 4))
+                    row("speedometer", CapsuleSegmented(items: [
+                        SegItem(id: 30, title: "30", symbol: nil, accessibility: "30 帧/秒"),
+                        SegItem(id: 60, title: "60", symbol: nil, accessibility: "60 帧/秒"),
+                    ], selection: export.fps, height: 28) { export.fps = $0 }.frame(width: 2 * 80 + 4))
+                } else {
+                    row("rectangle", gifAspectPicker)
+                    row("arrow.left.and.right", gifWidthControl)
+                    row("speedometer", gifFpsControl)
+                    row("square.3.layers.3d", CapsuleSegmented(items: [
+                        SegItem(id: RenderLayer.composed, title: "合成", symbol: nil, accessibility: "合成图层"),
+                        SegItem(id: RenderLayer.cursor, title: "仅光标", symbol: nil, accessibility: "仅光标图层"),
+                        SegItem(id: RenderLayer.clean, title: "纯净", symbol: nil, accessibility: "纯净画面"),
+                    ], selection: export.gifLayer, height: 28) { export.gifLayer = $0 }.frame(width: 3 * 80 + 4))
+                }
                 row("doc.text", filenameField)
                 row("folder", outputDirectoryButton)
             }
@@ -146,6 +163,70 @@ struct ExportSheet: View {
         .frame(maxWidth: .infinity)
     }
 
+    private var gifAspectPicker: some View {
+        HStack(spacing: 0) {
+            ForEach(AspectRatio.allCases, id: \.self) { a in
+                let on = export.gifAspect == a
+                Button { export.gifAspect = a } label: {
+                    Text(a.displayName).font(.system(size: 11.5, weight: .medium)).lineLimit(1).minimumScaleFactor(0.85)
+                        .foregroundStyle(on ? Palette.ink : Palette.muted)
+                        .frame(maxWidth: .infinity).frame(height: 28)
+                        .background {
+                            if on {
+                                RoundedRectangle(cornerRadius: Radius.control - 1, style: .continuous).fill(Color.white)
+                                    .shadow(color: Color.black.opacity(0.12), radius: 0.5, y: 0.5)
+                                    .shadow(color: Color.black.opacity(0.06), radius: 2, y: 1)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(PressScale(scale: 0.97))
+                .accessibilityLabel("GIF 画幅 \(a.displayName)")
+                .accessibilityAddTraits(on ? .isSelected : [])
+                .help(a.displayName)
+            }
+        }
+        .padding(2)
+        .background(RoundedRectangle(cornerRadius: Radius.control + 1, style: .continuous).fill(Palette.track))
+        .frame(maxWidth: .infinity)
+    }
+
+    private var gifWidthControl: some View {
+        HStack(spacing: 8) {
+            Slider(
+                value: Binding(
+                    get: { Double(export.gifWidth) },
+                    set: { export.gifWidth = Int(($0 / 10).rounded()) * 10 }
+                ),
+                in: 160...1920
+            )
+            .accessibilityLabel("GIF 宽度")
+            Text(verbatim: "\(export.gifWidth) px")
+                .font(.system(size: 11.5, weight: .medium)).monospacedDigit()
+                .foregroundStyle(Palette.ink)
+                .frame(width: 56, alignment: .trailing)
+        }
+        .frame(width: 244, height: 28)
+    }
+
+    private var gifFpsControl: some View {
+        HStack(spacing: 8) {
+            Slider(
+                value: Binding(
+                    get: { Double(export.gifFps) },
+                    set: { export.gifFps = Int($0.rounded()) }
+                ),
+                in: 1...30
+            )
+            .accessibilityLabel("GIF 帧率")
+            Text(verbatim: "\(export.gifFps) fps")
+                .font(.system(size: 11.5, weight: .medium)).monospacedDigit()
+                .foregroundStyle(Palette.ink)
+                .frame(width: 56, alignment: .trailing)
+        }
+        .frame(width: 244, height: 28)
+    }
+
     private var filenameField: some View {
         HStack(spacing: 4) {
             TextField("文件名", text: $export.outputName)
@@ -155,7 +236,7 @@ struct ExportSheet: View {
                 .focused($isFilenameFocused)
                 .accessibilityLabel("导出文件名")
                 .help("修改导出文件名")
-            Text(".mp4")
+            Text(verbatim: ".\(export.fileExtension)")
                 .font(.system(size: 11.5))
                 .foregroundStyle(Palette.faint)
         }
@@ -201,7 +282,8 @@ struct ExportSheet: View {
     private var sizeBlock: some View {
         let t = ExportModel.sizeText(bytes: export.estimatedBytes)
         return VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text("约").font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.muted)
                 Text(t.number).font(.system(size: 28, weight: .semibold)).monospacedDigit().tracking(-0.4)
                 Text(t.unit).font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.muted)
             }
@@ -216,7 +298,7 @@ struct ExportSheet: View {
         }
         .padding(.horizontal, 4)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("预计大小 \(t.number) \(t.unit)")
+        .accessibilityLabel("预计大小 约 \(t.number) \(t.unit)")
     }
 
     private var exportButton: some View {

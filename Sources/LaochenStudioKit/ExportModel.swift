@@ -27,13 +27,59 @@ final class ExportModel {
 
     // The aspects to export, codec and fps are the project's output format: a choice here is saved (one undo step).
     // The stage aspect (`export.aspect`) is not touched. Any change puts a finished export back to "Export".
+    var format: ExportFormat = .mp4 {
+        didSet {
+            guard format != oldValue else { return }
+            if format == .gif, !aspects.contains(gifAspect), let first = aspects.first {
+                gifAspect = first
+            }
+            settingsChanged()
+            renderPreview()
+        }
+    }
     /// Selected aspects in `AspectRatio` order; never empty.
     private(set) var aspects: [AspectRatio] = [.widescreen] {
-        didSet { if aspects != oldValue { renderPreview(); save(OutputSetOp(exportAspects: aspects.map(\.rawValue))) } }
+        didSet {
+            if aspects != oldValue {
+                if !aspects.contains(gifAspect), let first = aspects.first { gifAspect = first }
+                renderPreview()
+                save(OutputSetOp(exportAspects: aspects.map(\.rawValue)))
+            }
+        }
     }
     var codec: ExportCodec = .hevc { didSet { if codec != oldValue { save(OutputSetOp(codec: codec.rawValue)) } } }
     var resolution: ExportResolution = .p1080 { didSet { if resolution != oldValue { settingsChanged() } } }
     var fps = 60 { didSet { if fps != oldValue { save(OutputSetOp(fps: Double(fps))) } } }
+    var gifAspect: AspectRatio = .widescreen {
+        didSet {
+            if gifAspect != oldValue {
+                settingsChanged()
+                renderPreview()
+            }
+        }
+    }
+    var gifFps: Int = 12 {
+        didSet {
+            let clamped = min(max(gifFps, 1), 30)
+            if gifFps != clamped { gifFps = clamped; return }
+            if gifFps != oldValue { settingsChanged() }
+        }
+    }
+    var gifWidth: Int = 900 {
+        didSet {
+            let clamped = min(max(gifWidth, 160), 1920)
+            if gifWidth != clamped { gifWidth = clamped; return }
+            if gifWidth != oldValue { settingsChanged() }
+        }
+    }
+    var gifLayer: RenderLayer = .composed {
+        didSet {
+            if gifLayer != oldValue {
+                settingsChanged()
+                renderPreview()
+            }
+        }
+    }
     var outputName: String = "" { didSet { if outputName != oldValue { settingsChanged() } } }
     var outputDirectory: URL = defaultOutputDirectory {
         didSet {
@@ -76,11 +122,22 @@ final class ExportModel {
         self.persistsOutputDirectory = (outputDirectory == nil)
         self.outputName = session.project.name
         self.outputDirectory = outputDirectory ?? Self.savedOutputDirectory(defaults: defaults)
-        aspects = Self.selection(session.project.export)
+        let initialAspects = Self.selection(session.project.export)
+        sourceScreenBytes = Self.fileSize(at: session.package.url.appendingPathComponent(session.project.sources.screen.file))
+        aspects = initialAspects
+        gifAspect = initialAspects.first ?? .widescreen
         codec = ExportCodec(rawValue: session.project.export.codec) ?? .hevc
         fps = session.project.export.fps >= 45 ? 60 : 30
         loading = false
         renderPreview()
+    }
+
+    @ObservationIgnored private let sourceScreenBytes: Int64?
+
+    private static func fileSize(at url: URL) -> Int64? {
+        guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
+              let size = attrs[.size] as? NSNumber else { return nil }
+        return size.int64Value > 0 ? size.int64Value : nil
     }
 
     static func savedOutputDirectory(defaults: UserDefaults = .standard, fileManager: FileManager = .default) -> URL {
@@ -136,9 +193,21 @@ final class ExportModel {
     }
 
     var sourceSize: [Int]? { session.project.sources.screen.size }
+    var fileExtension: String { format == .gif ? "gif" : "mp4" }
+    var activeAspects: [AspectRatio] { format == .gif ? [gifAspect] : aspects }
 
     func canvas(for aspect: AspectRatio) -> CanvasSize {
-        OutputSizing.canvas(aspect: aspect, shortSide: resolution.rawValue, sourceSize: sourceSize)
+        if format == .gif {
+            let resolved = RenderService.effectiveAspect(aspect.rawValue, layer: gifLayer)
+            return (try? OutputSizing.resolve(
+                aspect: resolved,
+                resolution: nil,
+                width: gifWidth,
+                defaults: session.project.export,
+                sourceSize: sourceSize
+            )) ?? OutputSizing.canvas(aspect: aspect, shortSide: 540, sourceSize: sourceSize)
+        }
+        return OutputSizing.canvas(aspect: aspect, shortSide: resolution.rawValue, sourceSize: sourceSize)
     }
 
     /// The saved export aspects as a valid, ordered selection (falls back to the stage aspect).
@@ -171,15 +240,64 @@ final class ExportModel {
 
     // MARK: Estimate
 
-    /// Rough output size: pixels per second times a bits-per-pixel guess for screen content.
+    /// Conservative fallback output size for screen content when no source file bitrate is available.
     static func estimateBytes(canvas: CanvasSize, fps: Int, codec: ExportCodec, duration: Double) -> Double {
-        let bpp = codec == .h264 ? 0.08 : 0.05
+        let bpp = codec == .h264 ? 0.05 : 0.032
         return Double(canvas.width * canvas.height) * Double(fps) * bpp * max(duration, 0) / 8
     }
 
+    /// Source-aware MP4 size estimate using `screen.mov` file size & duration scaled by area ratio, fps ratio, and codec.
+    static func estimateBytes(
+        canvas: CanvasSize,
+        fps: Int,
+        codec: ExportCodec,
+        duration: Double,
+        sourceBytes: Int64?,
+        sourceDuration: Double?,
+        sourceSize: [Int]?,
+        sourceFps: Double?
+    ) -> Double {
+        let safeDuration = max(duration, 0)
+        guard safeDuration > 0 else { return 0 }
+        guard let sourceBytes, sourceBytes > 0,
+              let sourceDuration, sourceDuration > 0,
+              let sourceSize, sourceSize.count == 2,
+              sourceSize[0] > 0, sourceSize[1] > 0,
+              let sourceFps, sourceFps > 0 else {
+            return estimateBytes(canvas: canvas, fps: fps, codec: codec, duration: safeDuration)
+        }
+        let baseBps = Double(sourceBytes) * 8 / sourceDuration
+        let areaRatio = Double(canvas.width * canvas.height) / Double(sourceSize[0] * sourceSize[1])
+        let fpsRatio = Double(fps) / sourceFps
+        let codecFactor = codec == .h264 ? 1.5 : 1.0
+        let scaledBps = min(max(baseBps * areaRatio * fpsRatio * codecFactor, 300_000), 60_000_000)
+        return scaledBps * safeDuration / 8
+    }
+
+    /// Approximate animated GIF size for screen-recording content (~0.08 bytes/pixel/frame after LZW/palette compression).
+    static func estimateGifBytes(canvas: CanvasSize, fps: Double, duration: Double) -> Double {
+        let safeDuration = max(duration, 0)
+        let safeFps = max(fps, 0)
+        return Double(canvas.width * canvas.height) * safeFps * safeDuration * 0.08
+    }
+
     var estimatedBytes: Double {
-        aspects.reduce(0) {
-            $0 + Self.estimateBytes(canvas: canvas(for: $1), fps: fps, codec: codec, duration: session.project.timelineDuration)
+        let duration = session.project.timelineDuration
+        if format == .gif {
+            return Self.estimateGifBytes(canvas: canvas(for: gifAspect), fps: Double(gifFps), duration: duration)
+        }
+        let screen = session.project.sources.screen
+        return aspects.reduce(0) {
+            $0 + Self.estimateBytes(
+                canvas: canvas(for: $1),
+                fps: fps,
+                codec: codec,
+                duration: duration,
+                sourceBytes: sourceScreenBytes,
+                sourceDuration: screen.duration,
+                sourceSize: screen.size,
+                sourceFps: screen.fps
+            )
         }
     }
 
@@ -194,27 +312,33 @@ final class ExportModel {
 
     // MARK: Output path
 
-    /// Replaces path-separator characters, strips a trailing `.mp4` (case-insensitive), and trims whitespace so `AVAssetWriter` always gets a valid filename.
+    /// Replaces path-separator characters, strips a trailing `.mp4`/`.gif` (case-insensitive), and trims whitespace so writers always get a valid filename.
     static func sanitizeFileName(_ name: String) -> String {
         var cleaned = name
             .replacingOccurrences(of: "/", with: "-")
             .replacingOccurrences(of: ":", with: "-")
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        if cleaned.lowercased().hasSuffix(".mp4") {
+        let lower = cleaned.lowercased()
+        if lower.hasSuffix(".mp4") || lower.hasSuffix(".gif") {
             cleaned = String(cleaned.dropLast(4)).trimmingCharacters(in: .whitespacesAndNewlines)
         }
         return cleaned.isEmpty ? "Export" : cleaned
     }
 
-    /// One file per aspect: `<name> 4x3.mp4`, `<name> 3x4.mp4`. When any of them exists all get the same number
+    /// One file per aspect: `<name> 4x3.mp4`, `<name> 3x4.mp4`. For GIF: `<name>.gif`. When any of them exists all get the same number
     /// (`<name> 4x3 2.mp4`), so a pair stays a pair.
-    static func uniqueURLs(directory: URL, name: String, aspects: [AspectRatio], exists: (URL) -> Bool) -> [URL] {
+    static func uniqueURLs(directory: URL, name: String, aspects: [AspectRatio], ext: String = "mp4", exists: (URL) -> Bool) -> [URL] {
         let safeName = sanitizeFileName(name)
         var n = 1
         while true {
-            let urls = aspects.map { a -> URL in
-                let tag = a.rawValue.replacingOccurrences(of: ":", with: "x")
-                return directory.appendingPathComponent(n == 1 ? "\(safeName) \(tag).mp4" : "\(safeName) \(tag) \(n).mp4")
+            let urls: [URL]
+            if ext.lowercased() == "gif" && aspects.count == 1 {
+                urls = [directory.appendingPathComponent(n == 1 ? "\(safeName).gif" : "\(safeName) \(n).gif")]
+            } else {
+                urls = aspects.map { a -> URL in
+                    let tag = a.rawValue.replacingOccurrences(of: ":", with: "x")
+                    return directory.appendingPathComponent(n == 1 ? "\(safeName) \(tag).\(ext)" : "\(safeName) \(tag) \(n).\(ext)")
+                }
             }
             if !urls.contains(where: exists) { return urls }
             n += 1
@@ -225,11 +349,11 @@ final class ExportModel {
 
     func renderPreview() {
         previewTask?.cancel()
-        let project = session.project
+        let project = format == .gif ? RenderService.applyLayer(gifLayer, to: session.project) : session.project
         let url = session.package.url
-        let track = cursorTrack
+        let track = (format == .gif && gifLayer == .clean) ? nil : cursorTrack
         let t = time
-        let wanted = aspects
+        let wanted = activeAspects
         previewTask = Task { [weak self] in
             guard let self else { return }
             for a in wanted {
@@ -250,9 +374,27 @@ final class ExportModel {
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let baseName = outputName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? project.name : outputName
-            let urls = Self.uniqueURLs(directory: folder, name: baseName, aspects: aspects) { FileManager.default.fileExists(atPath: $0.path) }
-            let items = zip(aspects, urls).map { ExportItemPlan(aspect: $0.rawValue, output: $1, canvas: canvas(for: $0)) }
-            let plan = ExportPlan(items: items, codec: codec, fps: fps)
+            let urls: [URL]
+            let plan: ExportPlan
+            if format == .gif {
+                urls = Self.uniqueURLs(directory: folder, name: baseName, aspects: [gifAspect], ext: "gif") {
+                    FileManager.default.fileExists(atPath: $0.path)
+                }
+                plan = try ExportPlan.resolveGif(
+                    project: project,
+                    output: urls[0],
+                    aspect: gifAspect.rawValue,
+                    width: gifWidth,
+                    fps: Double(gifFps),
+                    layer: gifLayer
+                )
+            } else {
+                urls = Self.uniqueURLs(directory: folder, name: baseName, aspects: aspects, ext: "mp4") {
+                    FileManager.default.fileExists(atPath: $0.path)
+                }
+                let items = zip(aspects, urls).map { ExportItemPlan(aspect: $0.rawValue, output: $1, canvas: canvas(for: $0)) }
+                plan = ExportPlan(items: items, codec: codec, fps: fps)
+            }
             let job = try host.exports.start(project: project, packageURL: session.package.url, plan: plan, run: run)
             self.job = job
             outputURLs = urls

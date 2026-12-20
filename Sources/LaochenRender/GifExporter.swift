@@ -27,8 +27,11 @@ public enum GifExporter {
         aspect: String? = nil,
         width: Int = 900,
         fps: Double = 12,
-        layer: RenderLayer = .composed
+        layer: RenderLayer = .composed,
+        cancel: CancellationFlag = CancellationFlag(),
+        progress: (@Sendable (ExportProgress) -> Void)? = nil
     ) async throws -> GifExportResult {
+        let started = Date()
         guard fps.isFinite, fps >= 1, fps <= 30 else {
             throw LaochenError(.invalidValue, "GIF fps must be between 1 and 30.", hint: "Use a rate like 10, 12, or 15.")
         }
@@ -81,53 +84,70 @@ public enum GifExporter {
             .appendingPathComponent(".\(out.lastPathComponent).tmp-\(UUID().uuidString).gif")
 
         try await Task.detached(priority: .userInitiated) {
-            defer { try? FileManager.default.removeItem(at: tempURL) }
-            guard let dest = CGImageDestinationCreateWithURL(
-                tempURL as CFURL,
-                UTType.gif.identifier as CFString,
-                frameCount,
-                nil
-            ) else {
-                throw LaochenError(.exportFailed, "Cannot create GIF destination at \(out.path).")
+            defer { Exporter.removeTempArtifacts(for: tempURL) }
+            try autoreleasepool {
+                guard let dest = CGImageDestinationCreateWithURL(
+                    tempURL as CFURL,
+                    UTType.gif.identifier as CFString,
+                    frameCount,
+                    nil
+                ) else {
+                    throw LaochenError(.exportFailed, "Cannot create GIF destination at \(out.path).")
+                }
+
+                let fileProperties: CFDictionary = [
+                    kCGImagePropertyGIFDictionary: [
+                        kCGImagePropertyGIFLoopCount: 0
+                    ]
+                ] as CFDictionary
+                CGImageDestinationSetProperties(dest, fileProperties)
+
+                let delay = 1.0 / fps
+                let frameProperties: CFDictionary = [
+                    kCGImagePropertyGIFDictionary: [
+                        kCGImagePropertyGIFDelayTime: delay,
+                        kCGImagePropertyGIFUnclampedDelayTime: delay
+                    ]
+                ] as CFDictionary
+                let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
+
+                progress?(ExportProgress(framesDone: 0, totalFrames: frameCount, fraction: 0, elapsed: 0))
+
+                for i in 0..<frameCount {
+                    if cancel.isCancelled || Task.isCancelled {
+                        throw LaochenError(.exportCancelled, "The export was cancelled.")
+                    }
+                    let t = min(end, start + Double(i) / fps)
+                    let (bgra, _) = try box.value.renderBGRA(timelineTime: t, canvas: canvas)
+                    if cancel.isCancelled || Task.isCancelled {
+                        throw LaochenError(.exportCancelled, "The export was cancelled.")
+                    }
+                    let cgImage = try RenderService.makeCGImage(
+                        bgra: bgra,
+                        width: canvas.width,
+                        height: canvas.height,
+                        colorSpace: colorSpace
+                    )
+                    CGImageDestinationAddImage(dest, cgImage, frameProperties)
+                    let done = i + 1
+                    progress?(ExportProgress(
+                        framesDone: done,
+                        totalFrames: frameCount,
+                        fraction: Double(done) / Double(frameCount),
+                        elapsed: Date().timeIntervalSince(started)
+                    ))
+                }
+
+                if cancel.isCancelled || Task.isCancelled {
+                    throw LaochenError(.exportCancelled, "The export was cancelled.")
+                }
+
+                guard CGImageDestinationFinalize(dest) else {
+                    throw LaochenError(.exportFailed, "Cannot finalize GIF at \(out.path).")
+                }
             }
 
-            let fileProperties: CFDictionary = [
-                kCGImagePropertyGIFDictionary: [
-                    kCGImagePropertyGIFLoopCount: 0
-                ]
-            ] as CFDictionary
-            CGImageDestinationSetProperties(dest, fileProperties)
-
-            let delay = 1.0 / fps
-            let frameProperties: CFDictionary = [
-                kCGImagePropertyGIFDictionary: [
-                    kCGImagePropertyGIFDelayTime: delay,
-                    kCGImagePropertyGIFUnclampedDelayTime: delay
-                ]
-            ] as CFDictionary
-            let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
-
-            for i in 0..<frameCount {
-                let t = min(end, start + Double(i) / fps)
-                let (bgra, _) = try box.value.renderBGRA(timelineTime: t, canvas: canvas)
-                let cgImage = try RenderService.makeCGImage(
-                    bgra: bgra,
-                    width: canvas.width,
-                    height: canvas.height,
-                    colorSpace: colorSpace
-                )
-                CGImageDestinationAddImage(dest, cgImage, frameProperties)
-            }
-
-            guard CGImageDestinationFinalize(dest) else {
-                throw LaochenError(.exportFailed, "Cannot finalize GIF at \(out.path).")
-            }
-
-            let fm = FileManager.default
-            if fm.fileExists(atPath: out.path) {
-                try fm.removeItem(at: out)
-            }
-            try fm.moveItem(at: tempURL, to: out)
+            try Exporter.replaceAtomically(at: out, with: tempURL)
         }.value
 
         let fileBytes = (try? FileManager.default.attributesOfItem(atPath: out.path)[.size] as? Int) ?? 0

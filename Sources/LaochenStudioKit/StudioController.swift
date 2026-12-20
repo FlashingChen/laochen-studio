@@ -1033,6 +1033,11 @@ public struct LaochenStudioApp: App {
         }
         .menuBarExtraStyle(.menu)
         .commands {
+            CommandGroup(after: .appInfo) {
+                Button("安装命令行工具 (laochen)…") {
+                    CLIInstaller.presentInstaller()
+                }
+            }
             CommandGroup(replacing: .undoRedo) {
                 Button("撤销") { StudioController.shared.undo() }.keyboardShortcut("z", modifiers: .command)
                 Button("重做") { StudioController.shared.redo() }.keyboardShortcut("z", modifiers: [.command, .shift])

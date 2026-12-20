@@ -15,13 +15,9 @@ English · [简体中文](README.zh-CN.md)
 
 <br />
 
-<!--
-  Demo GIF slot: after recording with laochen act, save the GIF to
-  docs/assets/laochen-act-demo.gif and swap the <img> src below.
--->
-<img src="docs/assets/editor-3d.jpg" width="880" alt="Laochen Studio editor and Metal stage" />
+<img src="docs/assets/laochen-act-demo.gif" width="880" alt="Laochen Studio automated demo recorded with laochen act and exported via native Metal GIF" />
 
-<sub>Drop in <code>docs/assets/laochen-act-demo.gif</code> here once recorded. Shown: real-time Metal stage with click-driven zoom and 3D tilt segments.</sub>
+<sub>15-second demo driven end to end by <code>laochen act</code> (cursor, typing, scrolling), auto-zoomed, and exported directly to GIF via native Metal — zero manual intervention, no ffmpeg.</sub>
 
 </div>
 
@@ -109,6 +105,10 @@ Everything else you expect from a native macOS recorder stays out of the way and
 - **Logical project library**: Group, rename, duplicate (APFS clone), and trash `.laochen` packages via UI or `laochen project batch` without moving files on disk.
 
 <div align="center">
+<img src="docs/assets/editor-3d.jpg" width="820" alt="Laochen Studio editor and Metal stage" />
+<br />
+<sub>Real-time Metal stage with click-driven zoom and 3D tilt segments.</sub>
+<br /><br />
 <img src="docs/assets/library.jpg" width="820" alt="Laochen Studio project library" />
 </div>
 

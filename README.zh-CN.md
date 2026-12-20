@@ -16,13 +16,9 @@
 
 <br />
 
-<!--
-  Demo GIF 预留位：实录并导出 docs/assets/laochen-act-demo.gif 后，
-  将下方 <img> 的 src 替换为 docs/assets/laochen-act-demo.gif 即可。
--->
-<img src="docs/assets/editor-3d.jpg" width="880" alt="Laochen Studio 编辑器与 Metal 舞台" />
+<img src="docs/assets/laochen-act-demo.gif" width="880" alt="Laochen Studio 由 laochen act 自动驱动并经原生 Metal 导出的演示 GIF" />
 
-<sub>实录后在此替换为 <code>docs/assets/laochen-act-demo.gif</code>。当前展示：实时 Metal 舞台、自动缩放与 3D 倾斜片段。</sub>
+<sub>这段 15 秒 Demo 完全由 <code>laochen act</code> 驱动光标、输入与滚动，自动缩放并直接用原生 Metal 导出 GIF——零人工干预、无 ffmpeg。</sub>
 
 </div>
 
@@ -110,6 +106,10 @@ laochen timemap to-source 6.5 --json
 - **逻辑分组项目库**：界面或 `laochen project batch` 管理分组、重命名、APFS 克隆复制与移入废纸篓，不搬动磁盘文件夹。
 
 <div align="center">
+<img src="docs/assets/editor-3d.jpg" width="820" alt="Laochen Studio 编辑器与 Metal 舞台" />
+<br />
+<sub>实时 Metal 舞台：点击驱动的自动缩放与 3D 倾斜片段。</sub>
+<br /><br />
 <img src="docs/assets/library.jpg" width="820" alt="Laochen Studio 项目库视图" />
 </div>
 

@@ -419,7 +419,9 @@ laochen render --from 10 --to 60 --every 5 --layer clean --out /tmp/sheet.jpg --
 laochen render --frame 42.5 --source --layer clean --width 1920 --out /tmp/shot.png --project "$PROJ" --json
 
 # 4. Export a native Metal animated GIF with spring auto-zoom, vector cursor, and click ripples
+# Runs as an async export job (supports --no-wait, progress on stderr, `export status`, and `export cancel`)
 laochen export --format gif --range 12.0 16.5 --fps 12 --width 900 --out /tmp/demo.gif --project "$PROJ" --json
+laochen export --format gif --range 12.0 16.5 --fps 12 --width 900 --no-wait --out /tmp/demo.gif --project "$PROJ" --json
 ```
 
 **Render layers (`--layer`):**

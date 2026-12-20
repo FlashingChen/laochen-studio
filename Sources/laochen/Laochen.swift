@@ -49,12 +49,13 @@ struct Laochen: ParsableCommand {
         subcommands: [
             ProjectCommand.self, TimemapCommand.self, EditCommand.self, ZoomCommand.self, TiltCommand.self,
             CameraCommand.self, CursorCommand.self, StyleCommand.self, AudioCommand.self, OutputCommand.self, Undo.self, Redo.self, History.self,
-            CheckpointCommand.self, Apply.self, RecordCommand.self, Render.self, Export.self, AppCommand.self,
+            CheckpointCommand.self, Apply.self, RecordCommand.self, ActCommand.self, Render.self, Export.self, AppCommand.self,
         ]
     )
 
     /// `--mic` and `--camera` take an optional device id, which swift-argument-parser cannot express. A bare one
     /// (last, or followed by another option) becomes `--mic default` / `--camera default`.
+    /// For `act` subcommands, negative numbers (e.g. `scroll -240` or multi-display `move -400 200`) are placed after `--`.
     static func main() {
         var args = Array(CommandLine.arguments.dropFirst())
         if args.contains("record"), args.contains("start") {
@@ -67,7 +68,48 @@ struct Laochen: ParsableCommand {
                 }
             }
             args = out
+        } else if !args.contains("--"), !args.contains("-h"), !args.contains("--help"),
+                  let actIdx = args.firstIndex(of: "act"), actIdx + 1 < args.count {
+            args = normalizeActNegativeArgs(args, actIndex: actIdx)
         }
         Self.main(args)
+    }
+
+    private static func normalizeActNegativeArgs(_ args: [String], actIndex: Int) -> [String] {
+        let valueOptions: Set<String> = ["--project", "--duration", "--arc", "--dx", "--at", "--wpm", "--modifiers"]
+        let boolFlags: Set<String> = ["--json", "--right", "--double", "--version"]
+        let head = Array(args[...(actIndex + 1)]) // up through "act" and its subcommand
+        var options: [String] = []
+        var positionals: [String] = []
+        var i = actIndex + 2
+        while i < args.count {
+            let a = args[i]
+            if boolFlags.contains(a) {
+                options.append(a)
+                i += 1
+            } else if valueOptions.contains(a) {
+                if i + 1 < args.count {
+                    let val = args[i + 1]
+                    if val.hasPrefix("-") && Double(val) != nil {
+                        options.append("\(a)=\(val)")
+                    } else {
+                        options.append(a)
+                        options.append(val)
+                    }
+                    i += 2
+                } else {
+                    options.append(a)
+                    i += 1
+                }
+            } else if valueOptions.contains(where: { a.hasPrefix($0 + "=") }) {
+                options.append(a)
+                i += 1
+            } else {
+                positionals.append(a)
+                i += 1
+            }
+        }
+        let hasNegativePositional = positionals.contains { $0.hasPrefix("-") && Double($0) != nil }
+        return hasNegativePositional ? (head + options + ["--"] + positionals) : (head + options + positionals)
     }
 }

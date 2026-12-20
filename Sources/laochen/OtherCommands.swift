@@ -638,3 +638,160 @@ struct AppCommand: ParsableCommand {
         }
     }
 }
+
+// MARK: - act
+
+struct ActCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "act",
+        abstract: "Drive the Mac with smooth, human-like mouse movement, scrolling, typing and keys inside the host app.",
+        discussion: """
+            Runs inside LaochenStudio.app (requires Accessibility permission). Mouse trajectories follow Fitts-law \
+            timing and curved Bézier arcs from the current pointer position, so CursorRecorder captures natural \
+            motion for AutoZoom and click ripples.
+
+            Pass a full JSON script to `laochen act run - --json` to execute an entire demo sequence with zero \
+            LLM pauses between actions.
+            """,
+        subcommands: [Run.self, Move.self, Click.self, Drag.self, Scroll.self, TypeText.self, Key.self, Wait.self]
+    )
+
+    private static func actRequest(_ step: [String: JSONValue?]) -> (method: String, params: JSONValue) {
+        var obj: [String: JSONValue] = [:]
+        for (k, v) in step {
+            if let v { obj[k] = v }
+        }
+        return ("act.run", ["steps": .array([.object(obj)])])
+    }
+
+    private static func parseScreenPoint(_ text: String) throws -> (Double, Double) {
+        let parts = text.split(separator: ",").map { Double($0.trimmingCharacters(in: .whitespaces)) }
+        guard parts.count == 2, let x = parts[0], let y = parts[1], x.isFinite, y.isFinite else {
+            throw CLIFailure(
+                code: "invalid_value",
+                message: "Cannot read \"\(text)\" as x,y.",
+                hint: "Use screen coordinates x,y in points, for example --at 640,400."
+            )
+        }
+        return (x, y)
+    }
+
+    struct Run: HostCommand {
+        static let configuration = CommandConfiguration(
+            commandName: "run",
+            abstract: "Execute a JSON action script from a file or stdin (\"-\").",
+            discussion: "Accepts {\"steps\": [...]} or a bare array [...]. Steps run sequentially in one IPC call."
+        )
+        @OptionGroup var global: GlobalOptions
+        @Argument(help: "Path to the JSON script file, or \"-\" for stdin.") var file: String
+
+        func request() throws -> (method: String, params: JSONValue) {
+            ("act.run", .object(try readActionScriptJSON(from: file)))
+        }
+    }
+
+    struct Move: HostCommand {
+        static let configuration = CommandConfiguration(commandName: "move", abstract: "Smoothly move the cursor to x, y (screen points).")
+        @OptionGroup var global: GlobalOptions
+        @Argument(help: "Target X coordinate in screen points.") var x: Double
+        @Argument(help: "Target Y coordinate in screen points.") var y: Double
+        @Option(name: .long, help: "Movement duration in seconds (default: Fitts-law auto).") var duration: Double?
+        @Option(name: .long, help: "Perpendicular Bézier curve factor (default 0.12).") var arc: Double?
+
+        func request() throws -> (method: String, params: JSONValue) {
+            actRequest(["action": .string("move"), "x": x.json, "y": y.json, "duration": duration.json, "arc": arc.json])
+        }
+    }
+
+    struct Click: HostCommand {
+        static let configuration = CommandConfiguration(commandName: "click", abstract: "Click at the current pointer or move smoothly to x, y first.")
+        @OptionGroup var global: GlobalOptions
+        @Argument(help: "Optional target X coordinate in screen points.") var x: Double?
+        @Argument(help: "Optional target Y coordinate in screen points.") var y: Double?
+        @Flag(name: .long, help: "Right click.") var right = false
+        @Flag(name: .long, help: "Double click.") var double = false
+        @Option(name: .long, help: "Movement duration in seconds when coordinates are given.") var duration: Double?
+
+        func request() throws -> (method: String, params: JSONValue) {
+            if right && double {
+                throw CLIFailure(code: "invalid_value", message: "Use either --right or --double, not both.")
+            }
+            if (x == nil) != (y == nil) {
+                throw CLIFailure(code: "missing_argument", message: "Provide both x and y, or neither.")
+            }
+            let action = right ? "rightClick" : (double ? "doubleClick" : "click")
+            return actRequest(["action": .string(action), "x": x.json, "y": y.json, "duration": duration.json])
+        }
+    }
+
+    struct Drag: HostCommand {
+        static let configuration = CommandConfiguration(commandName: "drag", abstract: "Smoothly drag from (fromX, fromY) to (toX, toY).")
+        @OptionGroup var global: GlobalOptions
+        @Argument(help: "Starting X coordinate in screen points.") var fromX: Double
+        @Argument(help: "Starting Y coordinate in screen points.") var fromY: Double
+        @Argument(help: "Destination X coordinate in screen points.") var toX: Double
+        @Argument(help: "Destination Y coordinate in screen points.") var toY: Double
+        @Option(name: .long, help: "Drag duration in seconds.") var duration: Double?
+
+        func request() throws -> (method: String, params: JSONValue) {
+            actRequest(["action": .string("drag"), "x": fromX.json, "y": fromY.json,
+                        "toX": toX.json, "toY": toY.json, "duration": duration.json])
+        }
+    }
+
+    struct Scroll: HostCommand {
+        static let configuration = CommandConfiguration(commandName: "scroll", abstract: "Smoothly scroll by dy (and optional dx) pixels.")
+        @OptionGroup var global: GlobalOptions
+        @Argument(help: "Vertical scroll delta in pixels/points (negative scrolls down).") var dy: Double
+        @Option(name: .long, help: "Horizontal scroll delta in pixels/points.") var dx: Double?
+        @Option(name: .long, help: "Move to screen coordinates x,y before scrolling.") var at: String?
+        @Option(name: .long, help: "Scroll duration in seconds (default 0.45).") var duration: Double?
+
+        func request() throws -> (method: String, params: JSONValue) {
+            let point = try at.map(parseScreenPoint)
+            return actRequest([
+                "action": .string("scroll"),
+                "x": point?.0.json,
+                "y": point?.1.json,
+                "dx": dx.json,
+                "dy": dy.json,
+                "duration": duration.json,
+            ])
+        }
+    }
+
+    struct TypeText: HostCommand {
+        static let configuration = CommandConfiguration(commandName: "type", abstract: "Type text with natural human cadence.")
+        @OptionGroup var global: GlobalOptions
+        @Argument(help: "Text to type.") var text: String
+        @Option(name: .long, help: "Typing speed in words per minute (10-300, default 68).") var wpm: Double?
+
+        func request() throws -> (method: String, params: JSONValue) {
+            actRequest(["action": .string("type"), "text": .string(text), "wpm": wpm.json])
+        }
+    }
+
+    struct Key: HostCommand {
+        static let configuration = CommandConfiguration(commandName: "key", abstract: "Press a key with optional modifiers.")
+        @OptionGroup var global: GlobalOptions
+        @Argument(help: "Key name (return, tab, escape, delete, space, up, down, left, right, or single letter/digit).") var key: String
+        @Option(name: .long, help: "Comma-separated modifiers: cmd, shift, alt, ctrl.") var modifiers: String?
+
+        func request() throws -> (method: String, params: JSONValue) {
+            let mods: JSONValue? = modifiers.map { raw in
+                .array(raw.split(separator: ",").map { .string($0.trimmingCharacters(in: .whitespaces)) }.filter { $0 != .string("") })
+            }
+            return actRequest(["action": .string("key"), "key": .string(key), "modifiers": mods])
+        }
+    }
+
+    struct Wait: HostCommand {
+        static let configuration = CommandConfiguration(commandName: "wait", abstract: "Pause for a number of seconds.")
+        @OptionGroup var global: GlobalOptions
+        @Argument(help: "Duration in seconds (0-60).") var seconds: Double
+
+        func request() throws -> (method: String, params: JSONValue) {
+            actRequest(["action": .string("wait"), "seconds": seconds.json])
+        }
+    }
+}

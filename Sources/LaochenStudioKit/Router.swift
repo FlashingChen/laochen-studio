@@ -69,6 +69,7 @@ final class Router {
         var start: Double?; var end: Double?; var source: Bool?
         var mode: String?; var minDuration: Double?; var factor: Double?; var padding: Double?; var list: Bool?
     }
+    private struct ActRunParams: Decodable { var steps: [ActionStep] }
 
     private func params<T: Decodable>(_ request: IPCRequest, _ type: T.Type) throws -> T {
         do { return try (request.params ?? .object([:])).decoded(T.self) }
@@ -241,6 +242,10 @@ final class Router {
 
         case "record.resume":
             return try encode(try recording.resume())
+
+        case "act.run":
+            let p = try params(request, ActRunParams.self)
+            return try encode(try await ActionRunner.run(p.steps))
 
         case "record.stop":
             let outcome = try await recording.stop()

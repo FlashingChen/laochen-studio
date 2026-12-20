@@ -115,6 +115,59 @@ Recording runs inside `LaochenStudio.app`, which holds the macOS TCC permissions
 
 ---
 
+## Human-Like Demo Director (`laochen act`)
+
+Any AI agent—even without native Computer Use—can direct smooth, natural product demos with **zero LLM thinking pauses** during capture. `laochen act` executes inside `LaochenStudio.app` (using its macOS Accessibility grant), moving the cursor along curved Bézier trajectories with Fitts-law velocity from its live position so `CursorRecorder` records fluid motion, click ripples, and `AutoZoom` shots automatically.
+
+1. **Check permissions & get target bounds:**
+   ```sh
+   laochen record permissions --json     # verify screenRecording + accessibility are true
+   laochen record list-targets --json    # read target window frame [x, y, width, height] in screen points
+   ```
+   Coordinates use global screen points (top-left of the main display), matching `list-targets` window frames.
+
+2. **Start recording, run one continuous script, and stop:**
+   ```sh
+   laochen record start --window "My App" --group "Demo" --json
+
+   laochen act run - --json <<'EOF'
+   {
+     "steps": [
+       { "action": "move", "x": 420, "y": 260 },
+       { "action": "click", "x": 540, "y": 310 },
+       { "action": "type", "text": "Hello Laochen Studio!", "wpm": 72 },
+       { "action": "key", "key": "return" },
+       { "action": "scroll", "dy": -360, "duration": 0.5 },
+       { "action": "wait", "seconds": 0.8 }
+     ]
+   }
+   EOF
+
+   laochen record stop --json
+   ```
+
+3. **Inspect, polish, and export:**
+   ```sh
+   laochen render --frames auto --out /tmp/grid.jpg --json
+   laochen apply - --json <<'EOF'
+   { "label": "polish", "ops": [ { "op": "style.set", "padding": 0.06, "cornerRadius": 18 } ] }
+   EOF
+   laochen export --out /tmp/demo.mp4 --json
+   ```
+
+**Supported `act` actions (`steps` array or bare `[...]`):**
+- `move`: `x`, `y` (optional `duration`, `arc`)
+- `click` / `doubleClick` / `rightClick`: optional `x`, `y`, `duration`, `arc`, `hoverPause` (default `0.16`s), `afterPause` (default `0.25`s)
+- `drag`: `toX`, `toY` (optional `x`, `y`, `duration`, `arc`, `hoverPause`, `afterPause`)
+- `scroll`: `dx` and/or `dy` in pixels/points (optional `x`, `y`, `duration` default `0.45`s, `hoverPause`, `afterPause`)
+- `type`: `text` (optional `wpm` `10`–`300` default `68`, `afterPause`)
+- `key`: `key` (`return`, `tab`, `escape`, `delete`, `space`, `up`, `down`, `left`, `right`, or single letter/digit; optional `modifiers`: `["cmd", "shift", "alt", "ctrl"]`, `afterPause`)
+- `wait`: `seconds` (`0`–`60`)
+
+Single-step convenience commands are also available: `laochen act move`, `laochen act click`, `laochen act drag`, `laochen act scroll`, `laochen act type`, `laochen act key`, `laochen act wait`.
+
+---
+
 ## Core Workflows
 
 ### 1. Inspect Project, Tracks & Time Map

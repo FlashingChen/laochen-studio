@@ -66,6 +66,10 @@ public struct PermissionStatus: Codable, Equatable, Sendable {
 }
 
 public enum Permissions {
+    public static func accessibility() -> Bool {
+        AXIsProcessTrusted()
+    }
+
     public static func screenRecordingDenied() -> LaochenError {
         LaochenError(.permissionDenied, "Screen recording permission is not granted to Laochen Studio.",
                      hint: "Open \(PermissionPane.screenRecording) and enable \(PermissionPane.appPath), then run `laochen app quit` and try again (macOS applies the change after the app restarts).")

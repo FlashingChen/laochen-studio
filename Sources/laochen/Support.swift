@@ -72,8 +72,7 @@ func op(_ name: String, _ fields: [String: JSONValue?]) -> JSONValue {
     return .object(object)
 }
 
-/// Reads a JSON batch object (`{"ops": [...]}`) or bare ops array (`[...]`) from a file path or `-` (stdin).
-func readBatchJSON(from file: String) throws -> [String: JSONValue] {
+private func readJSONValue(from file: String) throws -> (JSONValue, String) {
     let data: Data
     let sourceLabel: String
     if file == "-" {
@@ -91,10 +90,26 @@ func readBatchJSON(from file: String) throws -> [String: JSONValue] {
     let value: JSONValue
     do { value = try JSONDecoder().decode(JSONValue.self, from: data) }
     catch { throw CLIFailure(code: "invalid_file", message: "\(sourceLabel) is not valid JSON: \(error.localizedDescription)") }
+    return (value, sourceLabel)
+}
+
+/// Reads a JSON batch object (`{"ops": [...]}`) or bare ops array (`[...]`) from a file path or `-` (stdin).
+func readBatchJSON(from file: String) throws -> [String: JSONValue] {
+    let (value, sourceLabel) = try readJSONValue(from: file)
     switch value {
     case .array: return ["ops": value]
     case .object(let o): return o
     default: throw CLIFailure(code: "invalid_file", message: "\(sourceLabel) must contain an object with \"ops\" or an array of ops.")
+    }
+}
+
+/// Reads an `act run` script (`{"steps": [...]}` or bare `[...]`) from a file path or `-` (stdin).
+func readActionScriptJSON(from file: String) throws -> [String: JSONValue] {
+    let (value, sourceLabel) = try readJSONValue(from: file)
+    switch value {
+    case .array: return ["steps": value]
+    case .object(let o): return o
+    default: throw CLIFailure(code: "invalid_file", message: "\(sourceLabel) must contain an object with \"steps\" or an array of steps.")
     }
 }
 

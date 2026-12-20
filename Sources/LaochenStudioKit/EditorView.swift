@@ -153,12 +153,8 @@ struct EditorView: View {
     private var aspectMenu: some View {
         let current = AspectRatio(rawValue: model.stageAspect) ?? .widescreen
         return Menu {
-            ForEach(Array(AspectRatio.allCases), id: \.rawValue) { a in
-                Button {
-                    withAnimation(Motion.spring) { model.commit("画面比例", [.outputSet(OutputSetOp(aspect: a.rawValue))]) }
-                } label: {
-                    if a == current { Label(a.displayName, systemImage: "checkmark") } else { Text(a.displayName) }
-                }
+            ForEach(AspectRatio.allCases, id: \.rawValue) { (a: AspectRatio) in
+                aspectMenuButton(a, isCurrent: a == current)
             }
         } label: {
             HStack(spacing: 6) {
@@ -178,6 +174,21 @@ struct EditorView: View {
         .fixedSize()
         .accessibilityLabel("画面比例 \(current.displayName)")
         .help("画面比例")
+    }
+
+    @ViewBuilder
+    private func aspectMenuButton(_ a: AspectRatio, isCurrent: Bool) -> some View {
+        Button {
+            withAnimation(Motion.spring) {
+                _ = model.commit("画面比例", [.outputSet(OutputSetOp(aspect: a.rawValue))])
+            }
+        } label: {
+            if isCurrent {
+                Label(a.displayName, systemImage: "checkmark")
+            } else {
+                Text(a.displayName)
+            }
+        }
     }
 
     // MARK: Toolbar

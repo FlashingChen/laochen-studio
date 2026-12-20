@@ -28,7 +28,7 @@ Both work on the same project at the same time if needed. A person can watch an 
 3. **One write path.** Every change, from a person or an agent, goes through the app. No write conflicts, one undo history.
 4. **WYSIWYG.** Preview and export use the same Metal renderer.
 5. **The agent perceives, laochen executes.** laochen does not transcribe, detect silence or analyze scenes. It exposes clean raw material and a source-to-timeline time mapping.
-6. **Agents operate the computer themselves.** laochen does not drive other apps.
+6. **Built-in human-like demo director (`laochen act`).** Alongside agents using their own computer-use ability, `laochen act` provides an Accessibility-gated demo director inside the host app that executes continuous pointer, scroll, typing, and key scripts with zero LLM pauses between steps. It is scoped to demo recording, not general-purpose desktop automation.
 7. **Safe by default.** Shared undo plus named checkpoints, so an agent's mistakes are cheap to reverse.
 8. **No lock-in to a model or vendor.** No API keys, no backend, no accounts.
 
@@ -39,7 +39,7 @@ Both work on the same project at the same time if needed. A person can watch an 
 - P1. I record a window, an area or the full screen, with optional mic and system audio.
 - P2. When I stop recording, zooms are already placed on the timeline from my clicks and typing, and the cursor looks smooth.
 - P3. I adjust, delete or regenerate zoom segments by hand.
-- P4. I tilt the screen card in 3D with keyframes, with perspective and shadow.
+- P4. I tilt the screen card in 3D with tilt segments, with perspective, scale, offset and shadow.
 - P5. I choose a background, padding, corner radius and shadow.
 - P6. I cut, split, trim and speed up parts of the recording on a timeline. Long idle stretches are compressed for me.
 - P7. I export to MP4 in 16:9, 4:3, 1:1, 3:4 or 9:16, several at once.
@@ -90,8 +90,8 @@ Priority: all requirements below are in v1 scope unless a note says otherwise.
 ### 5.4 3D tilt (TILT)
 
 - TILT-1. The screen recording is shown as a card that can be tilted and rotated in 3D, with perspective and shadow.
-- TILT-2. Tilt is controlled by keyframes on the timeline, with interpolation between them.
-- TILT-3. Keyframes can be listed, added, updated and removed from the GUI and the CLI.
+- TILT-2. Tilt is controlled by non-overlapping segments anchored to source time (rotation, perspective, scale, offset and ease). Entering a segment eases smoothly into its pose and holds; leaving eases back to flat. Adjacent or closely spaced segments blend directly between poses.
+- TILT-3. Tilt segments can be listed, added, updated and removed from the GUI and the CLI.
 - TILT-4. Not in v1: virtual camera moves (dolly, orbit, depth of field) and device mockups.
 
 ### 5.5 Style (STYLE)
@@ -102,7 +102,7 @@ Priority: all requirements below are in v1 scope unless a note says otherwise.
 
 ### 5.6 Timeline editor (TL)
 
-- TL-1. A timeline UI (AppKit) showing the screen track, audio tracks, zoom segments and tilt keyframes.
+- TL-1. A timeline UI (AppKit) showing the screen track, audio tracks, zoom segments and tilt segments.
 - TL-2. Edit operations: cut, delete a range, split, trim, change speed, compress idle time.
 - TL-3. Audio tracks follow the video edits so picture and sound stay in sync.
 - TL-4. The timeline is non-destructive. Source files are never modified.
@@ -150,7 +150,7 @@ Priority: all requirements below are in v1 scope unless a note says otherwise.
 - EXP-3. Resolution and frame rate choices.
 - EXP-4. Export uses the same renderer as preview.
 - EXP-5. Export is available from the GUI and `laochen export`, with progress reporting.
-- EXP-6. Not in v1: GIF, ProRes.
+- EXP-6. Animated GIF export is supported via the CLI (`laochen export --format gif`) and IPC (`export.gif`), using the same Metal renderer (fps 1–30, default 12; width 160–1920, default 900; optional `--range`, single `--aspect`, and `--layer composed|cursor|clean`). Not in v1: ProRes.
 
 ### 5.11 Camera, masks and several aspects (CAM, MASK, ASP)
 
@@ -162,7 +162,7 @@ Record once, set up once, export a 4:3 and a 3:4 video in one go. Motion graphic
 |---|---|---|---|
 | 1 | Video | The recording: cut, split, trim, speed | Built |
 | 2 | Zoom | Zoom segments | Built |
-| 3 | 3D effect | Tilt keyframes | Built |
+| 3 | 3D effect | Tilt segments | Built |
 | 4 | Mask | Mosaic or blur over a region for a time range | Planned |
 | 5 | Camera | The person's webcam: small window, full or hidden | Built |
 
@@ -232,7 +232,7 @@ A folder package `Name.laochen/` that Finder shows as a single file:
 
 ```
 Name.laochen/
-  project.json      timeline, zoom segments, tilt keyframes, cursor settings,
+  project.json      timeline, zoom segments, tilt segments, cursor settings,
                     background, export settings
   screen.mov        screen video (source)
   mic.wav           microphone audio (source), optional
@@ -296,6 +296,10 @@ laochen project new [name]
 laochen project open <path>
 laochen project info                     # name, durations, tracks, settings summary
 laochen project tracks                   # absolute file paths of each source track
+laochen project dump                     # full project snapshot in one JSON call
+laochen project moments [--kind click|zoom|tilt|all] [--from <t>] [--to <t>] [--source] [--dedupe <s>]
+laochen project batch <file|-> [--stop-on-error]
+laochen project group list | set | clear | rename
 laochen project close
 ```
 
@@ -346,8 +350,12 @@ laochen camera set [--at x,y] [--size <n>] [--aspect <a>] [--mirror] [--roundnes
 
 ```
 laochen tilt list
-laochen tilt add <time> --rotate-x <deg> --rotate-y <deg> [--rotate-z <deg>] [--perspective <n>] [--ease ...]
-laochen tilt update <id> [...]
+laochen tilt add <start> <end> [--rotate-x <deg>] [--rotate-y <deg>] [--rotate-z <deg>]
+                 [--perspective <n>] [--scale <n>] [--offset-x <n>] [--offset-y <n>]
+                 [--ease ...] [--source]
+laochen tilt update <id> [--start <t>] [--end <t>] [--rotate-x <deg>] [--rotate-y <deg>]
+                    [--rotate-z <deg>] [--perspective <n>] [--scale <n>] [--offset-x <n>]
+                    [--offset-y <n>] [--ease ...] [--source]
 laochen tilt remove <id>
 ```
 
@@ -385,7 +393,7 @@ laochen checkpoint restore <name>
 ### apply (batch)
 
 ```
-laochen apply edits.json [--dry-run]
+laochen apply <edits.json|-> [--dry-run]
 ```
 
 Runs all operations as one atomic, undoable step. Example:
@@ -406,19 +414,40 @@ Runs all operations as one atomic, undoable step. Example:
 ### render
 
 ```
-laochen render --frame <timeline-time> --out x.png [--width <px>]
+laochen render --frame <time> --out x.png [--width <px>] [--aspect <a>]
+               [--layer composed|cursor|clean] [--source]
+laochen render --frames <times|auto[:N]> --out grid.jpg [--columns <n>] [--width <px>]
+               [--aspect <a>] [--layer composed|cursor|clean] [--source]
+laochen render --from <t> --to <t> --every <s> --out sheet.jpg [--columns <n>] [--width <px>]
+               [--aspect <a>] [--layer composed|cursor|clean] [--source]
 ```
 
-Renders one timeline moment with all effects applied (zoom, tilt, background, cursor). Used by agents to check their work.
+Renders one moment (PNG/JPEG) or a contact sheet grid (capped at 25 frames) with the same renderer. Used by agents to check their work.
 
 ### export
 
 ```
-laochen export --out video.mp4 [--codec h264|hevc] [--aspect 4:3,3:4]
-               [--resolution <WxH>] [--fps <n>] [--range <start> <end>]
+laochen export --out video.mp4 [--format mp4|gif] [--codec h264|hevc] [--aspect 4:3,3:4]
+               [--resolution <WxH>] [--width <px>] [--fps <n>] [--range <start> <end>]
+               [--layer composed|cursor|clean] [--camera-out cam.mp4] [--no-wait]
 ```
 
-Reports progress and the final file path.
+Reports progress and the final file path. For `--format gif`, `--fps` is 1–30 (default 12), `--width` is 160–1920 (default 900), `--aspect` takes a single aspect, and `--layer` selects `composed` (default), `cursor`, or `clean`; `--codec`, `--resolution`, multi-aspect, and `--camera-out` apply to MP4 only.
+
+### act
+
+```
+laochen act run <file|->                                # execute a JSON action script sequentially
+laochen act move <x> <y> [--duration <s>] [--arc <n>]
+laochen act click [<x> <y>] [--right | --double] [--duration <s>]
+laochen act drag <fromX> <fromY> <toX> <toY> [--duration <s>]
+laochen act scroll <dy> [--dx <n>] [--at x,y] [--duration <s>]
+laochen act type <text> [--wpm <n>]
+laochen act key <key> [--modifiers cmd,shift,alt,ctrl]
+laochen act wait <seconds>
+```
+
+Runs human-like mouse movement, scrolling, typing and key events inside `LaochenStudio.app` using global screen coordinates (points). Requires Accessibility permission.
 
 ### Other
 
@@ -452,9 +481,9 @@ A shortened example.
     { "id": "z1", "start": 3.2, "end": 6.0, "center": [0.42, 0.31], "scale": 2.0,
       "origin": "auto" }
   ],
-  "tiltKeyframes": [
-    { "id": "t1", "time": 0.0, "rotateX": 0, "rotateY": 0, "rotateZ": 0, "perspective": 0.5, "ease": "inOut" },
-    { "id": "t2", "time": 4.0, "rotateX": 8, "rotateY": -12, "rotateZ": 0, "perspective": 0.5, "ease": "inOut" }
+  "tiltSegments": [
+    { "id": "t1", "start": 0.0, "end": 4.0, "rotateX": 8, "rotateY": -12, "rotateZ": 0,
+      "perspective": 0.5, "scale": 1.0, "offsetX": 0.0, "offsetY": 0.0, "ease": "inOut" }
   ],
   "cursor": {
     "visible": true,
@@ -486,7 +515,7 @@ Notes:
 - Clips reference source time and carry a speed. The timeline position of a clip is derived from the order and durations of the clips. This is what makes the time map computable.
 - Zoom centers are normalized (0 to 1) so they do not depend on resolution.
 - Items that can be edited individually have stable `id`s so the CLI can refer to them.
-- Zoom segments and tilt keyframes are anchored to **source time**, not timeline time, so cuts and speed changes don't shift them out of place. The CLI accepts timeline time and converts it with the time map.
+- Zoom segments and tilt segments are anchored to **source time**, not timeline time, so cuts and speed changes don't shift them out of place. The CLI accepts timeline time and converts it with the time map (or source time with `--source`).
 - `origin` on a zoom segment records whether it was auto-generated or added by hand, so `regenerate` can replace auto segments without touching manual ones.
 - `schemaVersion` allows later migrations.
 
@@ -504,10 +533,10 @@ Typed characters are never recorded, only that a key went down.
 
 - Virtual camera moves (dolly, orbit, depth of field).
 - Device mockups.
-- GIF export, ProRes export. (Export is MP4 H.264/HEVC only.)
+- ProRes export. (Video export is MP4 H.264/HEVC; animated GIF export is supported via CLI/IPC.)
 - MCP server.
 - Built-in transcription, silence detection, scene analysis, or any built-in AI model.
-- Driving other apps. Agents operate the Mac with their own computer-use ability.
+- General-purpose desktop automation platforms. (`laochen act` is scoped to demo recording via Accessibility-gated scripts.)
 - Windows, Linux, or any platform other than macOS 15+.
 - Accounts, billing, cloud sync, backend services.
 
@@ -516,11 +545,11 @@ Typed characters are never recorded, only that a key went down.
 ### Project and editing
 
 - IPC is a Unix domain socket: `~/Library/Application Support/LaochenStudio/laochen.sock`, mode 0600, newline-delimited JSON. `LAOCHEN_SUPPORT_DIR` overrides the folder.
-- Zoom segments and tilt keyframes are stored in source time. `zoom list` and `tilt list` also show timeline time, or null when the moment was cut.
+- Zoom segments and tilt segments are stored in source time. `zoom list` and `tilt list` also show timeline time, or null when the segment was cut.
 - `edit delete-range` always ripples. `--no-ripple` (leaving a gap) returns `not_supported`.
 - `edit trim <clip> --start/--end` take source times (the clip's new edges) and can extend a clip back out.
 - A checkpoint stores a copy of the project state (`checkpoints/<name>.json`), and restoring one is a single undoable step.
-- Zoom segments may not overlap, and tilt keyframes may not share a time (validation errors `zoom_overlap`, `tilt_time_conflict`).
+- Zoom segments may not overlap, and tilt segments may not overlap (validation errors `zoom_overlap`, `tilt_overlap`).
 - Items get ids from per-kind counters stored in `project.json` (`idCounters`), so an id is never reused after a delete.
 
 ### Recording
@@ -537,6 +566,7 @@ Typed characters are never recorded, only that a key went down.
 - `cursor.jsonl` format: first line `{"type":"meta", captureSize, area, scale, source, keyEventsCaptured, cursorShapesCaptured}`; events `move`, `click` (`button`, `state` down/up), `scroll` (`dx`, `dy`), `key`, `cursor` (`shape`: arrow, ibeam, pointingHand, closedHand, openHand, crosshair, resizeLeftRight, resizeUpDown, notAllowed, contextMenu, other). Positions have `x`,`y` (video pixels, top-left) and `nx`,`ny` (0 to 1, outside the range when the pointer was outside the captured area). Moves are throttled to about 120 Hz. For window recordings the window frame is polled at 20 Hz so `nx`,`ny` follow a moving window. Cursor shapes are polled at 30 Hz with `NSCursor.currentSystem` (best effort, unverified on a real recording).
 - Auto-zoom (`AutoZoomParameters`, all defaults in one struct): clicks (button down) and typing bursts (at least 3 keys without cmd/control, gaps under 1.0 s) are clustered when closer than 1.5 s in time and 0.3 of the frame in space; a segment starts 0.4 s before the first action, ends 0.8 s after the last, lasts at least 1.2 s, scale 2.0 (reduced to fit the activity's bounding box at 85% of the view, no zoom when that is below 1.4), centered on the centroid and clamped so the zoomed rectangle stays in frame. Typing is placed at the last known pointer position. Overlaps with a neighbouring segment are resolved by shortening the earlier one, else dropping the later. Segments are stored with `origin: auto`; `zoom.add` gained an optional `origin` field for this. `zoom regenerate [<start> <end>] [--source]` replaces only auto segments intersecting the range, never touches or overlaps manual ones (drafts are cut around them), as one undo step. `record stop` runs it and reports `autoZoom` in its result; its history entry is "auto-zoom".
 - Idle compression (`IdleParameters`): input activity is any move, click, scroll or key; cursor shape changes do not count. A stretch with no input for longer than `--min-duration` (default 2 s) is idle, minus 0.25 s kept at normal speed beside real input; the recording start and end are unpadded boundaries. `edit idle` emits `edit.speed` (default 8x, skipped where a clip is already that fast) or `edit.delete-range` ops in source time, so footage already cut is ignored and the whole run is one undo step. `--list` reports the ranges and the seconds saved without changing anything. Cutting all footage fails with `empty_timeline` and changes nothing.
+- Human-like demo director (`laochen act`): pure trajectory, Fitts-law duration, hover pause, natural WPM typing, and smooth scroll math live in `LaochenCore/HumanMotion.swift` (`ActionStep` validates bounds for `move`, `click`, `doubleClick`, `rightClick`, `drag`, `scroll`, `type`, `key`, `wait`). `LaochenCapture/ActionRunner.swift` executes scripts sequentially in one `act.run` IPC call via `CGEvent` (90 fps Bézier cursor path, global screen coordinates in points, default arc `0.12`, default scroll duration `0.45 s`, default typing `68` WPM). It is strictly gated by `Permissions.accessibility()` (returning `permission_denied` if not granted) and returns `ActionRunReport` (`steps`, `duration`, `endX`, `endY`).
 - Error codes: `permission_denied`, `already_recording`, `not_recording`, `recording_active`, `target_not_found`, `capture_failed`, `no_cursor_data`.
 - Projects imported with `--from-video` have no `cursor.jsonl`, so `zoom regenerate` and `edit idle` answer `no_cursor_data` for them.
 - ScreenCaptureKit only delivers frames when the screen changes, so `screen.mov` is variable frame rate (about 20 fps on a mostly static screen) and `ffprobe` reports the video stream about 0.2 s shorter than the project duration, which comes from the container (`VideoProbe`).
@@ -545,11 +575,12 @@ Typed characters are never recorded, only that a key went down.
 
 - `LaochenRender` (Metal, AVFoundation); pure composition code lives next to it and is tested without a GPU. Shaders are compiled at runtime from a source string, so `swift build` does not need the Metal toolchain.
 - Zoom: a camera zoom on the composition (the background stays fixed). Scale `s` shows `1/s` of the card width. Zoom segments are source-anchored; a segment with parts cut out is mapped to the timeline span of what is left.
-- Tilt: between two keyframes the EARLIER keyframe's `ease` shapes the blend; before the first and after the last keyframe the pose is held. `rotateX > 0` tilts the top away, `rotateY > 0` turns the right edge away, `rotateZ` rotates in the plane. `perspective` 0 is orthographic; 1 is a close camera (distance = card width).
+- Tilt: non-overlapping segments mapped from source time onto the timeline (`TiltTrack`). Outside any segment the card is flat. Entering a segment eases into its pose (default 0.45 s, clamped to half the segment length) and holds; leaving eases back to flat. Segments within 0.15 s on the timeline bridge directly between poses using the incoming segment's `ease`. `rotateX > 0` tilts the top away, `rotateY > 0` turns the right edge away, `rotateZ` rotates in the plane (each within +/-60°). `perspective` 0 is orthographic; 1 is a close camera (distance = card width). `scale` is 0.4 to 4.0 (default 1.0); `offsetX`/`offsetY` are -1 to 1 (default 0).
 - Cursor: smoothed with a critically damped spring (`omega = 80 * 0.06^smoothing` rad/s; smoothing 0 = raw), simulated at 240 Hz over the whole track so any frame is a pure function of time. Cursor art (arrow, I-beam, hand, crosshair) is drawn from vector paths at runtime; `closedHand`/`openHand` use the hand, other shapes the arrow. The click effects are `ripple` (ring) and `pulse` (disc), 0.55 s. A press shrinks the cursor a little. Cursor position is normalized to the card, so it follows zoom and tilt.
 - Aspect: `AspectRatio.source` (`"原比例"`) follows the recorded screen aspect alongside `16:9`, `4:3`, `1:1`, `3:4` and `9:16`. The screen card is fitted into the canvas minus padding (padding is a fraction of the SHORT side). In 9:16 and 1:1 the card fits the width and the background fills the rest; zooms still center on the zoom center, blended 50% toward the smoothed cursor on canvases narrower than 1.3:1 so the pointer stays in view. Named resolutions are the short side (`1080p` with 9:16 is 1080x1920).
 - Export: constant fps (whole number, 1 to 120), BT.709 tags, bitrate from pixel count (HEVC 0.05, H.264 0.08 bits per pixel per frame). `export` overwrites the output file. Exports run as host jobs on a snapshot of the project; the CLI polls `export.status` and prints progress to stderr (JSON lines with `--json`), the result goes to stdout. `export --no-wait`, `export status [--job]`, `export cancel [--job]` exist. `app quit` is refused while an export runs.
 - Export audio: mic and system mixed with `project.audio` gain (dB) and mute; clips up to 2x are time-stretched keeping pitch, clips faster than 2x are SILENT (idle compression at 8x would otherwise be noise); the result says so in `audioNote`. Audio is padded or trimmed to the video length.
+- Animated GIF export (`GifExporter`, IPC `export.gif`, CLI `laochen export --format gif`): uses the same `ProjectRenderer` and `ImageIO` (`UTType.gif`, infinite loop, atomic temp-file write). Defaults: `fps` 12 (allowed 1–30), `width` 900 (allowed 160–1920), `layer` `composed` (`cursor` and `clean` also supported), optional timeline `range` and single `aspect`, shutter `shutterFraction / fps`.
 - `render --frame` defaults to 1280 px wide (720 for 9:16) so the PNG is cheap to look at; `--width` and `--aspect` override. The result reports the source time, zoom and tilt at that moment.
 - Image backgrounds are read from `style.background.path` (absolute, or relative to the package).
 - Gaps: no gradient angle option, one linear 135-degree gradient; cursor shapes from real recordings are unverified.
@@ -585,7 +616,7 @@ Typed characters are never recorded, only that a key went down.
 
 ### Adding on the timeline
 
-- Zooms and tilt keyframes are added on the timeline itself. Hovering free space on the zoom lane shows a dot where a zoom would start; pressing there and dragging draws it (kept inside the free stretch, aimed at the mean recorded pointer position) and selects it on release, so the stage shows its framing box. A plain click adds nothing (it only drops the selection), and Esc during the drag cancels it. The camera lane works the same way. Drags on the timeline snap to the playhead, clip edges, cuts, other segments and keyframes (7 pt, guide line; Command held drags freely). A segment's body can be dragged to move it (same source length, stopped by its neighbours). Delete and the context menu remove segments and keyframes. A click on the empty keyframe row adds a tilt keyframe holding the current pose. Dragging a clip or empty space scrubs the playhead (no range-selection box in `TimelineView`); `Q` / `W` ripple-trim to the playhead (`trimLeft` / `trimRight`); `TimelineBar` includes `重新生成缩放` (disabled when `cursorTrack` is absent).
+- Zooms, tilt segments and camera segments are added on the timeline itself. Hovering free space on the zoom, tilt or camera lane shows a dot where a segment would start; pressing there and dragging draws it (kept inside the free stretch; zooms aim at the mean recorded pointer position) and selects it on release, so the stage or inspector shows it. A plain click adds nothing (it only drops the selection), and Esc during the drag cancels it. Drags on the timeline snap to the playhead, clip edges, cuts, and other segments (7 pt, guide line; Command held drags freely). A segment's body can be dragged to move it (same source length, stopped by its neighbours), and its edges resize it. Delete and the context menu remove segments. Dragging a clip or empty space scrubs the playhead (no range-selection box in `TimelineView`); `Q` / `W` ripple-trim to the playhead (`trimLeft` / `trimRight`); `TimelineBar` includes `重新生成缩放` (disabled when `cursorTrack` is absent).
 - The video track shows a filmstrip of the recording; sped-up clips are washed out and striped, with their speed on a label.
 - Idle stretches (no pointer or key input, the same detection as `laochen edit idle`) are dimmed on the video track, with a badge showing their length. A click on the badge speeds that stretch up 8x as one undo step; a click on a fast clip's speed label puts it back to normal speed.
 - Skimming: while paused, moving the pointer over the timeline shows that moment on the stage; leaving the timeline (or pressing) returns to the playhead. Skimming is off while a zoom is being framed.
@@ -597,10 +628,10 @@ Typed characters are never recorded, only that a key went down.
 
 ### Selection and output
 
-- One selection at a time (zoom, tilt keyframe, clip, range); Delete acts on it, Esc closes floating panels first and then clears it. Playing clears a zoom selection; a click on a zoomed stage selects that zoom.
-- Tilt keyframes can be selected, dragged in time and deleted. Click and key markers sit under the video track.
+- One selection at a time (zoom segment, 3D tilt segment, camera segment or webcam window, clip, range); Delete acts on it, Esc closes floating panels first and then clears it. Playing clears a zoom selection; a click on a zoomed stage selects that zoom.
+- Tilt segments can be selected, moved, resized and deleted. Click and key markers sit under the video track.
 - Op `output.set` (aspect including `source`, codec, fps): the stage has an aspect switch, and export settings are saved in the project.
-- Inspector: animated `SidebarTabs` (icon + selected-only label) shows persistent tabs `样式` (default `.style`, `photo.on.rectangle`, with Cursor merged in), `摄像头` (when present) and `音频`. `缩放` and `倾斜` are contextual panels entered on selection (with `‹ 返回` restoring `lastPersistentTab`); `ZoomPanel` supports `origin` auto-follow vs manual (`ZoomUpdateOp.origin`) and an interactive `ZoomFocusPreview`. Keyframes shown as "2 / 5" not ids, both shadow controls in Style, Agent only in the toolbar. Export: closing is hidden while exporting, a finished export cannot be re-run by tapping the checkmark, and changing a setting resets it.
+- Inspector: animated `SidebarTabs` (icon + selected-only label) shows persistent tabs `样式` (default `.style`, `photo.on.rectangle`, with Cursor merged in), `摄像头` (when present) and `音频`. `缩放` and `倾斜` are contextual panels entered on selection (with `‹ 返回` restoring `lastPersistentTab`); `ZoomPanel` supports `origin` auto-follow vs manual (`ZoomUpdateOp.origin`) and an interactive `ZoomFocusPreview`. `TiltPanel` shows an interactive `TiltStagePreview` (drag card to orbit, handle to offset, plus scale/perspective/presets/easing), both shadow controls sit in Style, and Agent is only in the toolbar. Export: closing is hidden while exporting, a finished export cannot be re-run by tapping the checkmark, and changing a setting resets it.
 
 ### Camera and 4:3 + 3:4 export
 

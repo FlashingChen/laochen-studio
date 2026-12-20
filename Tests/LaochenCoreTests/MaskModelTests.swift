@@ -112,4 +112,67 @@ final class MaskModelTests: XCTestCase {
         XCTAssertEqual(m.start, 11, accuracy: 1e-6)
         XCTAssertEqual(m.end, 13, accuracy: 1e-6)
     }
+
+    func testKeyframeInterpolationAndStaticFallback() throws {
+        // Static mask (nil keyframes) returns rect everywhere.
+        let staticMask = MaskSegment(id: "m1", start: 1, end: 5, rect: [0.1, 0.2, 0.3, 0.2])
+        XCTAssertFalse(staticMask.hasKeyframes)
+        XCTAssertEqual(staticMask.rect(atSourceTime: 1), [0.1, 0.2, 0.3, 0.2])
+        XCTAssertEqual(staticMask.rect(atSourceTime: 3), [0.1, 0.2, 0.3, 0.2])
+
+        // Dynamic mask with 3 keyframes interpolates linearly and clamps outside bounds.
+        let dynamic = MaskSegment(
+            id: "m2", start: 2, end: 10, rect: [0.1, 0.1, 0.2, 0.2],
+            keyframes: [
+                MaskKeyframe(time: 3, rect: [0.1, 0.1, 0.2, 0.2]),
+                MaskKeyframe(time: 5, rect: [0.3, 0.5, 0.2, 0.2]),
+                MaskKeyframe(time: 9, rect: [0.7, 0.5, 0.1, 0.3]),
+            ]
+        )
+        XCTAssertTrue(dynamic.hasKeyframes)
+        XCTAssertEqual(dynamic.rect(atSourceTime: 2), [0.1, 0.1, 0.2, 0.2])
+        let mid1 = dynamic.rect(atSourceTime: 4)
+        XCTAssertEqual(mid1[0], 0.2, accuracy: 1e-6)
+        XCTAssertEqual(mid1[1], 0.3, accuracy: 1e-6)
+        let mid2 = dynamic.rect(atSourceTime: 7)
+        XCTAssertEqual(mid2[0], 0.5, accuracy: 1e-6)
+        XCTAssertEqual(mid2[2], 0.15, accuracy: 1e-6)
+        XCTAssertEqual(mid2[3], 0.25, accuracy: 1e-6)
+        XCTAssertEqual(dynamic.rect(atSourceTime: 10), [0.7, 0.5, 0.1, 0.3])
+
+        // Upsert updates nearby keyframe and inserts new sorted one.
+        let updated = dynamic.upsertingKeyframe(at: 5.02, rect: [0.4, 0.4, 0.2, 0.2])
+        XCTAssertEqual(updated.count, 3)
+        XCTAssertEqual(updated[1].rect, [0.4, 0.4, 0.2, 0.2])
+        let inserted = dynamic.upsertingKeyframe(at: 7.0, rect: [0.5, 0.5, 0.15, 0.25])
+        XCTAssertEqual(inserted.count, 4)
+        XCTAssertEqual(inserted.map(\.time), [3, 5, 7, 9])
+        XCTAssertEqual(dynamic.keyframeIndex(near: 5.01), 1)
+        XCTAssertNil(dynamic.keyframeIndex(near: 7.0))
+    }
+
+    func testEndRectAndKeyframesOpsAndValidation() throws {
+        var p = makeProject(duration: 15)
+        try p.run(#"[{"op":"mask.add","start":1,"end":5,"rect":[0.1,0.1,0.2,0.2],"endRect":[0.6,0.5,0.2,0.2],"source":true}]"#)
+        let m1 = try XCTUnwrap(p.masks.first)
+        XCTAssertEqual(m1.keyframes?.count, 2)
+        XCTAssertEqual(m1.rect(atSourceTime: 3)[0], 0.35, accuracy: 1e-6)
+        XCTAssertEqual(m1.rect(atSourceTime: 3)[1], 0.3, accuracy: 1e-6)
+
+        // Update with multi-point keyframes
+        try p.run(#"[{"op":"mask.update","id":"m1","keyframes":[{"time":1,"rect":[0.0,0.0,0.2,0.2]},{"time":3,"rect":[0.4,0.2,0.2,0.2]},{"time":5,"rect":[0.8,0.6,0.2,0.2]}],"source":true}]"#)
+        XCTAssertEqual(p.masks.first?.keyframes?.count, 3)
+        XCTAssertEqual(p.maskListings.first?.keyframes?.count, 3)
+
+        // Clear keyframes reverts to static
+        try p.run(#"[{"op":"mask.update","id":"m1","clearKeyframes":true}]"#)
+        XCTAssertNil(p.masks.first?.keyframes)
+        XCTAssertFalse(p.masks.first?.hasKeyframes ?? true)
+
+        // Validation rejects invalid keyframes
+        XCTAssertThrowsCode(try p.run(#"[{"op":"mask.add","start":2,"end":6,"rect":[0.1,0.1,0.2,0.2],"endRect":[0.5,0.5,0.2,0.2],"keyframes":[{"time":2,"rect":[0.1,0.1,0.2,0.2]}],"source":true}]"#), .invalidValue)
+        XCTAssertThrowsCode(try p.run(#"[{"op":"mask.add","start":2,"end":6,"rect":[0.1,0.1,0.2,0.2],"keyframes":[{"time":1,"rect":[0.1,0.1,0.2,0.2]}],"source":true}]"#), .outOfRange)
+        XCTAssertThrowsCode(try p.run(#"[{"op":"mask.add","start":2,"end":6,"rect":[0.1,0.1,0.2,0.2],"keyframes":[{"time":5,"rect":[0.1,0.1,0.2,0.2]},{"time":3,"rect":[0.2,0.2,0.2,0.2]}],"source":true}]"#), .invalidValue)
+        XCTAssertThrowsCode(try p.run(#"[{"op":"mask.add","start":2,"end":6,"rect":[0.1,0.1,0.2,0.2],"keyframes":[{"time":3,"rect":[0.9,0.1,0.3,0.2]}],"source":true}]"#), .invalidValue)
+    }
 }

@@ -54,6 +54,7 @@ public struct MaskListing: Codable, Equatable, Sendable {
     public var rect: [Double]
     public var style: MaskStyle
     public var intensity: Double
+    public var keyframes: [MaskKeyframe]?
 }
 
 public struct CameraListing: Codable, Equatable, Sendable {
@@ -139,7 +140,7 @@ extension Project {
             let spans = map.spans(forSource: m.start, m.end)
             return MaskListing(id: m.id, start: m.start, end: m.end,
                                timelineStart: spans.first?.timelineStart, timelineEnd: spans.last?.timelineEnd,
-                               rect: m.rect, style: m.style, intensity: m.intensity)
+                               rect: m.rect, style: m.style, intensity: m.intensity, keyframes: m.keyframes)
         }
     }
 

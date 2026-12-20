@@ -284,12 +284,26 @@ public enum MaskStyle: String, Codable, CaseIterable, Sendable {
     case blur, mosaic
 }
 
+/// A position/size keyframe for a privacy mask at an absolute source time.
+public struct MaskKeyframe: Codable, Equatable, Sendable {
+    /// Source time (`mask.start ... mask.end`).
+    public var time: Double
+    /// Normalized screen rectangle `[x, y, width, height]` in `0...1`.
+    public var rect: [Double]
+
+    public init(time: Double, rect: [Double]) {
+        self.time = time
+        self.rect = rect
+    }
+}
+
 /// A privacy mask anchored to source time and normalized screen coordinates (`[x, y, w, h]` in `0...1`).
-/// Multiple masks may overlap in time.
+/// Multiple masks may overlap in time. When `keyframes` is nil or empty, the mask stays at its static `rect`.
 public struct MaskSegment: Codable, Equatable, Sendable {
     public static let defaultIntensity = 0.5
     public static let intensityRange = 0.05...1.0
     public static let defaultFadeDuration = 0.22
+    public static let keyframeSnapTolerance = 0.05
 
     public var id: String
     /// Source time.
@@ -301,6 +315,8 @@ public struct MaskSegment: Codable, Equatable, Sendable {
     public var style: MaskStyle
     /// Redaction strength (`0.05...1.0`).
     public var intensity: Double
+    /// Optional sorted position/size keyframes in source time. When nil or empty, `rect` is used throughout.
+    public var keyframes: [MaskKeyframe]?
 
     public init(
         id: String,
@@ -308,7 +324,8 @@ public struct MaskSegment: Codable, Equatable, Sendable {
         end: Double,
         rect: [Double],
         style: MaskStyle = .blur,
-        intensity: Double = MaskSegment.defaultIntensity
+        intensity: Double = MaskSegment.defaultIntensity,
+        keyframes: [MaskKeyframe]? = nil
     ) {
         self.id = id
         self.start = start
@@ -316,9 +333,10 @@ public struct MaskSegment: Codable, Equatable, Sendable {
         self.rect = rect
         self.style = style
         self.intensity = intensity
+        self.keyframes = keyframes
     }
 
-    private enum CodingKeys: String, CodingKey { case id, start, end, rect, style, intensity }
+    private enum CodingKeys: String, CodingKey { case id, start, end, rect, style, intensity, keyframes }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -328,6 +346,64 @@ public struct MaskSegment: Codable, Equatable, Sendable {
         rect = try c.decode([Double].self, forKey: .rect)
         style = try c.decodeIfPresent(MaskStyle.self, forKey: .style) ?? .blur
         intensity = try c.decodeIfPresent(Double.self, forKey: .intensity) ?? Self.defaultIntensity
+        keyframes = try c.decodeIfPresent([MaskKeyframe].self, forKey: .keyframes)
+    }
+
+    /// Whether dynamic position keyframes are enabled for this mask.
+    public var hasKeyframes: Bool {
+        !(keyframes?.isEmpty ?? true)
+    }
+
+    /// Interpolated normalized rectangle `[x, y, w, h]` at `sourceTime`.
+    /// Falls back to static `rect` when `keyframes` is nil or empty.
+    public func rect(atSourceTime t: Double) -> [Double] {
+        guard let kfs = keyframes, !kfs.isEmpty else { return rect }
+        guard kfs.count > 1 else {
+            return kfs[0].rect.count == 4 ? kfs[0].rect : rect
+        }
+        if t <= kfs[0].time {
+            return kfs[0].rect.count == 4 ? kfs[0].rect : rect
+        }
+        if let last = kfs.last, t >= last.time {
+            return last.rect.count == 4 ? last.rect : rect
+        }
+        for i in 0..<(kfs.count - 1) {
+            let a = kfs[i], b = kfs[i + 1]
+            if t >= a.time && t <= b.time {
+                guard a.rect.count == 4, b.rect.count == 4 else { return rect }
+                let span = b.time - a.time
+                guard span > 1e-9 else { return b.rect }
+                let u = min(max((t - a.time) / span, 0), 1)
+                return [
+                    a.rect[0] + (b.rect[0] - a.rect[0]) * u,
+                    a.rect[1] + (b.rect[1] - a.rect[1]) * u,
+                    a.rect[2] + (b.rect[2] - a.rect[2]) * u,
+                    a.rect[3] + (b.rect[3] - a.rect[3]) * u,
+                ]
+            }
+        }
+        return rect
+    }
+
+    /// Returns a copy of `keyframes` with a keyframe at `sourceTime` added or updated (sorted by time).
+    public func upsertingKeyframe(at sourceTime: Double, rect newRect: [Double], tolerance: Double = MaskSegment.keyframeSnapTolerance) -> [MaskKeyframe] {
+        let clamped = min(max(sourceTime, start), end)
+        var list = keyframes ?? []
+        if let idx = list.firstIndex(where: { abs($0.time - clamped) <= tolerance }) {
+            list[idx].rect = newRect
+        } else {
+            list.append(MaskKeyframe(time: clamped, rect: newRect))
+        }
+        list.sort { $0.time < $1.time }
+        return list
+    }
+
+    /// Index of the keyframe within `tolerance` seconds of `sourceTime`, if any.
+    public func keyframeIndex(near sourceTime: Double, tolerance: Double = MaskSegment.keyframeSnapTolerance) -> Int? {
+        guard let kfs = keyframes, !kfs.isEmpty else { return nil }
+        return kfs.enumerated()
+            .filter { abs($0.element.time - sourceTime) <= tolerance }
+            .min { abs($0.element.time - sourceTime) < abs($1.element.time - sourceTime) }?.offset
     }
 
     /// Smooth fade-in/out opacity (`0...1`) at `sourceTime`, clamping fade duration to at most 45% of segment length.

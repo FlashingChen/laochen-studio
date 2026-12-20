@@ -355,7 +355,7 @@ final class EditTests: XCTestCase {
         XCTAssertThrowsCode(try ops(#"[{"op":"edit.split","time":1,"sorce":true}]"#), .invalidOp)
         XCTAssertThrowsCode(try ops(#"[{"op":"edit.split"}]"#), .invalidOp)
         XCTAssertThrowsCode(try ops(#"[{"op":"edit.split","time":"soon"}]"#), .invalidOp)
-        XCTAssertEqual(EditOp.knownNames.count, 18)
+        XCTAssertEqual(EditOp.knownNames.count, 21)
     }
 
     func testIdsAreStableAcrossEdits() throws {

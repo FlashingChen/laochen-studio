@@ -252,7 +252,9 @@ final class CameraStageTests: XCTestCase {
 // MARK: - Lane
 
 final class CameraLaneTests: XCTestCase {
-    private func scene(_ p: Project) -> TimelineScene { TimelineScene.build(project: p, track: nil) }
+    private func scene(_ p: Project, visibleAuxTracks: Set<AuxiliaryTrack> = [.camera]) -> TimelineScene {
+        TimelineScene.build(project: p, track: nil, visibleAuxTracks: visibleAuxTracks)
+    }
     private func viewport(_ s: TimelineScene) -> TimelineViewport { TimelineViewport(width: 1296, duration: s.duration) }
     private let laneY = TimelineMetrics.cameraY + TimelineMetrics.cameraH / 2
 
@@ -260,12 +262,12 @@ final class CameraLaneTests: XCTestCase {
         let withCam = scene(try cameraProject())
         XCTAssertTrue(withCam.hasCamera)
         XCTAssertEqual(withCam.cameras.map(\.id), ["cam1", "cam2"])
-        XCTAssertEqual(withCam.height, TimelineMetrics.height + TimelineMetrics.cameraRowExtra)
+        XCTAssertEqual(withCam.height, TimelineMetrics.compactHeight + TimelineMetrics.auxRowExtra)
         let none = scene(try cameraProject(withCamera: false))
         XCTAssertFalse(none.hasCamera)
         XCTAssertTrue(none.cameras.isEmpty)
-        XCTAssertEqual(none.height, TimelineMetrics.height, "the timeline is exactly as tall as before")
-        XCTAssertGreaterThan(TimelineMetrics.cameraY, TimelineMetrics.markerCenterY, "the camera lane sits under the keyframe row")
+        XCTAssertTrue(none.orderedVisibleAuxTracks.isEmpty)
+        XCTAssertEqual(none.height, TimelineMetrics.compactHeight, "no camera means the auxiliary lane stays collapsed")
         XCTAssertLessThanOrEqual(TimelineMetrics.cameraY + TimelineMetrics.cameraH, withCam.height)
         let v = viewport(none)
         XCTAssertEqual(none.hit(at: CGPoint(x: v.x(5), y: laneY), viewport: v), .empty, "no lane, no camera hits")
@@ -283,7 +285,6 @@ final class CameraLaneTests: XCTestCase {
         XCTAssertEqual(hit(9.75), .cameraBody("cam2"))
         XCTAssertEqual(hit(12), .cameraLane)
         XCTAssertEqual(hit(1), .cameraLane)
-        XCTAssertEqual(hit(5, y: TimelineMetrics.markerCenterY), .tiltLane, "the keyframe row is still above")
         XCTAssertEqual(hit(5, y: TimelineMetrics.zoomY + 10), .zoomLane)
         XCTAssertEqual(hit(21), .empty, "past the end of the timeline")
     }

@@ -133,7 +133,7 @@ private struct ContextualHeader: View {
 struct Sidebar: View {
     @Bindable var model: EditorModel
 
-    private var isContextual: Bool { model.tab == .zoom || model.tab == .tilt }
+    private var isContextual: Bool { model.tab == .zoom || model.tab == .tilt || model.tab == .mask }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -160,6 +160,7 @@ struct Sidebar: View {
                 switch model.tab {
                 case .zoom: ZoomPanel(model: model)
                 case .tilt: TiltPanel(model: model)
+                case .mask: MaskPanel(model: model)
                 case .camera: CameraPanel(model: model)
                 case .cursor: CursorPanel(model: model)
                 case .style: StylePanel(model: model)
@@ -876,6 +877,104 @@ private struct TiltStagePreview: View {
         let ox = (min(max(x, -0.5), 0.5) * 1000).rounded() / 1000
         let oy = (min(max(y, -0.5), 0.5) * 1000).rounded() / 1000
         return (ox, oy)
+    }
+}
+
+// MARK: - Mask
+
+struct MaskPanel: View {
+    var model: EditorModel
+
+    private var mask: MaskSegment? { model.selectedMask }
+
+    var body: some View {
+        PanelScroll {
+            if let m = mask {
+                let rect = m.rect.count == 4 ? m.rect : [0.35, 0.35, 0.30, 0.16]
+                let spans = model.committedProject.timeMap.spans(forSource: m.start, m.end)
+                let startText = spans.first.map { String(format: "%.1f s", $0.timelineStart) } ?? String(format: "源 %.1f s", m.start)
+                let endText = spans.last.map { String(format: "%.1f s", $0.timelineEnd) } ?? String(format: "源 %.1f s", m.end)
+
+                ControlGroup {
+                    FieldHeader(title: "打码样式", value: m.style == .blur ? "模糊" : "马赛克")
+                    CapsuleSegmented(items: [
+                        SegItem(id: MaskStyle.blur, title: "模糊", symbol: "aqi.medium", accessibility: "模糊"),
+                        SegItem(id: MaskStyle.mosaic, title: "马赛克", symbol: "squareshape.split.2x2", accessibility: "马赛克"),
+                    ], selection: m.style) { style in
+                        model.setMaskStyle(m.id, style)
+                    }
+                    OpSlider(
+                        model: model,
+                        title: "强度",
+                        valueText: "\(Int((m.intensity * 100).rounded()))%",
+                        value: m.intensity,
+                        range: MaskSegment.intensityRange,
+                        step: 0.05,
+                        label: "打码强度",
+                        commitLabel: "隐私打码"
+                    ) { v in
+                        EditorOps.maskUpdate(m.id, intensity: (v * 100).rounded() / 100)
+                    }
+                }
+
+                ControlGroup {
+                    FieldHeader(title: "时间范围", value: "\(startText) – \(endText)")
+                    maskCoordSlider("X", value: rect[0], maxValue: max(0, 1 - rect[2])) { x in
+                        [x, rect[1], rect[2], rect[3]]
+                    }
+                    maskCoordSlider("Y", value: rect[1], maxValue: max(0, 1 - rect[3])) { y in
+                        [rect[0], y, rect[2], rect[3]]
+                    }
+                    maskCoordSlider("宽", value: rect[2], minValue: 0.02, maxValue: max(0.02, 1 - rect[0])) { w in
+                        [rect[0], rect[1], w, rect[3]]
+                    }
+                    maskCoordSlider("高", value: rect[3], minValue: 0.02, maxValue: max(0.02, 1 - rect[1])) { h in
+                        [rect[0], rect[1], rect[2], h]
+                    }
+                }
+
+                ControlGroup {
+                    Button {
+                        withAnimation(Motion.spring) { model.removeMask(m.id) }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "trash").font(.system(size: 12))
+                            Text("删除打码").font(.system(size: 12.5, weight: .medium))
+                        }
+                        .foregroundStyle(Palette.record)
+                        .frame(maxWidth: .infinity).frame(height: 28)
+                        .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).fill(Palette.record.opacity(0.08)))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(PressScale(scale: 0.97))
+                    .accessibilityLabel("删除打码")
+                }
+            }
+        }
+    }
+
+    private func maskCoordSlider(
+        _ title: String,
+        value: Double,
+        minValue: Double = 0,
+        maxValue: Double,
+        build: @escaping (Double) -> [Double]
+    ) -> some View {
+        let m = mask!
+        let upper = max(minValue + 0.001, maxValue)
+        return OpSlider(
+            model: model,
+            title: title,
+            valueText: String(format: "%.0f%%", value * 100),
+            value: min(max(value, minValue), upper),
+            range: minValue...upper,
+            step: 0.01,
+            label: "打码\(title)",
+            commitLabel: "隐私打码"
+        ) { v in
+            let rounded = (v * 1000).rounded() / 1000
+            return EditorOps.maskUpdate(m.id, rect: build(rounded))
+        }
     }
 }
 

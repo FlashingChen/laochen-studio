@@ -129,6 +129,14 @@ public final class ProjectRenderer {
         u.hasSource = source == nil ? 0 : 1
         u.cardOpacity = Float(f.cardOpacity)
         if let source { u.srcSize = SIMD2(Float(source.width), Float(source.height)) }
+        var maskBuffer: [MaskData] = f.masks.prefix(128).map { m in
+            MaskData(
+                rect: SIMD4(Float(m.rect.x), Float(m.rect.y), Float(m.rect.z), Float(m.rect.w)),
+                params: SIMD4(m.style == .mosaic ? 0 : 1, Float(m.intensity), Float(m.opacity), 0)
+            )
+        }
+        u.maskCount = Int32(maskBuffer.count)
+        if maskBuffer.isEmpty { maskBuffer.append(MaskData()) }
         let samples = f.cardSamples.isEmpty ? [f.canvasToLocal] : f.cardSamples
         var mats = samples.map { m in
             InvMat(r0: SIMD4(Float(m[0, 0]), Float(m[0, 1]), Float(m[0, 2]), 0),
@@ -158,6 +166,7 @@ public final class ProjectRenderer {
         enc.setFragmentBytes(&u, length: MemoryLayout<SceneUniforms>.stride, index: 0)
         colors.withUnsafeBytes { enc.setFragmentBytes($0.baseAddress!, length: $0.count, index: 1) }
         mats.withUnsafeMutableBytes { enc.setFragmentBytes($0.baseAddress!, length: $0.count, index: 2) }
+        maskBuffer.withUnsafeMutableBytes { enc.setFragmentBytes($0.baseAddress!, length: $0.count, index: 3) }
         enc.setFragmentTexture(source ?? context.blankTexture, index: 0)
         enc.setFragmentTexture(bgTexture, index: 1)
         enc.setFragmentSamplerState(context.sampler, index: 0)

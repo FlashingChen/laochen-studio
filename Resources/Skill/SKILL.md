@@ -30,7 +30,7 @@ Minimize round trips by reading everything in one shot, piping edits over `stdin
 
 **Editing a project (2–3 turns):**
 ```sh
-# 1. One-shot full snapshot (info, tracks, clips, zooms, tilts, camera, style, cursor, audio, output, checkpoints)
+# 1. One-shot full snapshot (info, tracks, clips, zooms, tilts, masks, camera, style, cursor, audio, output, checkpoints)
 laochen project dump --project "$PROJ" --json
 
 # 2. Checkpoint + pipe all edits as one atomic undoable batch via stdin (`-`)
@@ -279,7 +279,19 @@ laochen zoom remove z1 --project "$PROJ" --json
 
 In `laochen apply`, `zoom.add` and `zoom.update` both accept `"origin": "auto" | "manual"` and `"ease": "linear" | "in" | "out" | "inOut"`.
 
-### 4. Camera (摄像头小窗 / 全屏 / 隐藏 / 边框 / 缩放联动)
+### 4. Masks (隐私打码: 默认模糊 / 可选马赛克)
+
+Anchored to source time and normalized screen coordinates (`--rect x,y,w,h` in `0...1`). Defaults to smooth frosted **`blur`** (with rounded corners, soft SDF feathering, and `0.22s` smooth fade-in/out); `mosaic` is optional. Applied in the Metal scene shader **before** zoom and 3D tilt, and active across `composed`, `cursor`, and `clean` layers. Overlapping masks are allowed. In the GUI timeline, the 3D Tilt / Mask / Camera auxiliary tracks are collapsed by default and multi-selectable via the **轨道** popover in the timeline toolbar (collapsed tracks still render and export normally).
+
+```sh
+laochen mask list --project "$PROJ" --json
+laochen mask add 2.0 8.5 --rect 0.65,0.08,0.28,0.09 --style mosaic --intensity 0.6 --source --project "$PROJ" --json
+laochen mask add 4.0 6.0 --rect 0.05,0.82,0.22,0.08 --style blur --intensity 0.5 --source --project "$PROJ" --json
+laochen mask update m1 --rect 0.64,0.07,0.30,0.10 --style blur --intensity 0.7 --project "$PROJ" --json
+laochen mask remove m1 --project "$PROJ" --json
+```
+
+### 5. Camera (摄像头小窗 / 全屏 / 隐藏 / 边框 / 缩放联动)
 
 Only available when the project has a recorded `camera.mov` track (`project tracks` -> `camera != null`). Outside every segment the camera is a small rounded window; `full` fills the canvas while fading out the screen card; `hidden` fades the window out. Segments are anchored to source time, non-overlapping, and at least `0.2` s long.
 

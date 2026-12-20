@@ -40,6 +40,7 @@ public enum ErrorCode: String, Codable, Sendable, CaseIterable {
     case zoomNotFound = "zoom_not_found"
     case tiltNotFound = "tilt_not_found"
     case cameraNotFound = "camera_not_found"
+    case maskNotFound = "mask_not_found"
     case duplicateId = "duplicate_id"
     case zoomOverlap = "zoom_overlap"
     case tiltOverlap = "tilt_overlap"

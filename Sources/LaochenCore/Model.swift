@@ -17,6 +17,8 @@ public struct Project: Codable, Equatable, Sendable {
     public var tiltSegments: [TiltSegment]
     /// The webcam track: segments (source time), per-aspect layouts and look. Empty without a camera source.
     public var camera: CameraSettings
+    /// Privacy masks (mosaic or blur), anchored to source time and normalized screen coordinates. Overlaps allowed.
+    public var masks: [MaskSegment]
     public var cursor: CursorSettings
     public var style: StyleSettings
     public var audio: AudioSettings
@@ -32,6 +34,7 @@ public struct Project: Codable, Equatable, Sendable {
         zoomSegments: [ZoomSegment] = [],
         tiltSegments: [TiltSegment] = [],
         camera: CameraSettings = .init(),
+        masks: [MaskSegment] = [],
         cursor: CursorSettings = .init(),
         style: StyleSettings = .init(),
         audio: AudioSettings = .init(),
@@ -46,6 +49,7 @@ public struct Project: Codable, Equatable, Sendable {
         self.zoomSegments = zoomSegments
         self.tiltSegments = tiltSegments
         self.camera = camera
+        self.masks = masks
         self.cursor = cursor
         self.style = style
         self.audio = audio
@@ -55,7 +59,7 @@ public struct Project: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case schemaVersion, name, group, sources, timeline, zoomSegments, tiltSegments, camera
+        case schemaVersion, name, group, sources, timeline, zoomSegments, tiltSegments, camera, masks
         case cursor, style, audio, export, idCounters
     }
 
@@ -69,6 +73,7 @@ public struct Project: Codable, Equatable, Sendable {
         zoomSegments = try c.decodeIfPresent([ZoomSegment].self, forKey: .zoomSegments) ?? []
         tiltSegments = try c.decodeIfPresent([TiltSegment].self, forKey: .tiltSegments) ?? []
         camera = try c.decodeIfPresent(CameraSettings.self, forKey: .camera) ?? .init()
+        masks = try c.decodeIfPresent([MaskSegment].self, forKey: .masks) ?? []
         cursor = try c.decodeIfPresent(CursorSettings.self, forKey: .cursor) ?? .init()
         style = try c.decodeIfPresent(StyleSettings.self, forKey: .style) ?? .init()
         audio = try c.decodeIfPresent(AudioSettings.self, forKey: .audio) ?? .init()
@@ -270,6 +275,74 @@ public struct TiltSegment: Codable, Equatable, Sendable {
         offsetX = try c.decodeIfPresent(Double.self, forKey: .offsetX) ?? 0.0
         offsetY = try c.decodeIfPresent(Double.self, forKey: .offsetY) ?? 0.0
         ease = try c.decodeIfPresent(Ease.self, forKey: .ease) ?? .inOut
+    }
+}
+
+// MARK: - Masks (privacy redaction)
+
+public enum MaskStyle: String, Codable, CaseIterable, Sendable {
+    case blur, mosaic
+}
+
+/// A privacy mask anchored to source time and normalized screen coordinates (`[x, y, w, h]` in `0...1`).
+/// Multiple masks may overlap in time.
+public struct MaskSegment: Codable, Equatable, Sendable {
+    public static let defaultIntensity = 0.5
+    public static let intensityRange = 0.05...1.0
+    public static let defaultFadeDuration = 0.22
+
+    public var id: String
+    /// Source time.
+    public var start: Double
+    /// Source time.
+    public var end: Double
+    /// Normalized screen rectangle `[x, y, width, height]` in `0...1` (origin at top-left).
+    public var rect: [Double]
+    public var style: MaskStyle
+    /// Redaction strength (`0.05...1.0`).
+    public var intensity: Double
+
+    public init(
+        id: String,
+        start: Double,
+        end: Double,
+        rect: [Double],
+        style: MaskStyle = .blur,
+        intensity: Double = MaskSegment.defaultIntensity
+    ) {
+        self.id = id
+        self.start = start
+        self.end = end
+        self.rect = rect
+        self.style = style
+        self.intensity = intensity
+    }
+
+    private enum CodingKeys: String, CodingKey { case id, start, end, rect, style, intensity }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        start = try c.decode(Double.self, forKey: .start)
+        end = try c.decode(Double.self, forKey: .end)
+        rect = try c.decode([Double].self, forKey: .rect)
+        style = try c.decodeIfPresent(MaskStyle.self, forKey: .style) ?? .blur
+        intensity = try c.decodeIfPresent(Double.self, forKey: .intensity) ?? Self.defaultIntensity
+    }
+
+    /// Smooth fade-in/out opacity (`0...1`) at `sourceTime`, clamping fade duration to at most 45% of segment length.
+    public func opacity(atSourceTime t: Double, fadeDuration: Double = MaskSegment.defaultFadeDuration) -> Double {
+        let duration = end - start
+        guard duration > 0, t >= start - 1e-9, t <= end + 1e-9 else { return 0 }
+        let fade = min(max(fadeDuration, 0), duration * 0.45)
+        guard fade > 1e-6 else { return 1 }
+        func smoothstep(_ u: Double) -> Double {
+            let x = min(max(u, 0), 1)
+            return x * x * (3 - 2 * x)
+        }
+        let fadeIn = smoothstep((t - start) / fade)
+        let fadeOut = smoothstep((end - t) / fade)
+        return min(fadeIn, fadeOut)
     }
 }
 
@@ -529,14 +602,16 @@ public struct IDCounters: Codable, Equatable, Sendable {
     public var zoom: Int
     public var tilt: Int
     public var camera: Int
-    public init(clip: Int = 0, zoom: Int = 0, tilt: Int = 0, camera: Int = 0) {
+    public var mask: Int
+    public init(clip: Int = 0, zoom: Int = 0, tilt: Int = 0, camera: Int = 0, mask: Int = 0) {
         self.clip = clip
         self.zoom = zoom
         self.tilt = tilt
         self.camera = camera
+        self.mask = mask
     }
 
-    private enum CodingKeys: String, CodingKey { case clip, zoom, tilt, camera }
+    private enum CodingKeys: String, CodingKey { case clip, zoom, tilt, camera, mask }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -544,11 +619,12 @@ public struct IDCounters: Codable, Equatable, Sendable {
         zoom = try c.decodeIfPresent(Int.self, forKey: .zoom) ?? 0
         tilt = try c.decodeIfPresent(Int.self, forKey: .tilt) ?? 0
         camera = try c.decodeIfPresent(Int.self, forKey: .camera) ?? 0
+        mask = try c.decodeIfPresent(Int.self, forKey: .mask) ?? 0
     }
 }
 
 public enum IDKind: Sendable {
-    case clip, zoom, tilt, camera
+    case clip, zoom, tilt, camera, mask
 
     var prefix: String {
         switch self {
@@ -556,18 +632,20 @@ public enum IDKind: Sendable {
         case .zoom: "z"
         case .tilt: "t"
         case .camera: "cam"
+        case .mask: "m"
         }
     }
 }
 
 extension Project {
-    /// Allocates a never-reused id such as `c4`, `z2`, `t1`.
+    /// Allocates a never-reused id such as `c4`, `z2`, `t1`, `m1`.
     public mutating func nextId(_ kind: IDKind) -> String {
         let existing: [String] = switch kind {
         case .clip: timeline.clips.map(\.id)
         case .zoom: zoomSegments.map(\.id)
         case .tilt: tiltSegments.map(\.id)
         case .camera: camera.segments.map(\.id)
+        case .mask: masks.map(\.id)
         }
         let maxExisting = existing.compactMap { Int($0.dropFirst(kind.prefix.count)) }.max() ?? 0
         let counter: Int
@@ -584,6 +662,9 @@ extension Project {
         case .camera:
             counter = max(idCounters.camera, maxExisting) + 1
             idCounters.camera = counter
+        case .mask:
+            counter = max(idCounters.mask, maxExisting) + 1
+            idCounters.mask = counter
         }
         return "\(kind.prefix)\(counter)"
     }

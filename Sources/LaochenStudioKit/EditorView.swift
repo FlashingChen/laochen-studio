@@ -48,11 +48,12 @@ struct EditorView: View {
                     .frame(height: Self.timelineBarH)
                     .hairline(.bottom)
                 TimelineRepresentable(model: model)
-                    .frame(height: CGFloat(TimelineMetrics.height) + (model.hasCamera ? CGFloat(TimelineMetrics.cameraRowExtra) : 0))
+                    .frame(height: CGFloat(TimelineMetrics.compactHeight) + CGFloat(model.visibleAuxTrackCount) * CGFloat(TimelineMetrics.auxRowExtra))
                     .frame(maxWidth: .infinity)
             }
             .background(Palette.surface)
             .hairline(.top)
+            .animation(Motion.spring, value: model.visibleAuxTrackCount)
         }
         .background(Palette.chrome)
         .overlay(alignment: .topLeading) {
@@ -372,6 +373,7 @@ final class TimecodeField: NSTextField {
 private struct TimelineBar: View {
     @Bindable var model: EditorModel
     @State private var spin = 0.0
+    @State private var showTracks = false
 
     var body: some View {
         HStack(spacing: 8) {
@@ -408,6 +410,11 @@ private struct TimelineBar: View {
             .opacity(model.cursorTrack == nil ? 0.4 : 1)
             .accessibilityLabel("重新生成自动缩放")
             .help("根据光标轨迹重新生成自动缩放")
+
+            Divider().frame(height: 16).padding(.horizontal, 4)
+
+            tracksButton
+
             Spacer()
             IconButton(symbol: "minus.magnifyingglass", label: "缩小时间轴", size: 28, tint: Palette.muted) {
                 model.timelineZoom = max(1, model.timelineZoom / 1.5)
@@ -421,5 +428,106 @@ private struct TimelineBar: View {
             }
         }
         .padding(.horizontal, 16)
+    }
+
+    private var hasHiddenAuxContent: Bool {
+        (!model.visibleAuxTracks.contains(.tilt) && !model.scene.tilts.isEmpty)
+            || (!model.visibleAuxTracks.contains(.mask) && !model.scene.masks.isEmpty)
+            || (model.hasCamera && !model.visibleAuxTracks.contains(.camera) && !model.scene.cameras.isEmpty)
+    }
+
+    private var tracksButton: some View {
+        let openCount = model.visibleAuxTrackCount
+        return Button {
+            showTracks.toggle()
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "square.stack.3d.down.right")
+                    .font(.system(size: 11.5, weight: .medium))
+                Text("轨道")
+                    .font(.system(size: 12.5, weight: .medium))
+                if openCount > 0 {
+                    Text("\(openCount)")
+                        .font(.system(size: 10.5, weight: .semibold)).monospacedDigit()
+                        .foregroundStyle(.white)
+                        .frame(minWidth: 16, minHeight: 16)
+                        .padding(.horizontal, 3)
+                        .background(Capsule().fill(Palette.accent))
+                } else if hasHiddenAuxContent {
+                    Circle()
+                        .fill(Palette.accent)
+                        .frame(width: 6, height: 6)
+                        .accessibilityHidden(true)
+                }
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(Palette.muted)
+            }
+            .foregroundStyle(openCount > 0 ? Palette.accent : Palette.ink)
+            .padding(.horizontal, 11).frame(height: 28)
+            .background(Capsule().fill(openCount > 0 ? Palette.accent.opacity(0.10) : Palette.control))
+            .overlay(Capsule().strokeBorder(openCount > 0 ? Palette.accent.opacity(0.28) : Color.clear, lineWidth: 1))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(PressScale(scale: 0.97))
+        .accessibilityLabel("选择显示轨道")
+        .accessibilityValue(openCount > 0 ? "已展开 \(openCount) 条" : "全部收起")
+        .help("选择要在时间线中显示的辅助轨道（可多选）")
+        .popover(isPresented: $showTracks, arrowEdge: .top) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("显示轨道")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(Palette.muted)
+                    .padding(.horizontal, 10)
+                    .padding(.top, 2)
+                    .padding(.bottom, 4)
+
+                auxTrackRow(.tilt, title: "3D 倾斜", symbol: "cube", count: model.scene.tilts.count, tint: Color(red: 0.05, green: 0.54, blue: 0.54))
+                auxTrackRow(.mask, title: "打码", symbol: "eye.slash", count: model.scene.masks.count, tint: Color(red: 0.85, green: 0.47, blue: 0.02))
+                if model.hasCamera {
+                    auxTrackRow(.camera, title: "摄像头", symbol: "video", count: model.scene.cameras.count, tint: Palette.accent)
+                }
+            }
+            .padding(8)
+            .frame(width: 212)
+        }
+    }
+
+    private func auxTrackRow(_ track: AuxiliaryTrack, title: String, symbol: String, count: Int, tint: Color) -> some View {
+        let on = model.visibleAuxTracks.contains(track)
+        return Button {
+            withAnimation(Motion.spring) { model.toggleAuxTrack(track) }
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: on ? "checkmark.square.fill" : "square")
+                    .font(.system(size: 13.5, weight: .medium))
+                    .foregroundStyle(on ? tint : Palette.muted.opacity(0.6))
+                    .frame(width: 16)
+                Image(systemName: symbol)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(on ? tint : Palette.muted)
+                    .frame(width: 16)
+                Text(title)
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(Palette.ink)
+                Spacer(minLength: 8)
+                if count > 0 {
+                    Text("\(count)")
+                        .font(.system(size: 11, weight: .medium)).monospacedDigit()
+                        .foregroundStyle(on ? tint : Palette.muted)
+                        .padding(.horizontal, 6)
+                        .frame(height: 18)
+                        .background(Capsule().fill(on ? tint.opacity(0.14) : Palette.control))
+                }
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 30)
+            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(on ? tint.opacity(0.08) : Color.clear))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityValue(on ? "已勾选" : "未勾选")
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 }

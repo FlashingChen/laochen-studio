@@ -39,6 +39,7 @@ extension Project {
         try validateClips(sourceDuration: duration)
         try validateZooms(sourceDuration: duration)
         try validateTilts(sourceDuration: duration)
+        try validateMasks(sourceDuration: duration)
         try validateCamera(sourceDuration: duration)
         try validateCursorAndStyle()
         try validateAudio()
@@ -148,6 +149,32 @@ extension Project {
         for (a, b) in zip(sorted, sorted.dropFirst()) where b.start < a.end - 1e-9 {
             throw LaochenError(.tiltOverlap, "Tilt \(a.id) and \(b.id) overlap in source time.",
                                hint: "Shorten one of them or remove it first.")
+        }
+    }
+
+    private func validateMasks(sourceDuration: Double) throws {
+        var seen = Set<String>()
+        for m in masks {
+            guard seen.insert(m.id).inserted else { throw LaochenError(.duplicateId, "Duplicate mask id \(m.id).") }
+            guard m.start.isFinite, m.end.isFinite, m.start >= -Limits.timeTolerance,
+                  m.end <= sourceDuration + Limits.timeTolerance else {
+                throw LaochenError(.outOfRange, "Mask \(m.id) is outside the source (0...\(fmt(sourceDuration))).")
+            }
+            guard m.end > m.start else {
+                throw LaochenError(.invalidRange, "Mask \(m.id) must end after it starts.")
+            }
+            guard m.rect.count == 4, m.rect.allSatisfy({ $0.isFinite }) else {
+                throw LaochenError(.invalidValue, "Mask \(m.id) rect must be [x, y, w, h] with 4 finite numbers.",
+                                   hint: "Use normalized coordinates, for example --rect 0.1,0.2,0.3,0.1.")
+            }
+            let x = m.rect[0], y = m.rect[1], w = m.rect[2], h = m.rect[3]
+            guard x >= -1e-6, y >= -1e-6, w > 0, h > 0, x + w <= 1 + 1e-6, y + h <= 1 + 1e-6 else {
+                throw LaochenError(.invalidValue, "Mask \(m.id) rect [\(fmt(x)), \(fmt(y)), \(fmt(w)), \(fmt(h))] must stay inside 0...1 with positive width and height.",
+                                   hint: "Use normalized coordinates where 0 <= x, y, w > 0, h > 0, x+w <= 1, y+h <= 1.")
+            }
+            guard m.intensity.isFinite, MaskSegment.intensityRange.contains(m.intensity) else {
+                throw LaochenError(.invalidValue, "Mask \(m.id) intensity \(fmt(m.intensity)) must be between \(fmt(MaskSegment.intensityRange.lowerBound)) and \(fmt(MaskSegment.intensityRange.upperBound)).")
+            }
         }
     }
 

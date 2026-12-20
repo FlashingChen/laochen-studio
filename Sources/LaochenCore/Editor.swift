@@ -32,6 +32,9 @@ extension Project {
         case .tiltAdd(let o): try addTilt(o)
         case .tiltUpdate(let o): try updateTilt(o)
         case .tiltRemove(let o): try removeTilt(o)
+        case .maskAdd(let o): try addMask(o)
+        case .maskUpdate(let o): try updateMask(o)
+        case .maskRemove(let o): try removeMask(o)
         case .cameraAdd(let o): try addCamera(o)
         case .cameraUpdate(let o): try updateCamera(o)
         case .cameraRemove(let o): try removeCamera(o)
@@ -323,6 +326,56 @@ extension Project {
         let i = try tiltIndex(o.id)
         tiltSegments.remove(at: i)
         return OpResult(op: TiltRemoveOp.opName, summary: "Removed tilt \(o.id).", ids: [o.id])
+    }
+}
+
+// MARK: - Masks
+
+extension Project {
+    private func maskIndex(_ id: String) throws -> Int {
+        guard let i = masks.firstIndex(where: { $0.id == id }) else {
+            throw LaochenError(.maskNotFound, "No mask with id \(id).", hint: "Run `laochen mask list` to see ids.")
+        }
+        return i
+    }
+
+    mutating func addMask(_ o: MaskAddOp) throws -> OpResult {
+        let start = try toSourceTime(o.start, source: o.source, edge: .start, what: "start")
+        let end = try toSourceTime(o.end, source: o.source, edge: .end, what: "end")
+        guard end > start else {
+            throw LaochenError(.invalidRange, "end (\(fmt(o.end))) must be greater than start (\(fmt(o.start))).")
+        }
+        let m = MaskSegment(
+            id: nextId(.mask),
+            start: start,
+            end: end,
+            rect: o.rect,
+            style: o.style ?? .blur,
+            intensity: o.intensity ?? MaskSegment.defaultIntensity
+        )
+        masks.append(m)
+        masks.sort { $0.start == $1.start ? $0.id < $1.id : $0.start < $1.start }
+        return OpResult(op: MaskAddOp.opName, summary: "Added mask \(m.id) (\(m.style.rawValue)) at source \(fmt(start))...\(fmt(end)).", ids: [m.id])
+    }
+
+    mutating func updateMask(_ o: MaskUpdateOp) throws -> OpResult {
+        let i = try maskIndex(o.id)
+        guard o.start != nil || o.end != nil || o.rect != nil || o.style != nil || o.intensity != nil else {
+            throw LaochenError(.missingArgument, "mask.update needs at least one field to change.")
+        }
+        if let s = o.start { masks[i].start = try toSourceTime(s, source: o.source, edge: .start, what: "start") }
+        if let e = o.end { masks[i].end = try toSourceTime(e, source: o.source, edge: .end, what: "end") }
+        if let r = o.rect { masks[i].rect = r }
+        if let st = o.style { masks[i].style = st }
+        if let k = o.intensity { masks[i].intensity = k }
+        masks.sort { $0.start == $1.start ? $0.id < $1.id : $0.start < $1.start }
+        return OpResult(op: MaskUpdateOp.opName, summary: "Updated mask \(o.id).", ids: [o.id])
+    }
+
+    mutating func removeMask(_ o: MaskRemoveOp) throws -> OpResult {
+        let i = try maskIndex(o.id)
+        masks.remove(at: i)
+        return OpResult(op: MaskRemoveOp.opName, summary: "Removed mask \(o.id).", ids: [o.id])
     }
 }
 

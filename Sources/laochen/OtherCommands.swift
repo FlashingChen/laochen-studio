@@ -245,32 +245,21 @@ struct CheckpointCommand: ParsableCommand {
 struct Apply: HostCommand {
     static let configuration = CommandConfiguration(
         commandName: "apply",
-        abstract: "Run a batch of ops from a JSON file as ONE atomic, undoable step.",
+        abstract: "Run a batch of ops from a JSON file (or stdin with \"-\") as ONE atomic, undoable step.",
         discussion: """
             If any op fails, nothing is applied. With --dry-run the batch is validated and the effect \
             is reported, but the project is not changed. The file is {"label": "...", "ops": [...]} or \
-            just the ops array. Ops run in order, each seeing the result of the previous ones, and \
-            timeline times in an op refer to the timeline as it is at that point of the batch.
+            just the ops array. Pass "-" as the file to read JSON from stdin. Ops run in order, each \
+            seeing the result of the previous ones, and timeline times in an op refer to the timeline \
+            as it is at that point of the batch.
             """
     )
     @OptionGroup var global: GlobalOptions
-    @Argument(help: "Path to the JSON batch file.") var file: String
+    @Argument(help: "Path to the JSON batch file, or \"-\" to read from stdin.") var file: String
     @Flag(name: .long, help: "Validate and report without applying.") var dryRun = false
 
     func request() throws -> (method: String, params: JSONValue) {
-        let path = absolutePath(file)
-        guard let data = FileManager.default.contents(atPath: path) else {
-            throw CLIFailure(code: "invalid_file", message: "Cannot read \(path).")
-        }
-        let value: JSONValue
-        do { value = try JSONDecoder().decode(JSONValue.self, from: data) }
-        catch { throw CLIFailure(code: "invalid_file", message: "\(file) is not valid JSON: \(error.localizedDescription)") }
-        var params: [String: JSONValue]
-        switch value {
-        case .array: params = ["ops": value]
-        case .object(let o): params = o
-        default: throw CLIFailure(code: "invalid_file", message: "\(file) must contain an object with \"ops\" or an array of ops.")
-        }
+        var params = try readBatchJSON(from: file)
         params["dryRun"] = .bool(dryRun)
         return ("apply", .object(params))
     }
@@ -408,23 +397,67 @@ struct RecordCommand: ParsableCommand {
 struct Render: HostCommand {
     static let configuration = CommandConfiguration(
         commandName: "render",
-        abstract: "Render one timeline moment to a PNG with every effect applied (zoom, tilt, background, cursor).",
+        abstract: "Render one timeline moment (--frame) or a contact sheet grid (--frames) with every effect applied.",
         discussion: """
-            The same renderer as export. Use it to check an edit: render a frame, then look at the PNG. \
-            The result also reports the source time, zoom amount and tilt at that moment.
-            Example: laochen render --frame 12.5 --out /tmp/frame.png --width 1280
+            The same renderer as export. Use --frame to render one PNG, or --frames to composite multiple \
+            timeline moments into one timestamped contact sheet (PNG or JPEG based on extension). \
+            --frames accepts comma-separated times (1.5,5,9.5,14), "auto" (6 evenly spaced frames), or "auto:N".
+            Examples:
+              laochen render --frame 12.5 --out /tmp/frame.png --width 1280
+              laochen render --frames auto --out /tmp/grid.jpg
+              laochen render --frames 1.5,5,9.5,14 --columns 2 --out /tmp/grid.png
             """
     )
     @OptionGroup var global: GlobalOptions
-    @Option(name: .long, help: "Timeline time: seconds (12.5) or mm:ss.ms.") var frame: String
-    @Option(name: .long, help: "PNG path to write.") var out: String
-    @Option(name: .long, help: "Output width in pixels (height follows the aspect). Default 1280 (720 for 9:16).") var width: Int?
+    @Option(name: .long, help: "Single timeline time: seconds (12.5) or mm:ss.ms.") var frame: String?
+    @Option(name: .long, help: "Multiple timeline times (e.g. 1.5,5,9.5) or \"auto\" / \"auto:N\" for a contact sheet.") var frames: String?
+    @Option(name: .long, help: "Grid columns when using --frames.") var columns: Int?
+    @Option(name: .long, help: "Output image path (PNG for --frame; PNG or JPEG for --frames).") var out: String
+    @Option(name: .long, help: "Output width in pixels (default 1280/720 for --frame; per-tile width default 640 for --frames).") var width: Int?
     @Option(name: .long, help: "Aspect: source, 16:9, 4:3, 1:1, 3:4 or 9:16. Default: the project's export setting.") var aspect: String?
 
     func request() throws -> (method: String, params: JSONValue) {
-        let time = try parseTime(frame, name: "frame time")
-        return ("render.frame", ["time": .number(time), "out": .string(absolutePath(out)),
-                                 "width": width.map { .number(Double($0)) } ?? .null, "aspect": aspect.json ?? .null])
+        switch (frame, frames) {
+        case (nil, nil):
+            throw CLIFailure(code: "missing_argument", message: "Pass either --frame <time> or --frames <times|auto[:N]>.")
+        case (.some, .some):
+            throw CLIFailure(code: "invalid_value", message: "Use either --frame or --frames, not both.")
+        case (let frameText?, nil):
+            if columns != nil {
+                throw CLIFailure(code: "invalid_value", message: "--columns only applies to --frames.")
+            }
+            let time = try parseTime(frameText, name: "frame time")
+            return ("render.frame", ["time": .number(time), "out": .string(absolutePath(out)),
+                                     "width": width.map { .number(Double($0)) } ?? .null, "aspect": aspect.json ?? .null])
+        case (nil, let framesText?):
+            let trimmed = framesText.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else {
+                throw CLIFailure(code: "invalid_value", message: "--frames cannot be empty.")
+            }
+            var params: [String: JSONValue] = [
+                "out": .string(absolutePath(out)),
+                "tileWidth": width.map { .number(Double($0)) } ?? .null,
+                "columns": columns.map { .number(Double($0)) } ?? .null,
+                "aspect": aspect.json ?? .null,
+            ]
+            let lower = trimmed.lowercased()
+            if lower == "auto" {
+                params["autoCount"] = .number(6)
+            } else if lower.hasPrefix("auto:") {
+                let rawCount = String(trimmed.dropFirst(5)).trimmingCharacters(in: .whitespaces)
+                guard let count = Int(rawCount), (1...25).contains(count) else {
+                    throw CLIFailure(code: "invalid_value", message: "Invalid auto frame count \"\(rawCount)\".",
+                                     hint: "Use auto or auto:N where N is between 1 and 25.")
+                }
+                params["autoCount"] = .number(Double(count))
+            } else {
+                let parts = trimmed.split(separator: ",", omittingEmptySubsequences: false)
+                    .map { $0.trimmingCharacters(in: .whitespaces) }
+                let times = try parts.map { try parseTime($0, name: "frame time") }
+                params["times"] = .array(times.map(JSONValue.number))
+            }
+            return ("render.grid", .object(params))
+        }
     }
 }
 

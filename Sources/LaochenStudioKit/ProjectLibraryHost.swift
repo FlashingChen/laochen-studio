@@ -26,10 +26,37 @@ struct LibraryListing: Codable, Equatable {
     var groups: [LibraryGroupSummary]
 }
 
-struct GroupRenameReport: Codable, Equatable {
+struct GroupRenameReport: Codable, Equatable, Sendable {
     var from: String
     var to: String?
     var updated: Int
+}
+
+struct LibraryBatchOp: Codable, Equatable, Sendable {
+    var op: String
+    var project: String?
+    var name: String?
+    var group: String?
+    var from: String?
+    var to: String?
+    var folder: String?
+}
+
+struct LibraryBatchItemResult: Codable, Equatable, Sendable {
+    var index: Int
+    var op: String
+    var ok: Bool
+    var project: String?
+    var entry: LibraryEntry?
+    var groupRename: GroupRenameReport?
+    var trashed: String?
+    var error: LaochenError?
+}
+
+struct LibraryBatchReport: Codable, Equatable, Sendable {
+    var applied: Int
+    var failed: Int
+    var results: [LibraryBatchItemResult]
 }
 
 /// Library operations of the host. They work on packages whether or not they are open: an open project is
@@ -211,6 +238,93 @@ extension AppModel {
         }
         if updated > 0 { libraryChanged() }
         return GroupRenameReport(from: from, to: normalizedTo, updated: updated)
+    }
+
+    /// Executes a batch of project-library organization ops through the host.
+    @discardableResult
+    func applyLibraryBatch(_ ops: [LibraryBatchOp], stopOnError: Bool = false) throws -> LibraryBatchReport {
+        guard !ops.isEmpty else {
+            throw LaochenError(.invalidOp, "The batch has no ops.")
+        }
+        var results: [LibraryBatchItemResult] = []
+        var applied = 0
+        var failed = 0
+        for (index, item) in ops.enumerated() {
+            do {
+                let outcome = try runLibraryBatchOp(item)
+                applied += 1
+                results.append(LibraryBatchItemResult(
+                    index: index, op: item.op, ok: true,
+                    project: outcome.project, entry: outcome.entry,
+                    groupRename: outcome.groupRename, trashed: outcome.trashed, error: nil
+                ))
+            } catch let e as LaochenError {
+                if stopOnError { throw e.prefixed("ops[\(index)] (\(item.op))") }
+                failed += 1
+                results.append(LibraryBatchItemResult(
+                    index: index, op: item.op, ok: false,
+                    project: item.project, entry: nil, groupRename: nil, trashed: nil, error: e
+                ))
+            } catch {
+                let wrapped = LaochenError(.internalError, error.localizedDescription)
+                if stopOnError { throw wrapped.prefixed("ops[\(index)] (\(item.op))") }
+                failed += 1
+                results.append(LibraryBatchItemResult(
+                    index: index, op: item.op, ok: false,
+                    project: item.project, entry: nil, groupRename: nil, trashed: nil, error: wrapped
+                ))
+            }
+        }
+        return LibraryBatchReport(applied: applied, failed: failed, results: results)
+    }
+
+    private func runLibraryBatchOp(_ item: LibraryBatchOp) throws -> (project: String?, entry: LibraryEntry?, groupRename: GroupRenameReport?, trashed: String?) {
+        func requireProject() throws -> String {
+            guard let p = item.project?.trimmingCharacters(in: .whitespacesAndNewlines), !p.isEmpty else {
+                throw LaochenError(.missingArgument, "Op \"\(item.op)\" requires \"project\".")
+            }
+            return item.project!
+        }
+
+        switch item.op {
+        case "rename":
+            let path = try requireProject()
+            guard let name = item.name else {
+                throw LaochenError(.missingArgument, "Op \"rename\" requires \"name\".")
+            }
+            let entry = try rename(path: path, to: name)
+            return (entry.path, entry, nil, nil)
+
+        case "group.set":
+            let path = try requireProject()
+            guard let group = item.group else {
+                throw LaochenError(.missingArgument, "Op \"group.set\" requires \"group\".")
+            }
+            let entry = try setGroup(path: path, to: group)
+            return (entry.path, entry, nil, nil)
+
+        case "group.clear":
+            let path = try requireProject()
+            let entry = try setGroup(path: path, to: nil)
+            return (entry.path, entry, nil, nil)
+
+        case "group.rename":
+            guard let from = item.from else {
+                throw LaochenError(.missingArgument, "Op \"group.rename\" requires \"from\".")
+            }
+            let folder = item.folder.map { URL(fileURLWithPath: $0, isDirectory: true) } ?? ProjectsFolder.current
+            let report = try renameGroup(from: from, to: item.to, folder: folder)
+            return (nil, nil, report, nil)
+
+        case "trash":
+            let path = try requireProject()
+            let trashed = try trash(path: path)
+            return (path, nil, nil, trashed)
+
+        default:
+            throw LaochenError(.invalidOp, "Unknown library batch op \"\(item.op)\".",
+                               hint: "Use rename, group.set, group.clear, group.rename, or trash.")
+        }
     }
 
     private func entry(_ key: String) throws -> LibraryEntry {

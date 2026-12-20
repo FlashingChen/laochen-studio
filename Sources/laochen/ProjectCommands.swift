@@ -6,7 +6,7 @@ struct ProjectCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "project",
         abstract: "Create, open and inspect projects (Name.laochen packages).",
-        subcommands: [New.self, Open.self, Info.self, Tracks.self, Close.self, List.self, Group.self, Rename.self, Duplicate.self, Trash.self]
+        subcommands: [New.self, Open.self, Info.self, Tracks.self, Dump.self, Close.self, List.self, Group.self, Rename.self, Duplicate.self, Trash.self, Batch.self]
     )
 
     struct New: HostCommand {
@@ -50,6 +50,15 @@ struct ProjectCommand: ParsableCommand {
         )
         @OptionGroup var global: GlobalOptions
         func request() throws -> (method: String, params: JSONValue) { ("project.tracks", [:]) }
+    }
+
+    struct Dump: HostCommand {
+        static let configuration = CommandConfiguration(
+            commandName: "dump",
+            abstract: "Full project snapshot in one JSON call (info, tracks, clips, zooms, tilts, camera, style, cursor, audio, output, checkpoints)."
+        )
+        @OptionGroup var global: GlobalOptions
+        func request() throws -> (method: String, params: JSONValue) { ("project.dump", [:]) }
     }
 
     struct List: HostCommand {
@@ -167,6 +176,27 @@ struct ProjectCommand: ParsableCommand {
         static let configuration = CommandConfiguration(commandName: "close", abstract: "Close the project in the app. Undo history is dropped.")
         @OptionGroup var global: GlobalOptions
         func request() throws -> (method: String, params: JSONValue) { ("project.close", [:]) }
+    }
+
+    struct Batch: HostCommand {
+        static let configuration = CommandConfiguration(
+            commandName: "batch",
+            abstract: "Run a batch of library organization ops (rename, group.set, group.clear, group.rename, trash) from a JSON file or stdin (\"-\").",
+            discussion: """
+                Input is {"ops": [...], "stopOnError": false} or a bare ops array. \
+                Supported ops: rename (project, name), group.set (project, group), group.clear (project), \
+                group.rename (from, to, optional folder), trash (project).
+                """
+        )
+        @OptionGroup var global: GlobalOptions
+        @Argument(help: "Path to the JSON batch file, or \"-\" to read from stdin.") var file: String
+        @Flag(name: .long, help: "Stop on the first error instead of continuing.") var stopOnError = false
+
+        func request() throws -> (method: String, params: JSONValue) {
+            var params = try readBatchJSON(from: file)
+            if stopOnError { params["stopOnError"] = .bool(true) }
+            return ("project.batch", .object(params))
+        }
     }
 }
 

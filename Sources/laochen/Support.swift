@@ -72,6 +72,32 @@ func op(_ name: String, _ fields: [String: JSONValue?]) -> JSONValue {
     return .object(object)
 }
 
+/// Reads a JSON batch object (`{"ops": [...]}`) or bare ops array (`[...]`) from a file path or `-` (stdin).
+func readBatchJSON(from file: String) throws -> [String: JSONValue] {
+    let data: Data
+    let sourceLabel: String
+    if file == "-" {
+        do { data = (try FileHandle.standardInput.readToEnd()) ?? Data() }
+        catch { throw CLIFailure(code: "invalid_file", message: "Cannot read stdin: \(error.localizedDescription)") }
+        sourceLabel = "stdin"
+    } else {
+        let path = absolutePath(file)
+        guard let fileData = FileManager.default.contents(atPath: path) else {
+            throw CLIFailure(code: "invalid_file", message: "Cannot read \(path).")
+        }
+        data = fileData
+        sourceLabel = file
+    }
+    let value: JSONValue
+    do { value = try JSONDecoder().decode(JSONValue.self, from: data) }
+    catch { throw CLIFailure(code: "invalid_file", message: "\(sourceLabel) is not valid JSON: \(error.localizedDescription)") }
+    switch value {
+    case .array: return ["ops": value]
+    case .object(let o): return o
+    default: throw CLIFailure(code: "invalid_file", message: "\(sourceLabel) must contain an object with \"ops\" or an array of ops.")
+    }
+}
+
 extension Optional where Wrapped == Double {
     var json: JSONValue? { map(JSONValue.number) }
 }

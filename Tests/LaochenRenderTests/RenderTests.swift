@@ -126,6 +126,64 @@ final class RenderIntegrationTests: XCTestCase {
         XCTAssertEqual(image.height, 640)
         XCTAssertTrue(result.cursorVisible)
     }
+
+    func testRenderGridProducesContactSheetAndMetadata() async throws {
+        try XCTSkipIf(MetalContext.shared == nil, "no Metal device")
+        var (pkg, project) = try Fixture.makePackage(in: try makeTempDirectory(), seconds: 2, cursor: cursorTrack())
+        try project.run(#"[{"op":"zoom.add","start":0.8,"end":1.6,"at":[0.5,0.5],"scale":2,"source":true}]"#)
+        try project.run(#"[{"op":"tilt.add","start":0.8,"end":1.6,"rotateX":0,"rotateY":20,"source":true}]"#)
+
+        let pngOut = pkg.deletingLastPathComponent().appendingPathComponent("grid.png")
+        let result = try await RenderService.renderGrid(
+            project: project, packageURL: pkg, times: [0.1, 0.5, 1.2, 1.8],
+            tileWidth: 320, columns: nil, aspect: "16:9", out: pngOut
+        )
+        // 4 frames -> 2 columns x 2 rows, tile 320x180, 8 px gutter around & between tiles.
+        XCTAssertEqual(result.columns, 2)
+        XCTAssertEqual(result.rows, 2)
+        XCTAssertEqual(result.width, 2 * 320 + 3 * 8)
+        XCTAssertEqual(result.height, 2 * 180 + 3 * 8)
+        XCTAssertEqual(result.frames.count, 4)
+        XCTAssertEqual(result.frames[0].timelineTime, 0.1, accuracy: 1e-6)
+        XCTAssertEqual(result.frames[2].timelineTime, 1.2, accuracy: 1e-6)
+        XCTAssertGreaterThan(result.frames[2].zoom, 1.5)
+        XCTAssertEqual(result.frames[2].tilt["rotateY"] ?? 0, 20, accuracy: 1e-6)
+
+        let pngSrc = try XCTUnwrap(CGImageSourceCreateWithURL(pngOut as CFURL, nil))
+        let pngImg = try XCTUnwrap(CGImageSourceCreateImageAtIndex(pngSrc, 0, nil))
+        XCTAssertEqual(pngImg.width, result.width)
+        XCTAssertEqual(pngImg.height, result.height)
+
+        // JPEG output with 5 frames and explicit 3 columns -> 3x2 grid.
+        let jpgOut = pkg.deletingLastPathComponent().appendingPathComponent("grid.jpg")
+        let jpgRes = try await RenderService.renderGrid(
+            project: project, packageURL: pkg, times: [0.1, 0.4, 0.8, 1.2, 1.7],
+            tileWidth: 320, columns: 3, aspect: "16:9", out: jpgOut
+        )
+        XCTAssertEqual(jpgRes.columns, 3)
+        XCTAssertEqual(jpgRes.rows, 2)
+        XCTAssertEqual(jpgRes.width, 3 * 320 + 4 * 8)
+        XCTAssertEqual(jpgRes.height, 2 * 180 + 3 * 8)
+        let jpgSrc = try XCTUnwrap(CGImageSourceCreateWithURL(jpgOut as CFURL, nil))
+        XCTAssertEqual(CGImageSourceGetType(jpgSrc) as String?, "public.jpeg")
+
+        // Validation errors.
+        do {
+            _ = try await RenderService.renderGrid(project: project, packageURL: pkg, times: [], tileWidth: 320, columns: nil, aspect: nil, out: pngOut)
+            XCTFail("expected invalidValue")
+        } catch let e as LaochenError { XCTAssertEqual(e.code, .invalidValue) }
+
+        do {
+            let tooMany = (0..<26).map { Double($0) * 0.05 }
+            _ = try await RenderService.renderGrid(project: project, packageURL: pkg, times: tooMany, tileWidth: 320, columns: nil, aspect: nil, out: pngOut)
+            XCTFail("expected invalidValue")
+        } catch let e as LaochenError { XCTAssertEqual(e.code, .invalidValue) }
+
+        do {
+            _ = try await RenderService.renderGrid(project: project, packageURL: pkg, times: [0.2], tileWidth: 320, columns: 0, aspect: nil, out: pngOut)
+            XCTFail("expected invalidValue")
+        } catch let e as LaochenError { XCTAssertEqual(e.code, .invalidValue) }
+    }
 }
 
 final class ExportTests: XCTestCase {

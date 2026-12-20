@@ -40,6 +40,7 @@ final class Router {
     private struct ListParams: Decodable { var folder: String?; var group: String? }
     private struct GroupSetParams: Decodable { var group: String? }
     private struct GroupRenameParams: Decodable { var from: String; var to: String?; var folder: String? }
+    private struct ProjectBatchParams: Decodable { var ops: [LibraryBatchOp]; var stopOnError: Bool? }
     private struct TimesParams: Decodable { var times: [Double] }
     private struct StepsParams: Decodable { var steps: Int? }
     private struct CheckpointParams: Decodable { var name: String; var note: String? }
@@ -49,6 +50,14 @@ final class Router {
         var params: AutoZoomParameters?
     }
     private struct RenderFrameParams: Decodable { var time: Double; var out: String; var width: Int?; var aspect: String? }
+    private struct RenderGridParams: Decodable {
+        var times: [Double]?
+        var autoCount: Int?
+        var out: String
+        var tileWidth: Int?
+        var columns: Int?
+        var aspect: String?
+    }
     private struct ExportStartParams: Decodable {
         var out: String; var codec: String?; var aspect: String?; var aspects: [String]?; var resolution: String?; var fps: Double?
         var start: Double?; var end: Double?
@@ -153,6 +162,30 @@ final class Router {
             let s = try model.session(for: request.project)
             return try encode(s.package.tracks(for: s.project))
 
+        case "project.dump":
+            let session = try model.session(for: request.project)
+            let p = session.project
+            return [
+                "info": try encode(try session.info()),
+                "tracks": try encode(session.package.tracks(for: p)),
+                "clips": try encode(p.clipListings),
+                "zooms": try encode(p.zoomListings),
+                "tilts": try encode(p.tiltListings),
+                "camera": [
+                    "settings": try encode(p.camera),
+                    "segments": try encode(p.cameraListings),
+                ],
+                "style": try encode(p.style),
+                "cursor": try encode(p.cursor),
+                "audio": try encode(p.audio),
+                "output": try encode(p.export),
+                "checkpoints": try encode(try session.package.listCheckpoints()),
+            ]
+
+        case "project.batch":
+            let p = try params(request, ProjectBatchParams.self)
+            return try encode(try model.applyLibraryBatch(p.ops, stopOnError: p.stopOnError ?? false))
+
         case "project.list":
             let p = try params(request, ListParams.self)
             let folder = p.folder.map { URL(fileURLWithPath: $0, isDirectory: true) } ?? ProjectsFolder.current
@@ -251,6 +284,36 @@ final class Router {
                                                   defaults: project.export, sourceSize: sourceSize)
             let out = try outputURL(p.out)
             return try encode(try await RenderService.renderFrame(project: project, packageURL: url, time: p.time, canvas: canvas, output: out))
+
+        case "render.grid":
+            let p = try params(request, RenderGridParams.self)
+            let session = try model.session(for: request.project)
+            let project = session.project, url = session.package.url
+            let times: [Double]
+            if let explicit = p.times, !explicit.isEmpty {
+                times = explicit
+            } else {
+                let count = p.autoCount ?? 6
+                guard count >= 1, count <= RenderService.maxGridFrames else {
+                    throw LaochenError(.invalidValue, "autoCount must be between 1 and \(RenderService.maxGridFrames).")
+                }
+                let dur = project.timelineDuration
+                guard dur > 0 else {
+                    throw LaochenError(.emptyTimeline, "Timeline is empty.")
+                }
+                if count == 1 {
+                    times = [dur * 0.5]
+                } else {
+                    let lo = dur * 0.05
+                    let hi = dur * 0.95
+                    times = (0..<count).map { i in lo + (hi - lo) * Double(i) / Double(count - 1) }
+                }
+            }
+            let out = try outputURL(p.out)
+            return try encode(try await RenderService.renderGrid(
+                project: project, packageURL: url, times: times,
+                tileWidth: p.tileWidth ?? 640, columns: p.columns, aspect: p.aspect, out: out
+            ))
 
         case "export.start":
             let p = try params(request, ExportStartParams.self)

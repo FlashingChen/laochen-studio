@@ -24,6 +24,49 @@ Edit open or closed `.laochen` screen-recording packages safely and live through
 
 If `laochen` is not on `PATH`, check the path provided in the user prompt (typically `<repo>/build/laochen`).
 
+## Fastest AI Workflow (2–3 Turns)
+
+Minimize round trips by reading everything in one shot, piping edits over `stdin` (`-`), and inspecting an entire timeline in one contact sheet image:
+
+**Editing a project (2–3 turns):**
+```sh
+# 1. One-shot full snapshot (info, tracks, clips, zooms, tilts, camera, style, cursor, audio, output, checkpoints)
+laochen project dump --project "$PROJ" --json
+
+# 2. Checkpoint + pipe all edits as one atomic undoable batch via stdin (`-`)
+laochen checkpoint create "before AI edits" --project "$PROJ" --json
+laochen apply - --project "$PROJ" --json <<'EOF'
+{
+  "label": "AI rough cut & polish",
+  "ops": [
+    { "op": "edit.delete-range", "start": 0.0, "end": 1.8, "source": true },
+    { "op": "zoom.add", "start": 3.0, "end": 6.5, "at": [0.5, 0.35], "scale": 2.0, "source": true }
+  ]
+}
+EOF
+
+# 3. Inspect the whole video in ONE timestamped contact sheet (PNG or JPEG), then export
+laochen render --frames auto --out /tmp/grid.jpg --project "$PROJ" --json
+laochen export --out /tmp/demo.mp4 --project "$PROJ" --json
+```
+
+**Organizing the project library (2 turns):**
+```sh
+# 1. Scan all projects and groups
+laochen project list --json
+
+# 2. Execute rename, group.set, group.clear, group.rename, trash in one batch via stdin (`-`)
+laochen project batch - --json <<'EOF'
+{
+  "ops": [
+    { "op": "group.set", "project": "/path/to/Demo.laochen", "group": "教程系列" },
+    { "op": "rename", "project": "/path/to/Draft.laochen", "name": "Episode 01" },
+    { "op": "group.clear", "project": "/path/to/Other.laochen" }
+  ]
+}
+EOF
+```
+
 ---
 
 ## Recording (`laochen record`)
@@ -77,6 +120,7 @@ Recording runs inside `LaochenStudio.app`, which holds the macOS TCC permissions
 ### 1. Inspect Project, Tracks & Time Map
 
 ```sh
+laochen project dump --project "$PROJ" --json      # full snapshot in 1 call (preferred)
 laochen project info --project "$PROJ" --json
 laochen project tracks --project "$PROJ" --json
 laochen timemap segments --project "$PROJ" --json
@@ -102,6 +146,13 @@ laochen project group rename "旧归类" "新归类" --folder "$DIR" --json
 # Rename or trash projects safely through the host
 laochen project rename "新名称" --project "$PROJ" --json
 laochen project trash "$PROJ" --json
+
+# Batch library actions from a file or stdin ("-") in one IPC call
+# Ops: rename (project, name), group.set (project, group), group.clear (project),
+#      group.rename (from, to, optional folder), trash (project)
+laochen project batch - --json <<'EOF'
+{ "ops": [ { "op": "group.set", "project": "/path/to/A.laochen", "group": "Demo" } ], "stopOnError": false }
+EOF
 ```
 
 - `project tracks` returns absolute paths for `screen`, `mic`, `system`, `cursor`, `camera` (`null` when absent).
@@ -137,10 +188,11 @@ laochen project trash "$PROJ" --json
      ]
    }
    ```
-5. Validate first with `--dry-run`, then apply:
+5. Validate first with `--dry-run`, then apply (pass `-` to read from stdin without a temp file):
    ```sh
    laochen apply edits.json --dry-run --project "$PROJ" --json
    laochen apply edits.json --project "$PROJ" --json
+   laochen apply - --project "$PROJ" --json < edits.json
    ```
 
 Single-step edit commands are also available:
@@ -268,6 +320,21 @@ laochen redo --steps 1 --project "$PROJ" --json
 
 ---
 
+## Visual Inspection (`laochen render`)
+
+Render either a single high-res frame (`--frame`) or a timestamped contact sheet (`--frames`, PNG or JPEG) using the exact export renderer:
+
+```sh
+# Contact sheet of 6 evenly spaced frames (auto, auto:N, or comma-separated times)
+laochen render --frames auto --out /tmp/grid.jpg --project "$PROJ" --json
+laochen render --frames 1.5,5,9.5,14 --columns 2 --width 640 --out /tmp/grid.png --project "$PROJ" --json
+
+# Single frame check
+laochen render --frame 12.5 --out /tmp/check.png --width 1280 --project "$PROJ" --json
+```
+
+---
+
 ## `laochen apply` Op Reference
 
 Every op uses camelCase keys (unknown keys are rejected):
@@ -297,9 +364,9 @@ Every op uses camelCase keys (unknown keys are rejected):
 
 ## Standard Agent Checklist
 
-1. Inspect: `project info --json`, `project tracks --json`, `timemap segments --json`.
+1. Inspect: `project dump --json` (or `project info` / `project tracks` / `timemap segments`).
 2. Backup: `checkpoint create "before <task>" --json`.
-3. Plan & validate: build JSON batch, run `apply ... --dry-run --json`.
-4. Apply: `apply ... --json` (or specific CLI commands).
-5. Visual check: `render --frame <t> --out /tmp/check.png --json` on key moments (start, cuts, zooms, camera switches) and inspect the PNGs.
+3. Plan & validate: pipe JSON batch via `apply - --dry-run --json` (or from file).
+4. Apply: `apply - --json` (or specific CLI commands).
+5. Visual check: `render --frames auto --out /tmp/grid.jpg --json` (or `render --frame <t> --out /tmp/check.png --json`) and inspect the image.
 6. Report clearly: summarize edits made, new timeline duration, checkpoint name, and any exported file paths.

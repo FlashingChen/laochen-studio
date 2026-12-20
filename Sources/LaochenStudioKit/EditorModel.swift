@@ -244,7 +244,11 @@ final class EditorModel {
         if let id = selectedTiltId, !p.tiltSegments.contains(where: { $0.id == id }) { selectedTiltId = nil }
         if let id = selectedMaskId, !p.masks.contains(where: { $0.id == id }) { selectedMaskId = nil }
         if let id = selectedCameraId, !p.camera.segments.contains(where: { $0.id == id }) { selectedCameraId = nil }
-        if p.sources.camera == nil { selectedCameraId = nil; cameraWindowSelected = false }
+        if p.sources.camera == nil {
+            selectedCameraId = nil
+            cameraWindowSelected = false
+            if activeAuxTrack == .camera { activeAuxTrack = nil }
+        }
         if let id = selection.clipId, !scene.clips.contains(where: { $0.id == id }) { selection.clipId = nil }
         if let r = selection.range, r.upperBound > scene.duration + 1e-6 { selection.range = nil }
         if stageAspect != p.export.aspect { stageAspect = p.export.aspect }
@@ -356,6 +360,18 @@ final class EditorModel {
         committedProject.timeMap.source(forTimeline: playback.time)?.source ?? 0
     }
 
+    /// Which auxiliary timeline lane (3D tilt, mask, camera) is expanded. Nil by default (all 3 collapsed).
+    var activeAuxTrack: AuxiliaryTrack? = nil
+    /// Whether an auxiliary lane is currently visible on the timeline.
+    var hasVisibleAuxTrack: Bool {
+        guard let active = activeAuxTrack else { return false }
+        return active != .camera || hasCamera
+    }
+    /// Toggles an auxiliary lane exclusively: opening one collapses the others; clicking the open one collapses all.
+    func toggleAuxTrack(_ track: AuxiliaryTrack) {
+        if track == .camera && !hasCamera { return }
+        activeAuxTrack = (activeAuxTrack == track) ? nil : track
+    }
     /// Timeline magnification, 1 = the whole timeline fits (`TimelineViewport.zoom`). The slider over the timeline
     /// writes it; pinching or Command-scrolling on the timeline reports back here.
     var timelineZoom = 1.0
@@ -451,6 +467,7 @@ final class EditorModel {
     func selectTilt(_ id: String?) {
         selectedTiltId = id
         guard let id, let t = committedProject.tiltSegments.first(where: { $0.id == id }) else { return }
+        activeAuxTrack = .tilt
         tab = .tilt
         selectedZoomId = nil
         selectedMaskId = nil
@@ -563,6 +580,7 @@ final class EditorModel {
     func selectMask(_ id: String?) {
         selectedMaskId = id
         guard let id, let m = committedProject.masks.first(where: { $0.id == id }) else { return }
+        activeAuxTrack = .mask
         tab = .mask
         selectedZoomId = nil
         selectedTiltId = nil
@@ -636,6 +654,7 @@ final class EditorModel {
             selectedCameraId = nil
             return
         }
+        activeAuxTrack = .camera
         tab = .camera
         dropOtherSelections()
         cameraWindowSelected = false

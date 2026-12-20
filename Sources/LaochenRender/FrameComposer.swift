@@ -59,12 +59,15 @@ public struct MaskDraw: Equatable, Sendable {
     public var rect: SIMD4<Double>
     public var style: MaskStyle
     public var intensity: Double
+    /// Smooth fade-in/out opacity (`0...1`).
+    public var opacity: Double
 
-    public init(id: String, rect: SIMD4<Double>, style: MaskStyle, intensity: Double) {
+    public init(id: String, rect: SIMD4<Double>, style: MaskStyle, intensity: Double, opacity: Double = 1.0) {
         self.id = id
         self.rect = rect
         self.style = style
         self.intensity = intensity
+        self.opacity = opacity
     }
 }
 
@@ -293,9 +296,11 @@ public struct FrameComposer: Sendable {
         }
 
         let activeMasks: [MaskDraw] = project.masks.compactMap { m in
-            guard main.source >= m.start - 1e-6, main.source <= m.end + 1e-6, m.rect.count == 4 else { return nil }
+            guard m.rect.count == 4 else { return nil }
+            let opacity = m.opacity(atSourceTime: main.source)
+            guard opacity > 1e-4 else { return nil }
             return MaskDraw(id: m.id, rect: SIMD4(m.rect[0], m.rect[1], m.rect[2], m.rect[3]),
-                            style: m.style, intensity: m.intensity)
+                            style: m.style, intensity: m.intensity, opacity: opacity)
         }
 
         return FrameDescription(

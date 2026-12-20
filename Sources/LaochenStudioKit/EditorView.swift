@@ -48,11 +48,12 @@ struct EditorView: View {
                     .frame(height: Self.timelineBarH)
                     .hairline(.bottom)
                 TimelineRepresentable(model: model)
-                    .frame(height: CGFloat(TimelineMetrics.height) + (model.hasCamera ? CGFloat(TimelineMetrics.cameraRowExtra) : 0))
+                    .frame(height: CGFloat(TimelineMetrics.compactHeight) + (model.hasVisibleAuxTrack ? CGFloat(TimelineMetrics.auxRowExtra) : 0))
                     .frame(maxWidth: .infinity)
             }
             .background(Palette.surface)
             .hairline(.top)
+            .animation(Motion.spring, value: model.hasVisibleAuxTrack)
         }
         .background(Palette.chrome)
         .overlay(alignment: .topLeading) {
@@ -408,6 +409,15 @@ private struct TimelineBar: View {
             .opacity(model.cursorTrack == nil ? 0.4 : 1)
             .accessibilityLabel("重新生成自动缩放")
             .help("根据光标轨迹重新生成自动缩放")
+
+            Divider().frame(height: 16).padding(.horizontal, 4)
+
+            auxTrackToggle(.tilt, title: "3D 倾斜", symbol: "cube", count: model.scene.tilts.count, tint: Color(red: 0.05, green: 0.54, blue: 0.54))
+            auxTrackToggle(.mask, title: "打码", symbol: "eye.slash", count: model.scene.masks.count, tint: Color(red: 0.85, green: 0.47, blue: 0.02))
+            if model.hasCamera {
+                auxTrackToggle(.camera, title: "摄像头", symbol: "video", count: model.scene.cameras.count, tint: Palette.accent)
+            }
+
             Spacer()
             IconButton(symbol: "minus.magnifyingglass", label: "缩小时间轴", size: 28, tint: Palette.muted) {
                 model.timelineZoom = max(1, model.timelineZoom / 1.5)
@@ -421,5 +431,33 @@ private struct TimelineBar: View {
             }
         }
         .padding(.horizontal, 16)
+    }
+
+    private func auxTrackToggle(_ track: AuxiliaryTrack, title: String, symbol: String, count: Int, tint: Color) -> some View {
+        let on = model.activeAuxTrack == track
+        return Button {
+            withAnimation(Motion.spring) { model.toggleAuxTrack(track) }
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: symbol).font(.system(size: 11.5, weight: .medium))
+                Text(title).font(.system(size: 12, weight: .medium))
+                if !on, count > 0 {
+                    Circle()
+                        .fill(tint)
+                        .frame(width: 6, height: 6)
+                        .accessibilityHidden(true)
+                }
+            }
+            .foregroundStyle(on ? tint : Palette.muted)
+            .padding(.horizontal, 10).frame(height: 28)
+            .background(Capsule().fill(on ? tint.opacity(0.14) : Palette.control))
+            .overlay(Capsule().strokeBorder(on ? tint.opacity(0.35) : Color.clear, lineWidth: 1))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(PressScale(scale: 0.97))
+        .accessibilityLabel(title)
+        .accessibilityValue(on ? "已展开" : (count > 0 ? "已收起，含 \(count) 个片段" : "已收起"))
+        .accessibilityAddTraits(on ? .isSelected : [])
+        .help(on ? "点击收起「\(title)」轨道" : "点击展开「\(title)」轨道")
     }
 }

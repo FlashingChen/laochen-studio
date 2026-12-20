@@ -132,7 +132,7 @@ public final class ProjectRenderer {
         var maskBuffer: [MaskData] = f.masks.prefix(128).map { m in
             MaskData(
                 rect: SIMD4(Float(m.rect.x), Float(m.rect.y), Float(m.rect.z), Float(m.rect.w)),
-                params: SIMD4(m.style == .mosaic ? 0 : 1, Float(m.intensity), 0, 0)
+                params: SIMD4(m.style == .mosaic ? 0 : 1, Float(m.intensity), Float(m.opacity), 0)
             )
         }
         u.maskCount = Int32(maskBuffer.count)

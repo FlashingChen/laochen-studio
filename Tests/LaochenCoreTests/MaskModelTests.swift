@@ -19,8 +19,29 @@ final class MaskModelTests: XCTestCase {
     func testMaskDefaultsOnMinimalJSON() throws {
         let json = #"{"id":"m1","start":1.0,"end":3.0,"rect":[0.1,0.2,0.3,0.1]}"#
         let decoded = try ProjectCoding.decoder().decode(MaskSegment.self, from: Data(json.utf8))
-        XCTAssertEqual(decoded.style, .mosaic)
+        XCTAssertEqual(decoded.style, .blur)
         XCTAssertEqual(decoded.intensity, MaskSegment.defaultIntensity)
+    }
+
+    func testFadeInOutOpacityAndShortSegmentClamping() throws {
+        let m = MaskSegment(id: "m1", start: 2.0, end: 5.0, rect: [0.1, 0.1, 0.3, 0.2])
+        XCTAssertEqual(m.opacity(atSourceTime: 1.99), 0, accuracy: 1e-6)
+        XCTAssertEqual(m.opacity(atSourceTime: 2.0), 0, accuracy: 1e-6)
+        let early = m.opacity(atSourceTime: 2.11) // halfway through 0.22s fade-in
+        XCTAssertGreaterThan(early, 0.4)
+        XCTAssertLessThan(early, 0.6)
+        XCTAssertEqual(m.opacity(atSourceTime: 3.5), 1.0, accuracy: 1e-6)
+        let late = m.opacity(atSourceTime: 4.89) // halfway through 0.22s fade-out
+        XCTAssertGreaterThan(late, 0.4)
+        XCTAssertLessThan(late, 0.6)
+        XCTAssertEqual(m.opacity(atSourceTime: 5.0), 0, accuracy: 1e-6)
+        XCTAssertEqual(m.opacity(atSourceTime: 5.01), 0, accuracy: 1e-6)
+
+        // Very short segment (0.2s): fade clamps to 0.09s (45%), midpoint reaches full 1.0
+        let short = MaskSegment(id: "m2", start: 1.0, end: 1.2, rect: [0.1, 0.1, 0.3, 0.2])
+        XCTAssertEqual(short.opacity(atSourceTime: 1.1), 1.0, accuracy: 1e-6)
+        XCTAssertGreaterThan(short.opacity(atSourceTime: 1.045), 0.4)
+        XCTAssertLessThan(short.opacity(atSourceTime: 1.045), 0.6)
     }
 
     func testOverlappingMasksAreAllowedAndSorted() throws {

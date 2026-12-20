@@ -3,11 +3,19 @@ import Foundation
 import LaochenCore
 import LaochenRender
 
-/// Row layout of the timeline view (points, y down). Matches the design: clips, zooms, tilt and click markers,
-/// then the two waveforms.
+/// Auxiliary timeline lanes that are collapsed by default and shown one at a time (mutually exclusive).
+enum AuxiliaryTrack: String, CaseIterable, Equatable, Sendable {
+    case tilt, mask, camera
+}
+
+/// Row layout of the timeline view (points, y down). Matches the design: ruler, clips (with mixed wave strip),
+/// zoom lane, and at most one expanded auxiliary lane (3D tilt, mask, or camera).
 enum TimelineMetrics {
-    /// Without a camera lane (includes Video, Zoom, 3D Tilt, Mask).
-    static let height = 228.0
+    /// Core height with all auxiliary lanes collapsed (Video/Audio + Zoom).
+    static let compactHeight = 160.0
+    /// Height added when one auxiliary lane is expanded (3D tilt, mask, or camera).
+    static let auxRowExtra = 30.0
+    static let height = compactHeight + auxRowExtra
     /// The track headers (icon, name, count) on the left.
     static let gutter = 112.0
     static let rightInset = 24.0
@@ -15,16 +23,15 @@ enum TimelineMetrics {
     /// The video row: the filmstrip on top, the mixed mic + system waveform in a strip under it.
     static let clipY = 34.0, clipH = 66.0, filmH = 42.0
     static let zoomY = 116.0, zoomH = 28.0
-    static let tiltY = 152.0, tiltH = 24.0
-    /// Privacy mask lane (Track 4), always present under 3D tilt.
-    static let maskY = 182.0, maskH = 24.0
-    static let markerCenterY = 164.0
+    /// Shared slot for the single currently expanded auxiliary track (3D tilt, mask, or camera).
+    static let auxY = 152.0, auxH = 24.0
+    static let tiltY = auxY, tiltH = auxH
+    static let maskY = auxY, maskH = auxH
+    static let cameraY = auxY, cameraH = auxH
+    static let cameraRowExtra = auxRowExtra
+    static let markerCenterY = 104.0
     /// Half the height of the tallest waveform bar in the clip's wave strip.
     static let waveHalf = 10.0
-    /// The camera lane sits under the mask lane and only exists when the project has a camera: the timeline then
-    /// grows by `cameraRowExtra`. Without a camera nothing changes.
-    static let cameraY = 212.0, cameraH = 24.0
-    static let cameraRowExtra = 30.0
     static let edgeGrab = 7.0
     static let minZoomDuration = 0.3
     static let minTiltDuration = 0.3
@@ -171,16 +178,23 @@ struct TimelineScene: Equatable {
     /// The camera lane: only when the project has a camera source (the lane is absent otherwise).
     var hasCamera = false
     var cameras: [CameraItem] = []
+    /// Which auxiliary lane (3D tilt, mask, camera) is currently expanded. Nil means all 3 are collapsed.
+    var activeAuxTrack: AuxiliaryTrack? = nil
 
-    /// How far the rows under the camera lane move down (0 without a camera).
-    var rowShift: Double { hasCamera ? TimelineMetrics.cameraRowExtra : 0 }
-    var height: Double { TimelineMetrics.height + rowShift }
+    /// Effective expanded auxiliary track (hides camera when project has no camera source).
+    var visibleAuxTrack: AuxiliaryTrack? {
+        guard let active = activeAuxTrack else { return nil }
+        if active == .camera && !hasCamera { return nil }
+        return active
+    }
+    var rowShift: Double { visibleAuxTrack != nil ? TimelineMetrics.auxRowExtra : 0 }
+    var height: Double { TimelineMetrics.compactHeight + rowShift }
     /// The wave strip at the bottom of the video row (mic and system audio mixed into one waveform).
     static var waveRect: (y: Double, h: Double) {
         (TimelineMetrics.clipY + TimelineMetrics.filmH, TimelineMetrics.clipH - TimelineMetrics.filmH)
     }
 
-    static func build(project p: Project, track: CursorTrack?) -> TimelineScene {
+    static func build(project p: Project, track: CursorTrack?, activeAuxTrack: AuxiliaryTrack? = nil) -> TimelineScene {
         let map = p.timeMap
         let clips = map.segments.map {
             ClipItem(id: $0.clipId, start: $0.timelineStart, end: $0.timelineEnd,
@@ -250,7 +264,7 @@ struct TimelineScene: Equatable {
             return CameraItem(id: c.id, pieces: spans.map { $0.timelineStart...$0.timelineEnd }, mode: c.mode)
         }
         return TimelineScene(duration: map.duration, clips: clips, cuts: cuts, zooms: zooms, tilts: tilts, masks: rawMasks, clicks: clicks, keys: keys,
-                             idle: idle, hasCamera: p.sources.camera != nil, cameras: cameras)
+                             idle: idle, hasCamera: p.sources.camera != nil, cameras: cameras, activeAuxTrack: activeAuxTrack)
     }
 
     // MARK: Hit testing
@@ -272,50 +286,51 @@ struct TimelineScene: Equatable {
             let t = v.time(forX: px)
             if t >= 0, t <= duration { return .zoomLane }
         }
-        if hasCamera, y >= TimelineMetrics.cameraY - 3, y <= TimelineMetrics.cameraY + TimelineMetrics.cameraH + 3 {
-            for c in cameras {
-                let a = v.x(c.start), b = v.x(c.end)
-                guard px >= a - TimelineMetrics.edgeGrab, px <= b + TimelineMetrics.edgeGrab else { continue }
-                let nearStart = abs(px - a) <= TimelineMetrics.edgeGrab, nearEnd = abs(px - b) <= TimelineMetrics.edgeGrab
-                if nearStart && nearEnd { return .cameraEdge(c.id, abs(px - a) <= abs(px - b) ? .start : .end) }
-                if nearStart { return .cameraEdge(c.id, .start) }
-                if nearEnd { return .cameraEdge(c.id, .end) }
-                if c.pieces.contains(where: { px >= v.x($0.lowerBound) && px <= v.x($0.upperBound) }) { return .cameraBody(c.id) }
-            }
-            let t = v.time(forX: px)
-            if t >= 0, t <= duration { return .cameraLane }
-        }
-        if y >= TimelineMetrics.maskY - 3, y <= TimelineMetrics.maskY + TimelineMetrics.maskH + 3 {
-            // Check from top-most / later items first so clicking an overlapping mask picks a predictable one.
-            for m in masks.reversed() {
-                if m.rowCount > 1 {
-                    let subH = TimelineMetrics.maskH / Double(m.rowCount)
-                    let rowTop = TimelineMetrics.maskY + Double(m.row) * subH
-                    if y < rowTop - 1 || y > rowTop + subH + 1 { continue }
+        if let aux = visibleAuxTrack, y >= TimelineMetrics.auxY - 3, y <= TimelineMetrics.auxY + TimelineMetrics.auxH + 3 {
+            switch aux {
+            case .mask:
+                // Check from top-most / later items first so clicking an overlapping mask picks a predictable one.
+                for m in masks.reversed() {
+                    if m.rowCount > 1 {
+                        let subH = TimelineMetrics.maskH / Double(m.rowCount)
+                        let rowTop = TimelineMetrics.maskY + Double(m.row) * subH
+                        if y < rowTop - 1 || y > rowTop + subH + 1 { continue }
+                    }
+                    let a = v.x(m.start), b = v.x(m.end)
+                    guard px >= a - TimelineMetrics.edgeGrab, px <= b + TimelineMetrics.edgeGrab else { continue }
+                    let nearStart = abs(px - a) <= TimelineMetrics.edgeGrab, nearEnd = abs(px - b) <= TimelineMetrics.edgeGrab
+                    if nearStart && nearEnd { return .maskEdge(m.id, abs(px - a) <= abs(px - b) ? .start : .end) }
+                    if nearStart { return .maskEdge(m.id, .start) }
+                    if nearEnd { return .maskEdge(m.id, .end) }
+                    if m.pieces.contains(where: { px >= v.x($0.lowerBound) && px <= v.x($0.upperBound) }) { return .maskBody(m.id) }
                 }
-                let a = v.x(m.start), b = v.x(m.end)
-                guard px >= a - TimelineMetrics.edgeGrab, px <= b + TimelineMetrics.edgeGrab else { continue }
-                let nearStart = abs(px - a) <= TimelineMetrics.edgeGrab, nearEnd = abs(px - b) <= TimelineMetrics.edgeGrab
-                if nearStart && nearEnd { return .maskEdge(m.id, abs(px - a) <= abs(px - b) ? .start : .end) }
-                if nearStart { return .maskEdge(m.id, .start) }
-                if nearEnd { return .maskEdge(m.id, .end) }
-                if m.pieces.contains(where: { px >= v.x($0.lowerBound) && px <= v.x($0.upperBound) }) { return .maskBody(m.id) }
+                let t = v.time(forX: px)
+                if t >= 0, t <= duration { return .maskLane }
+            case .tilt:
+                for t in tilts {
+                    let a = v.x(t.start), b = v.x(t.end)
+                    guard px >= a - TimelineMetrics.edgeGrab, px <= b + TimelineMetrics.edgeGrab else { continue }
+                    let nearStart = abs(px - a) <= TimelineMetrics.edgeGrab, nearEnd = abs(px - b) <= TimelineMetrics.edgeGrab
+                    if nearStart && nearEnd { return .tiltEdge(t.id, abs(px - a) <= abs(px - b) ? .start : .end) }
+                    if nearStart { return .tiltEdge(t.id, .start) }
+                    if nearEnd { return .tiltEdge(t.id, .end) }
+                    if t.pieces.contains(where: { px >= v.x($0.lowerBound) && px <= v.x($0.upperBound) }) { return .tiltBody(t.id) }
+                }
+                let t = v.time(forX: px)
+                if t >= 0, t <= duration { return .tiltLane }
+            case .camera:
+                for c in cameras {
+                    let a = v.x(c.start), b = v.x(c.end)
+                    guard px >= a - TimelineMetrics.edgeGrab, px <= b + TimelineMetrics.edgeGrab else { continue }
+                    let nearStart = abs(px - a) <= TimelineMetrics.edgeGrab, nearEnd = abs(px - b) <= TimelineMetrics.edgeGrab
+                    if nearStart && nearEnd { return .cameraEdge(c.id, abs(px - a) <= abs(px - b) ? .start : .end) }
+                    if nearStart { return .cameraEdge(c.id, .start) }
+                    if nearEnd { return .cameraEdge(c.id, .end) }
+                    if c.pieces.contains(where: { px >= v.x($0.lowerBound) && px <= v.x($0.upperBound) }) { return .cameraBody(c.id) }
+                }
+                let t = v.time(forX: px)
+                if t >= 0, t <= duration { return .cameraLane }
             }
-            let t = v.time(forX: px)
-            if t >= 0, t <= duration { return .maskLane }
-        }
-        if y >= TimelineMetrics.tiltY - 3, y <= TimelineMetrics.tiltY + TimelineMetrics.tiltH + 3 {
-            for t in tilts {
-                let a = v.x(t.start), b = v.x(t.end)
-                guard px >= a - TimelineMetrics.edgeGrab, px <= b + TimelineMetrics.edgeGrab else { continue }
-                let nearStart = abs(px - a) <= TimelineMetrics.edgeGrab, nearEnd = abs(px - b) <= TimelineMetrics.edgeGrab
-                if nearStart && nearEnd { return .tiltEdge(t.id, abs(px - a) <= abs(px - b) ? .start : .end) }
-                if nearStart { return .tiltEdge(t.id, .start) }
-                if nearEnd { return .tiltEdge(t.id, .end) }
-                if t.pieces.contains(where: { px >= v.x($0.lowerBound) && px <= v.x($0.upperBound) }) { return .tiltBody(t.id) }
-            }
-            let t = v.time(forX: px)
-            if t >= 0, t <= duration { return .tiltLane }
         }
         if y >= TimelineMetrics.clipY, y <= TimelineMetrics.clipY + TimelineMetrics.clipH {
             for (i, item) in idle.enumerated() {
@@ -559,7 +574,7 @@ struct TimelineScene: Equatable {
     static func addMaskOps(
         _ slot: ClosedRange<Double>,
         rect: [Double] = [0.35, 0.35, 0.30, 0.16],
-        style: MaskStyle = .mosaic,
+        style: MaskStyle = .blur,
         intensity: Double = MaskSegment.defaultIntensity
     ) -> [EditOp] {
         [.maskAdd(MaskAddOp(start: slot.lowerBound, end: slot.upperBound, rect: rect, style: style, intensity: intensity))]

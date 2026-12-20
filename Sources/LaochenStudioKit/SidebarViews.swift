@@ -896,10 +896,10 @@ struct MaskPanel: View {
                 let endText = spans.last.map { String(format: "%.1f s", $0.timelineEnd) } ?? String(format: "源 %.1f s", m.end)
 
                 ControlGroup {
-                    FieldHeader(title: "打码样式", value: m.style == .mosaic ? "马赛克" : "模糊")
+                    FieldHeader(title: "打码样式", value: m.style == .blur ? "模糊" : "马赛克")
                     CapsuleSegmented(items: [
-                        SegItem(id: MaskStyle.mosaic, title: "马赛克", symbol: "squareshape.split.2x2", accessibility: "马赛克"),
                         SegItem(id: MaskStyle.blur, title: "模糊", symbol: "aqi.medium", accessibility: "模糊"),
+                        SegItem(id: MaskStyle.mosaic, title: "马赛克", symbol: "squareshape.split.2x2", accessibility: "马赛克"),
                     ], selection: m.style) { style in
                         model.setMaskStyle(m.id, style)
                     }

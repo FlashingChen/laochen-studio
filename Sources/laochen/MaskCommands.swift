@@ -26,7 +26,7 @@ struct MaskCommand: ParsableCommand {
         @Argument(help: "Mask start.") var start: String
         @Argument(help: "Mask end.") var end: String
         @Option(name: .long, help: "Normalized screen rectangle as x,y,w,h (0...1).") var rect: String
-        @Option(name: .long, help: "Style: mosaic (default) or blur.") var style: String?
+        @Option(name: .long, help: "Style: blur (default) or mosaic.") var style: String?
         @Option(name: .long, help: "Strength from 0.05 to 1.0 (default 0.5).") var intensity: Double?
         @Flag(name: .long, help: "The times are source times.") var source = false
         func request() throws -> (method: String, params: JSONValue) {

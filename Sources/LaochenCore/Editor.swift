@@ -350,7 +350,7 @@ extension Project {
             start: start,
             end: end,
             rect: o.rect,
-            style: o.style ?? .mosaic,
+            style: o.style ?? .blur,
             intensity: o.intensity ?? MaskSegment.defaultIntensity
         )
         masks.append(m)

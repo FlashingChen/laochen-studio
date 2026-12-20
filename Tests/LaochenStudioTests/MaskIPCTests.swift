@@ -87,4 +87,41 @@ final class MaskIPCTests: XCTestCase {
         _ = try p.apply(resizeOps[0])
         XCTAssertEqual(p.masks.first { $0.id == "m2" }?.end, 15)
     }
+
+    func testExclusiveAuxTrackTogglesAndDynamicHeight() throws {
+        var p = Project.make(name: "Aux", size: [1920, 1080], fps: 60, duration: 20)
+        p.sources.camera = CameraSource(file: "camera.mov", size: [1280, 720], fps: 30)
+        let collapsed = TimelineScene.build(project: p, track: nil)
+        XCTAssertNil(collapsed.visibleAuxTrack)
+        XCTAssertEqual(collapsed.height, TimelineMetrics.compactHeight)
+
+        let withTilt = TimelineScene.build(project: p, track: nil, activeAuxTrack: .tilt)
+        XCTAssertEqual(withTilt.visibleAuxTrack, .tilt)
+        XCTAssertEqual(withTilt.height, TimelineMetrics.compactHeight + TimelineMetrics.auxRowExtra)
+
+        let withMask = TimelineScene.build(project: p, track: nil, activeAuxTrack: .mask)
+        XCTAssertEqual(withMask.visibleAuxTrack, .mask)
+        XCTAssertEqual(withMask.height, TimelineMetrics.compactHeight + TimelineMetrics.auxRowExtra)
+
+        let withCamera = TimelineScene.build(project: p, track: nil, activeAuxTrack: .camera)
+        XCTAssertEqual(withCamera.visibleAuxTrack, .camera)
+        XCTAssertEqual(withCamera.height, TimelineMetrics.compactHeight + TimelineMetrics.auxRowExtra)
+
+        // EditorModel exclusivity and toggle-off
+        let host = AppModel()
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("laochen-aux-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let pkgURL = dir.appendingPathComponent("Aux.laochen")
+        let session = try ProjectPackage.create(at: pkgURL, project: p)
+        let editor = EditorModel(session: try host.open(path: session.url.path), host: host)
+        XCTAssertNil(editor.activeAuxTrack)
+        XCTAssertFalse(editor.hasVisibleAuxTrack)
+        editor.toggleAuxTrack(.tilt)
+        XCTAssertEqual(editor.activeAuxTrack, .tilt)
+        editor.toggleAuxTrack(.mask)
+        XCTAssertEqual(editor.activeAuxTrack, .mask, "opening mask must close tilt")
+        editor.toggleAuxTrack(.mask)
+        XCTAssertNil(editor.activeAuxTrack, "clicking open track collapses all")
+    }
 }

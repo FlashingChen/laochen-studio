@@ -163,9 +163,9 @@ final class TimelineCanvasView: NSView {
     private var snapGuide: Double? { didSet { if snapGuide != oldValue { positionGuide() } } }
     /// The segment under the pointer: a little stronger, with its grips showing.
     private var hoverSegment: String? { didSet { if hoverSegment != oldValue { setNeedsDisplay(lanesRect) } } }
-    /// The zoom lane down to the camera lane: what hover feedback redraws (not the filmstrip or the waveforms).
+    /// The zoom lane down to the active auxiliary lane: what hover feedback redraws (not the filmstrip or the waveforms).
     private var lanesRect: CGRect {
-        let bottom = scene.hasCamera ? TimelineMetrics.cameraY + TimelineMetrics.cameraH + 4 : TimelineMetrics.maskY + TimelineMetrics.maskH + 4
+        let bottom = scene.visibleAuxTrack != nil ? TimelineMetrics.auxY + TimelineMetrics.auxH + 4 : TimelineMetrics.zoomY + TimelineMetrics.zoomH + 4
         return CGRect(x: 0, y: TimelineMetrics.zoomY - 3, width: bounds.width, height: bottom - TimelineMetrics.zoomY + 3)
     }
     /// A camera, tilt or mask edge was pressed and then dragged (a plain press must not commit anything).
@@ -388,9 +388,12 @@ final class TimelineCanvasView: NSView {
         }
         drawLanes(ctx, v)
         drawZooms(ctx, v)
-        drawTilts(ctx, v)
-        drawMasks(ctx, v)
-        drawCameras(ctx, v)
+        switch scene.visibleAuxTrack {
+        case .tilt: drawTilts(ctx, v)
+        case .mask: drawMasks(ctx, v)
+        case .camera: drawCameras(ctx, v)
+        case nil: break
+        }
         drawGhosts(ctx, v)
         drawMarkers(ctx, v)
         if dirtyRect.intersects(waveformRect) {
@@ -527,11 +530,14 @@ final class TimelineCanvasView: NSView {
         var rows: [(icon: String, name: String, count: Int?, y: CGFloat)] = [
             ("film", "视频", nil, CGFloat(TimelineMetrics.clipY + TimelineMetrics.clipH / 2)),
             ("plus.magnifyingglass", "缩放", scene.zooms.count, CGFloat(TimelineMetrics.zoomY + TimelineMetrics.zoomH / 2)),
-            ("cube", "3D 倾斜", scene.tilts.count, CGFloat(TimelineMetrics.tiltY + TimelineMetrics.tiltH / 2)),
-            ("eye.slash", "打码", scene.masks.count, CGFloat(TimelineMetrics.maskY + TimelineMetrics.maskH / 2)),
         ]
-        if scene.hasCamera {
-            rows.append(("video", "摄像头", scene.cameras.count, CGFloat(TimelineMetrics.cameraY + TimelineMetrics.cameraH / 2)))
+        if let aux = scene.visibleAuxTrack {
+            let cy = CGFloat(TimelineMetrics.auxY + TimelineMetrics.auxH / 2)
+            switch aux {
+            case .tilt: rows.append(("cube", "3D 倾斜", scene.tilts.count, cy))
+            case .mask: rows.append(("eye.slash", "打码", scene.masks.count, cy))
+            case .camera: rows.append(("video", "摄像头", scene.cameras.count, cy))
+            }
         }
         for row in rows {
             drawIcon(row.icon, centerY: row.y, centerX: 26, size: 12, color: Self.muted)
@@ -688,8 +694,8 @@ final class TimelineCanvasView: NSView {
     private func drawLanes(_ ctx: CGContext, _ v: TimelineViewport) {
         guard v.duration > 0 else { return }
         let x0 = CGFloat(v.x(0)), x1 = CGFloat(v.x(v.duration))
-        var lanes = [(TimelineMetrics.zoomY, TimelineMetrics.zoomH), (TimelineMetrics.tiltY, TimelineMetrics.tiltH), (TimelineMetrics.maskY, TimelineMetrics.maskH)]
-        if scene.hasCamera { lanes.append((TimelineMetrics.cameraY, TimelineMetrics.cameraH)) }
+        var lanes = [(TimelineMetrics.zoomY, TimelineMetrics.zoomH)]
+        if scene.visibleAuxTrack != nil { lanes.append((TimelineMetrics.auxY, TimelineMetrics.auxH)) }
         ctx.setFillColor(Self.lane.cgColor)
         for (y, h) in lanes {
             ctx.addPath(roundedPath(CGRect(x: x0, y: CGFloat(y), width: x1 - x0, height: CGFloat(h)), radius: CGFloat(h) / 2))
@@ -1055,7 +1061,7 @@ final class TimelineCanvasView: NSView {
             menu.addItem(ClosureMenuItem(title: "删除 3D 片段") { [weak self] in self?.actions.removeTilt(id) })
         case .maskBody(let id), .maskEdge(let id, _):
             let style = scene.masks.first { $0.id == id }?.style
-            for (title, st) in [("马赛克", MaskStyle.mosaic), ("模糊", MaskStyle.blur)] {
+            for (title, st) in [("模糊", MaskStyle.blur), ("马赛克", MaskStyle.mosaic)] {
                 let item = ClosureMenuItem(title: title) { [weak self] in self?.actions.setMaskStyle(id, st) }
                 item.state = style == st ? .on : .off
                 menu.addItem(item)
@@ -1397,7 +1403,9 @@ struct TimelineRepresentable: NSViewRepresentable {
     }
 
     func updateNSView(_ v: TimelineCanvasView, context: Context) {
-        v.scene = model.scene
+        var updatedScene = model.scene
+        updatedScene.activeAuxTrack = model.activeAuxTrack
+        v.scene = updatedScene
         v.selection = model.selection
         v.selectedZoomId = model.selectedZoomId
         v.selectedTiltId = model.selectedTiltId

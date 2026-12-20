@@ -281,7 +281,7 @@ public struct TiltSegment: Codable, Equatable, Sendable {
 // MARK: - Masks (privacy redaction)
 
 public enum MaskStyle: String, Codable, CaseIterable, Sendable {
-    case mosaic, blur
+    case blur, mosaic
 }
 
 /// A privacy mask anchored to source time and normalized screen coordinates (`[x, y, w, h]` in `0...1`).
@@ -289,6 +289,7 @@ public enum MaskStyle: String, Codable, CaseIterable, Sendable {
 public struct MaskSegment: Codable, Equatable, Sendable {
     public static let defaultIntensity = 0.5
     public static let intensityRange = 0.05...1.0
+    public static let defaultFadeDuration = 0.22
 
     public var id: String
     /// Source time.
@@ -306,7 +307,7 @@ public struct MaskSegment: Codable, Equatable, Sendable {
         start: Double,
         end: Double,
         rect: [Double],
-        style: MaskStyle = .mosaic,
+        style: MaskStyle = .blur,
         intensity: Double = MaskSegment.defaultIntensity
     ) {
         self.id = id
@@ -325,8 +326,23 @@ public struct MaskSegment: Codable, Equatable, Sendable {
         start = try c.decode(Double.self, forKey: .start)
         end = try c.decode(Double.self, forKey: .end)
         rect = try c.decode([Double].self, forKey: .rect)
-        style = try c.decodeIfPresent(MaskStyle.self, forKey: .style) ?? .mosaic
+        style = try c.decodeIfPresent(MaskStyle.self, forKey: .style) ?? .blur
         intensity = try c.decodeIfPresent(Double.self, forKey: .intensity) ?? Self.defaultIntensity
+    }
+
+    /// Smooth fade-in/out opacity (`0...1`) at `sourceTime`, clamping fade duration to at most 45% of segment length.
+    public func opacity(atSourceTime t: Double, fadeDuration: Double = MaskSegment.defaultFadeDuration) -> Double {
+        let duration = end - start
+        guard duration > 0, t >= start - 1e-9, t <= end + 1e-9 else { return 0 }
+        let fade = min(max(fadeDuration, 0), duration * 0.45)
+        guard fade > 1e-6 else { return 1 }
+        func smoothstep(_ u: Double) -> Double {
+            let x = min(max(u, 0), 1)
+            return x * x * (3 - 2 * x)
+        }
+        let fadeIn = smoothstep((t - start) / fade)
+        let fadeOut = smoothstep((end - t) / fade)
+        return min(fadeIn, fadeOut)
     }
 }
 

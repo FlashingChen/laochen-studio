@@ -122,6 +122,35 @@ final class MaskRenderTests: XCTestCase {
         XCTAssertLessThan(outsideBlurDiff, 1.0, "blur must not bleed outside rect")
     }
 
+    func testFadeInOutSmoothlyTransitionsRenderedPixels() async throws {
+        try XCTSkipIf(MetalContext.shared == nil, "no Metal device")
+        let (pkg, base) = try makeProjectAndPackage(masks: [])
+        let renderer = try await ProjectRenderer.open(project: base, packageURL: pkg, cursorTrack: nil)
+        let (unmasked, _) = try renderer.renderBGRA(timelineTime: 1.0, canvas: canvas)
+
+        var p = base
+        p.masks = [MaskSegment(id: "m1", start: 0.2, end: 1.8, rect: [0.2, 0.2, 0.6, 0.6], style: .blur, intensity: 0.5)]
+        renderer.update(project: p, cursorTrack: nil)
+
+        // Mid fade-in (0.2 + 0.11 = 0.31s), steady middle (1.0s), mid fade-out (1.8 - 0.11 = 1.69s)
+        let (fadeInBytes, fadeInDesc) = try renderer.renderBGRA(timelineTime: 0.31, canvas: canvas)
+        let (midBytes, midDesc) = try renderer.renderBGRA(timelineTime: 1.0, canvas: canvas)
+        let (fadeOutBytes, fadeOutDesc) = try renderer.renderBGRA(timelineTime: 1.69, canvas: canvas)
+
+        XCTAssertEqual(fadeInDesc.masks.first?.opacity ?? -1, 0.5, accuracy: 0.08)
+        XCTAssertEqual(midDesc.masks.first?.opacity ?? -1, 1.0, accuracy: 1e-4)
+        XCTAssertEqual(fadeOutDesc.masks.first?.opacity ?? -1, 0.5, accuracy: 0.08)
+
+        let roi = (80, 50, 240, 130)
+        let diffFadeIn = meanAbsDiff(unmasked, fadeInBytes, width: canvas.width, rect: roi)
+        let diffMid = meanAbsDiff(unmasked, midBytes, width: canvas.width, rect: roi)
+        let diffFadeOut = meanAbsDiff(unmasked, fadeOutBytes, width: canvas.width, rect: roi)
+        XCTAssertGreaterThan(diffFadeIn, 5.0)
+        XCTAssertGreaterThan(diffFadeOut, 5.0)
+        XCTAssertGreaterThan(diffMid, diffFadeIn, "full-strength middle must differ more than mid fade-in")
+        XCTAssertGreaterThan(diffMid, diffFadeOut, "full-strength middle must differ more than mid fade-out")
+    }
+
     func testMaskRemainsLockedUnderZoomAndTilt() async throws {
         try XCTSkipIf(MetalContext.shared == nil, "no Metal device")
         let mask = MaskSegment(id: "m1", start: 0, end: 2, rect: [0.25, 0.25, 0.5, 0.5], style: .blur, intensity: 0.9)

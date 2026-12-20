@@ -31,7 +31,7 @@ enum ShaderSource {
 
     struct MaskData {
         float4 rect;       // normalized screen (x, y, w, h)
-        float4 params;     // x: style (0 mosaic, 1 blur), y: intensity (0.05..1)
+        float4 params;     // x: style (0 mosaic, 1 blur), y: intensity (0.05..1), z: opacity (0..1)
     };
 
     struct InvMat { float4 r0; float4 r1; float4 r2; };   // canvas px -> card-local px (rows, xyz used)
@@ -119,63 +119,84 @@ enum ShaderSource {
     }
 
     // Samples the screen texture in normalized UV space with privacy masks applied BEFORE zoom/tilt transforms.
+    // Supports rounded corners, soft SDF feathering, smooth fade-in/out opacity, and overlapping masks.
     float3 sampleMaskedScreen(texture2d<float> screen, sampler smp, float2 uc, float2 srcSize,
                               constant MaskData* masks, int maskCount, bool taps4, float2 ddx, float2 ddy) {
-        int hit = -1;
+        float3 baseColor;
+        if (taps4) {
+            baseColor  = toLinear(screen.sample(smp, uc + ddx * -0.375 + ddy * -0.125).rgb);
+            baseColor += toLinear(screen.sample(smp, uc + ddx *  0.125 + ddy * -0.375).rgb);
+            baseColor += toLinear(screen.sample(smp, uc + ddx *  0.375 + ddy *  0.125).rgb);
+            baseColor += toLinear(screen.sample(smp, uc + ddx * -0.125 + ddy *  0.375).rgb);
+            baseColor *= 0.25;
+        } else {
+            baseColor = toLinear(screen.sample(smp, uc).rgb);
+        }
+
+        if (maskCount <= 0) { return baseColor; }
+
+        float2 safeSize = max(srcSize, float2(1.0));
+        float2 halfTexel = 0.5 / safeSize;
+        float3 result = baseColor;
+
         for (int m = 0; m < maskCount; m++) {
             float4 r = masks[m].rect;
-            if (uc.x >= r.x && uc.x <= r.x + r.z && uc.y >= r.y && uc.y <= r.y + r.w) {
-                hit = m;
-            }
-        }
-        if (hit < 0) {
-            if (taps4) {
-                float3 s;
-                s  = toLinear(screen.sample(smp, uc + ddx * -0.375 + ddy * -0.125).rgb);
-                s += toLinear(screen.sample(smp, uc + ddx *  0.125 + ddy * -0.375).rgb);
-                s += toLinear(screen.sample(smp, uc + ddx *  0.375 + ddy *  0.125).rgb);
-                s += toLinear(screen.sample(smp, uc + ddx * -0.125 + ddy *  0.375).rgb);
-                return s * 0.25;
-            }
-            return toLinear(screen.sample(smp, uc).rgb);
-        }
+            float opacity = clamp(masks[m].params.z, 0.0, 1.0);
+            if (opacity <= 1.0e-4) { continue; }
+            if (uc.x < r.x || uc.x > r.x + r.z || uc.y < r.y || uc.y > r.y + r.w) { continue; }
 
-        float4 r = masks[hit].rect;
-        float2 safeSize = max(srcSize, float2(1.0));
-        float2 rMin = r.xy;
-        float2 rMax = r.xy + r.zw;
-        float2 halfTexel = 0.5 / safeSize;
-        float2 mid = 0.5 * (rMin + rMax);
-        float2 lo = min(rMin + halfTexel, mid);
-        float2 hi = max(rMax - halfTexel, mid);
-        int style = int(masks[hit].params.x + 0.5);
-        float intensity = clamp(masks[hit].params.y, 0.0, 1.0);
+            float2 rectPx = r.zw * safeSize;
+            float2 halfPx = 0.5 * rectPx;
+            float minHalf = max(min(halfPx.x, halfPx.y), 1.0);
+            float2 centerUV = r.xy + 0.5 * r.zw;
+            float2 localPx = (uc - centerUV) * safeSize;
+            int style = int(masks[m].params.x + 0.5);
+            float intensity = clamp(masks[m].params.y, 0.0, 1.0);
 
-        if (style == 0) {
-            // Mosaic: quantize into square pixel blocks clipped strictly inside the mask rect.
-            float blockPx = mix(6.0, 64.0, intensity);
-            float2 cell = blockPx / safeSize;
-            float2 blockIdx = floor((uc - rMin) / max(cell, float2(1.0e-5)));
-            float2 blockUV = clamp(rMin + (blockIdx + 0.5) * cell, lo, hi);
-            return toLinear(screen.sample(smp, blockUV).rgb);
-        } else {
-            // Blur: 7x7 Gaussian kernel clipped strictly inside the mask rect (no bleeding outside).
-            float radiusPx = mix(4.0, 28.0, intensity);
-            float2 stepUV = (radiusPx / 3.0) / safeSize;
-            const float w[7] = { 0.030, 0.105, 0.222, 0.286, 0.222, 0.105, 0.030 };
-            float3 sum = float3(0.0);
-            float wSum = 0.0;
-            for (int oy = -3; oy <= 3; oy++) {
-                float wy = w[oy + 3];
-                for (int ox = -3; ox <= 3; ox++) {
-                    float ww = wy * w[ox + 3];
-                    float2 suv = clamp(uc + float2(float(ox), float(oy)) * stepUV, lo, hi);
-                    sum += toLinear(screen.sample(smp, suv).rgb) * ww;
-                    wSum += ww;
+            float cornerPx = clamp(minHalf * 0.28, 3.0, 14.0);
+            float sd = sdRoundRect(localPx, halfPx, cornerPx);
+            float featherPx = (style == 0) ? 1.5 : clamp(minHalf * 0.14, 3.0, 6.0);
+            float maskAlpha = (1.0 - smoothstep(-featherPx, 0.5, sd)) * opacity;
+            if (maskAlpha <= 1.0e-4) { continue; }
+
+            float2 rMin = r.xy;
+            float2 rMax = r.xy + r.zw;
+            float2 mid = centerUV;
+            float2 lo = min(rMin + halfTexel, mid);
+            float2 hi = max(rMax - halfTexel, mid);
+
+            float3 redacted;
+            if (style == 0) {
+                // Mosaic: crisp square pixel blocks clipped strictly inside the mask rect.
+                float blockPx = mix(6.0, 64.0, intensity);
+                float2 cell = blockPx / safeSize;
+                float2 blockIdx = floor((uc - rMin) / max(cell, float2(1.0e-5)));
+                float2 blockUV = clamp(rMin + (blockIdx + 0.5) * cell, lo, hi);
+                redacted = toLinear(screen.sample(smp, blockUV).rgb);
+            } else {
+                // Smooth isotropic frosted blur (37-tap golden-angle Gaussian disk) clipped strictly inside the rect.
+                // At default intensity 0.5, radius is ~32 px for clean text/secret redaction with zero grid aliasing.
+                float radiusPx = mix(12.0, 52.0, intensity);
+                float2 radiusUV = radiusPx / safeSize;
+                float3 sum = toLinear(screen.sample(smp, clamp(uc, lo, hi)).rgb);
+                float wSum = 1.0;
+                const float goldenAngle = 2.39996323;
+                const int taps = 36;
+                for (int i = 1; i <= taps; i++) {
+                    float t = float(i) / float(taps);
+                    float rNorm = sqrt(t);
+                    float angle = float(i) * goldenAngle;
+                    float2 offset = float2(cos(angle), sin(angle)) * (rNorm * radiusUV);
+                    float w = exp(-2.4 * rNorm * rNorm);
+                    float2 suv = clamp(uc + offset, lo, hi);
+                    sum += toLinear(screen.sample(smp, suv).rgb) * w;
+                    wSum += w;
                 }
+                redacted = sum / max(wSum, 1.0e-5);
             }
-            return sum / max(wSum, 1.0e-5);
+            result = mix(result, redacted, maskAlpha);
         }
+        return result;
     }
 
     fragment float4 sceneFS(VOut in [[stage_in]],

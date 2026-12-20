@@ -11,6 +11,7 @@ English · [简体中文](README.zh-CN.md)
 [![macOS 15+](https://img.shields.io/badge/macOS-15%2B-000000?style=flat-square&logo=apple&logoColor=white)](#quick-start)
 [![Swift 6](https://img.shields.io/badge/Swift-6-F05138?style=flat-square&logo=swift&logoColor=white)](#quick-start)
 [![Metal](https://img.shields.io/badge/Renderer-Metal-5E5CE6?style=flat-square)](#architecture)
+[![v0.6.0](https://img.shields.io/badge/v0.6.0-6.8%20MB%20DMG-34C759?style=flat-square)](#quick-start)
 [![MIT License](https://img.shields.io/badge/License-MIT-007AFF?style=flat-square)](LICENSE)
 
 <br />
@@ -20,6 +21,15 @@ English · [简体中文](README.zh-CN.md)
 <sub>15-second demo driven end to end by <code>laochen act</code> (cursor, typing, scrolling), auto-zoomed, and exported directly to GIF via native Metal — zero manual intervention, no ffmpeg.</sub>
 
 </div>
+
+---
+
+**What's New in v0.6.0**
+
+- **Privacy redaction that never drifts:** Box an API key, email, or DM to soften it with blur (or mosaic) and gentle fades—it even tracks moving or scrolling content. Stays locked in place through zooms and 3D tilts, across screenshots and exports.
+- **AI records your demo, only after you say yes:** Before touching your mouse, a small top-right prompt tells you how long the run will take and waits for your click to allow (never captured in the video). Press `Esc` anytime to stop immediately; when tied to a window, it stops automatically if the window moves.
+- **Under 7 MB native Mac app — 4K and GIF built in:** No Electron bloat—the installer is just 6.8 MB. Export MP4 or GIF straight from the app without ffmpeg, and cancelling or failing never deletes an existing video.
+- **No API keys — bring the AI you already use:** Works with Claude Code, Codex, Antigravity, and Orca on the exact same project and undo history. One click in the menu bar (`Laochen Studio → 安装命令行工具 (laochen)…`) sets up the CLI.
 
 ---
 
@@ -58,7 +68,7 @@ EOF
 laochen record stop --json
 ```
 
-Supported `act` actions: `move`, `click`, `doubleClick`, `rightClick`, `drag`, `scroll`, `type`, `key`, `wait` (single-step subcommands like `laochen act click` and `laochen act scroll` are also available).
+Supported `act` actions: `move`, `click`, `doubleClick`, `rightClick`, `drag`, `scroll`, `type`, `key`, `wait` (single-step subcommands like `laochen act click` and `laochen act scroll` are also available). Pass `--window` to use window-relative coordinates with automatic 24 pt drift abort; every run shows a non-captured top-right approval HUD (mouse click to allow, 60 s auto-cancel, `Esc` aborts within 50 ms).
 
 ### 2. Native Metal GIF Export & Layered Visual Inspection
 Generate animated GIFs directly from the same deterministic Metal renderer used by live preview and MP4 export — no `ffmpeg` pipeline required. Agents can inspect an entire timeline or extract clean screenshots in a single call.
@@ -73,13 +83,13 @@ laochen render --frames auto --out /tmp/grid.jpg --json
 laochen render --from 0 --to 18 --every 3 --layer clean --out /tmp/sheet.jpg --json
 laochen render --frame 6.5 --source --layer cursor --width 1280 --out /tmp/check.png --json
 
-# Export native Metal GIF (width 160-1920, fps 1-30, single aspect)
+# Export native Metal GIF (width 160-1920, fps 1-30, single aspect; supports --no-wait / status / cancel)
 laochen export --format gif --range 0 18 --fps 12 --width 900 --layer composed --out /tmp/demo.gif --json
 ```
 
-Render layers (`--layer`): `composed` (full output with backdrop, zoom, tilt, webcam, cursor), `cursor` (clean screen + vector cursor & click ripples), and `clean` (raw screen frame).
+Render layers (`--layer`): `composed` (full output with backdrop, zoom, tilt, webcam, cursor), `cursor` (clean screen + vector cursor & click ripples), and `clean` (raw screen frame). Privacy masks apply to all three layers.
 
-### 3. Single Write Path over Unix Socket IPC (52 Methods)
+### 3. Single Write Path over Unix Socket IPC (56 Methods)
 Every edit — GUI drag, Inspector control, Assistant prompt, or CLI call — flows through `LaochenStudio.app` over a local Unix socket (`~/Library/Application Support/LaochenStudio/laochen.sock`). Humans and agents are equal clients sharing one `⌘Z` undo stack (`LAOCHEN_AUTHOR=user|agent|cli`), named checkpoints, and atomic batch edits via `laochen apply -` (stdin JSON, with `--dry-run` validation).
 
 ### 4. Bidirectional Source-to-Timeline `TimeMap`
@@ -101,7 +111,8 @@ Everything else you expect from a native macOS recorder stays out of the way and
 - **Auto-zoom, cursor & idle compression**: Click/typing activity clusters into critically damped spring camera moves (auto-follow or manual framing); vector cursor redraw with click ripples/pulses; automatic idle speed-up (`8×`) or cut via `laochen edit idle`.
 - **3D tilt segments**: Non-overlapping source-time 3D motion segments (`rotateX/Y/Z`, perspective, scale, X/Y offset) with adjacent-segment blending.
 - **Webcam & styling**: Rounded PiP, `full`, and `hidden` camera segments with border and shrink-on-zoom; solid, OKLab gradient, bundled, or macOS desktop wallpapers with remembered defaults.
-- **Multi-aspect hardware export**: One `export.start` job renders `source`, `16:9`, `4:3`, `1:1`, `3:4`, and `9:16` via VideoToolbox H.264/HEVC up to 4K 120 fps, with pitch-preserved audio stretching up to `2×`.
+- **Privacy masks that stay put**: Blur (default) or mosaic redactions with smooth fade-in/out that can follow moving content; stays locked through zooms and 3D tilts across screenshots and exports (`--end-rect` / `--keyframes` available via CLI).
+- **Multi-aspect export**: Export `source`, `16:9`, `4:3`, `1:1`, `3:4`, and `9:16` up to 4K 120 fps, or animated GIF directly from the app and CLI—existing files are never deleted if an export is cancelled or fails.
 - **Logical project library**: Group, rename, duplicate (APFS clone), and trash `.laochen` packages via UI or `laochen project batch` without moving files on disk.
 
 <div align="center">
@@ -119,7 +130,7 @@ Everything else you expect from a native macOS recorder stays out of the way and
 ```mermaid
 flowchart LR
     Human["Human (SwiftUI / AppKit UI)"] --> Host
-    Agent["AI Agent (Claude Code · Codex · Antigravity · Orca)"] -->|"Unix Socket JSON IPC (52 methods)"| Host
+    Agent["AI Agent (Claude Code · Codex · Antigravity · Orca)"] -->|"Unix Socket JSON IPC (56 methods)"| Host
 
     subgraph Host["LaochenStudio.app Host Process"]
         direction TB
@@ -145,11 +156,15 @@ flowchart LR
 
 **Requirements:** macOS 15+, Xcode / Swift 6 toolchain (or download the prebuilt DMG/ZIP from Releases).
 
-**Prebuilt Release:** GitHub Release builds are ad-hoc signed and not Apple-notarized yet. On first launch, if Gatekeeper warns that the app can't be verified or is damaged, clear quarantine once (or click **Open Anyway** in System Settings → Privacy & Security):
+**Prebuilt Release:** The `v0.6.0` arm64 release is **~6.8 MB DMG / 6.1 MB ZIP**. GitHub Release builds are ad-hoc signed and not Apple-notarized yet. On first launch, if Gatekeeper warns that the app can't be verified or is damaged, clear quarantine once (or click **Open Anyway** in System Settings → Privacy & Security):
 
 ```sh
 xattr -cr /Applications/LaochenStudio.app
-# Drag LaochenStudio.app and laochen into /Applications, then expose the CLI:
+```
+
+**Install the `laochen` CLI (recommended):** Launch `LaochenStudio.app` and choose **`Laochen Studio → 安装命令行工具 (laochen)…`** from the menu bar to link the CLI automatically. Manual fallback:
+
+```sh
 ln -sf /Applications/laochen /usr/local/bin/laochen   # or /opt/homebrew/bin/laochen
 ```
 
@@ -184,9 +199,8 @@ Recording and `laochen act` run inside `LaochenStudio.app`, so TCC grants belong
 After granting permissions, run `build/laochen app quit` once so they take effect. `scripts/build-app.sh` picks a valid **Apple Development** or **Developer ID Application** identity from your keychain so grants survive rebuilds (ad-hoc fallback causes re-prompts on every rebuild).
 
 Current limitations to know before automating:
-- `laochen act` posts global screen-point coordinates (read window bounds from `record list-targets --json`) and has no abort hotkey yet; keep the target window fixed and focused.
-- `export --format gif` runs synchronously over the IPC socket (`120 s` default timeout) without progress streaming or cancel support; keep GIFs concise (e.g. `--width 900 --fps 12`, 15–20 s).
 - `GifExporter` currently uses ImageIO's default GIF palette quantization, so subtle gradients can band compared to the 4K HEVC MP4 export.
+- When running `laochen act` without `--window`, coordinates are global screen points (read window bounds from `record list-targets --json`) and there is no drift check.
 
 </details>
 
@@ -202,7 +216,7 @@ laochen-studio/
 │   ├── LaochenCapture/     # ScreenCaptureKit, ActionRunner, webcam/audio writers, cursor tap, TCC
 │   ├── LaochenRender/      # Pure FrameComposer, CameraPath, TiltTrack, Metal renderer, GifExporter
 │   ├── LaochenIPC/         # Codable newline-delimited JSON protocol over Unix socket
-│   ├── LaochenStudioKit/   # Host session, IPC router (52 methods), SwiftUI/AppKit UI & HUD
+│   ├── LaochenStudioKit/   # Host session, IPC router (56 methods), SwiftUI/AppKit UI & HUD
 │   ├── LaochenStudio/      # App entry point
 │   └── laochen/            # Thin CLI client (swift-argument-parser)
 ├── Tests/                  # Core, IPC, Capture, Render, Studio test suites

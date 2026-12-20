@@ -12,6 +12,7 @@
 [![macOS 15+](https://img.shields.io/badge/macOS-15%2B-000000?style=flat-square&logo=apple&logoColor=white)](#快速开始)
 [![Swift 6](https://img.shields.io/badge/Swift-6-F05138?style=flat-square&logo=swift&logoColor=white)](#快速开始)
 [![Metal](https://img.shields.io/badge/Renderer-Metal-5E5CE6?style=flat-square)](#架构设计)
+[![v0.6.0](https://img.shields.io/badge/v0.6.0-6.8%20MB%20DMG-34C759?style=flat-square)](#快速开始)
 [![MIT License](https://img.shields.io/badge/License-MIT-007AFF?style=flat-square)](LICENSE)
 
 <br />
@@ -21,6 +22,15 @@
 <sub>这段 15 秒 Demo 完全由 <code>laochen act</code> 驱动光标、输入与滚动，自动缩放并直接用原生 Metal 导出 GIF——零人工干预、无 ffmpeg。</sub>
 
 </div>
+
+---
+
+**v0.6.0 亮点**
+
+- **隐私打码不露底：** 框住 API Key、邮箱或私信柔和糊掉（也支持马赛克），柔和淡入淡出，还能跟着滚动或移动的画面走；镜头怎么放大或 3D 倾斜都不会偏，截图和导出全都保护到位。
+- **AI 替你录 Demo，你点头才动手：** 接管鼠标前先在右上角告诉你预计要多久，必须亲手点「允许接管」才开跑（弹窗绝不进画面），中途随时按 `Esc` 立刻叫停；绑好目标窗口后，窗口移位自动停手不乱点。
+- **不到 7 MB 的轻量原生 Mac 工具，4K 和 GIF 直接出：** 不套 Electron 壳子，安装包只有 6.8 MB；在界面里就能直接切 MP4 或 GIF 导出，不用装 ffmpeg，取消或失败也不会删掉原有好视频。
+- **不收 API Key，直接用你手头的 AI：** 接上 Claude Code、Codex、Antigravity 或 Orca，人和 AI 共享同一份工程与撤销记录；菜单栏点一下（`Laochen Studio → 安装命令行工具 (laochen)…`）就能装好命令行工具。
 
 ---
 
@@ -59,7 +69,7 @@ EOF
 laochen record stop --json
 ```
 
-支持的 `action`：`move`、`click`、`doubleClick`、`rightClick`、`drag`、`scroll`、`type`、`key`、`wait`（也提供单步子命令如 `laochen act click`、`laochen act scroll`）。
+支持的 `action`：`move`、`click`、`doubleClick`、`rightClick`、`drag`、`scroll`、`type`、`key`、`wait`（也提供单步子命令如 `laochen act click`、`laochen act scroll`）。传入 `--window` 可使用窗口相对坐标并启用 24 pt 漂移中止；每次执行前都会弹出不入画的右上角审批浮窗（鼠标点击「允许接管」，60 秒自动取消，执行中按 `Esc` 可在 50 ms 内中止）。
 
 ### 2. 原生 Metal GIF 导出与分层抽帧检查
 直接复用与实时预览、MP4 导出完全一致的 Metal 渲染器生成动画 GIF，**无需 ffmpeg**。同时提供一次调用即可看清全片或提取干净截图的工具链：
@@ -74,13 +84,13 @@ laochen render --frames auto --out /tmp/grid.jpg --json
 laochen render --from 0 --to 18 --every 3 --layer clean --out /tmp/sheet.jpg --json
 laochen render --frame 6.5 --source --layer cursor --width 1280 --out /tmp/check.png --json
 
-# 导出原生 Metal GIF（width 160-1920，fps 1-30，单画幅）
+# 导出原生 Metal GIF（width 160-1920，fps 1-30，单画幅；支持 --no-wait / status / cancel）
 laochen export --format gif --range 0 18 --fps 12 --width 900 --layer composed --out /tmp/demo.gif --json
 ```
 
-渲染分层（`--layer`）：`composed`（完整成片效果）、`cursor`（纯净画面 + 矢量光标与点击波纹）、`clean`（原始录屏帧，无背景/缩放/倾斜/光标）。
+渲染分层（`--layer`）：`composed`（完整成片效果）、`cursor`（纯净画面 + 矢量光标与点击波纹）、`clean`（原始录屏帧，无背景/缩放/倾斜/光标）。隐私打码在三层均生效。
 
-### 3. 单写路径 Unix Socket IPC（52 个方法）
+### 3. 单写路径 Unix Socket IPC（56 个方法）
 无论是 GUI 拖拽、侧边栏参数、助手面板还是 CLI 调用，所有写操作都经由本地 Unix Socket（`~/Library/Application Support/LaochenStudio/laochen.sock`）进入 `LaochenStudio.app` 宿主会话。人类和 Agent 100% 平权共享同一条 `⌘Z` 撤销栈（`LAOCHEN_AUTHOR=user|agent|cli`）、命名检查点，以及通过 `laochen apply -`（stdin JSON，支持 `--dry-run`）提交的原子级批量编辑。
 
 ### 4. 双向 `source-to-timeline TimeMap`
@@ -102,7 +112,8 @@ laochen timemap to-source 6.5 --json
 - **自动缩放、矢量光标与静止加速**：基于点击与输入活动自动聚类生成临界阻尼弹簧运镜（支持自动跟随或手动定格）；高分矢量光标与点击波纹/脉冲；`laochen edit idle` 自动加速（`8×`）或剪除无操作片段。
 - **3D 倾斜片段**：锚定源时间的非重叠 3D 变换（`rotateX/Y/Z`、透视、缩放倍率、X/Y 偏移），相邻片段平滑过渡。
 - **摄像头画中画与样式**：圆角小窗 / `full` / `hidden` 片段切换，支持玻璃边框、缩放时自动缩小；纯色、OKLab 渐变、内置或系统壁纸，自动记忆默认样式。
-- **多比例硬件导出**：单次 `export.start` 任务输出 `source`、`16:9`、`4:3`、`1:1`、`3:4`、`9:16`，VideoToolbox H.264/HEVC 最高 4K 120fps，音频变速 `2×` 内保留音高。
+- **隐私打码不露底**：默认柔和模糊、可选马赛克，平滑淡入淡出且支持跟着画面移动；怎么放大或 3D 倾斜都不会偏，截图和导出全都保护到位（CLI 支持 `--end-rect` / `--keyframes`）。
+- **多比例导出**：一次导出 `source`、`16:9`、`4:3`、`1:1`、`3:4`、`9:16`，最高 4K 120fps，也能在界面和 CLI 直接导 GIF；取消或失败都不会删掉原有好视频。
 - **逻辑分组项目库**：界面或 `laochen project batch` 管理分组、重命名、APFS 克隆复制与移入废纸篓，不搬动磁盘文件夹。
 
 <div align="center">
@@ -120,7 +131,7 @@ laochen timemap to-source 6.5 --json
 ```mermaid
 flowchart LR
     Human["人类创作者 (SwiftUI / AppKit 界面)"] --> Host
-    Agent["AI Agent (Claude Code · Codex · Antigravity · Orca)"] -->|"Unix Socket JSON IPC (52 个方法)"| Host
+    Agent["AI Agent (Claude Code · Codex · Antigravity · Orca)"] -->|"Unix Socket JSON IPC (56 个方法)"| Host
 
     subgraph Host["LaochenStudio.app 宿主进程"]
         direction TB
@@ -146,11 +157,15 @@ flowchart LR
 
 **环境要求：** macOS 15+，Xcode / Swift 6 工具链（或直接从 Releases 下载预编译 DMG/ZIP）。
 
-**预编译版本放行：** 当前 GitHub Release 的 DMG/ZIP 采用 ad-hoc 签名、暂未做 Apple 公证。首次打开若被 Gatekeeper 拦截（「无法验证开发者」或「已损坏」），终端执行一次放行即可（或在「系统设置 → 隐私与安全性」里点「仍要打开」）：
+**预编译版本放行：** `v0.6.0` arm64 安装包仅约 **6.8 MB DMG / 6.1 MB ZIP**。当前 GitHub Release 的 DMG/ZIP 采用 ad-hoc 签名、暂未做 Apple 公证。首次打开若被 Gatekeeper 拦截（「无法验证开发者」或「已损坏」），终端执行一次放行即可（或在「系统设置 → 隐私与安全性」里点「仍要打开」）：
 
 ```sh
 xattr -cr /Applications/LaochenStudio.app
-# 把 LaochenStudio.app 和 laochen 一起拖进 /Applications，再软链 CLI 到 PATH：
+```
+
+**安装 `laochen` CLI（推荐）：** 启动 `LaochenStudio.app` 后，直接点菜单栏 **`Laochen Studio → 安装命令行工具 (laochen)…`** 一键安装。手动备选：
+
+```sh
 ln -sf /Applications/laochen /usr/local/bin/laochen   # 或 /opt/homebrew/bin/laochen
 ```
 
@@ -185,9 +200,8 @@ build/laochen export --out /tmp/demo.mp4 --codec hevc --aspect 16:9 --resolution
 授权后执行一次 `build/laochen app quit` 使其生效。`scripts/build-app.sh` 会自动选用钥匙串里有效的 **Apple Development** 或 **Developer ID Application** 证书签名，避免每次重编译后权限失效。
 
 当前版本的真实限制（自动化前先留意）：
-- `laochen act` 使用全局屏幕点位坐标（需从 `record list-targets --json` 读取窗口坐标），暂无全局中止热键，实录前请固定目标窗口位置和焦点。
-- `export --format gif` 在 IPC 通道内同步执行（默认 socket 超时 `120 s`），暂无进度流与中途取消；建议控制在 `--width 900 --fps 12`、时长 15–20 秒。
 - `GifExporter` 目前使用 ImageIO 默认 GIF 调色板量化，细微渐变背景可能出现轻微色带；发 X 视频建议直接用 4K HEVC MP4。
+- 不加 `--window` 调用 `laochen act` 时仍使用全局屏幕点位坐标（需从 `record list-targets --json` 读取窗口坐标），且不做窗口漂移检测。
 
 </details>
 
@@ -203,7 +217,7 @@ laochen-studio/
 │   ├── LaochenCapture/     # ScreenCaptureKit、ActionRunner、音视频/摄像头写入、光标监听、权限
 │   ├── LaochenRender/      # 纯逻辑 FrameComposer、CameraPath、TiltTrack、Metal 渲染与 GifExporter
 │   ├── LaochenIPC/         # Unix Socket 换行分隔 JSON 协议
-│   ├── LaochenStudioKit/   # 宿主会话、IPC 路由（52 个方法）、SwiftUI/AppKit 界面与录制 HUD
+│   ├── LaochenStudioKit/   # 宿主会话、IPC 路由（56 个方法）、SwiftUI/AppKit 界面与录制 HUD
 │   ├── LaochenStudio/      # App 入口
 │   └── laochen/            # 轻量 CLI 客户端（swift-argument-parser）
 ├── Tests/                  # Core、IPC、Capture、Render、Studio 测试套件

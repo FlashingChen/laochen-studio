@@ -157,4 +157,60 @@ final class HumanMotionTests: XCTestCase {
             XCTAssertEqual((err as? LaochenError)?.code, .invalidValue)
         }
     }
+
+    func testEstimateDurationMatchesPerStepTimingsAndChainedPointerPosition() {
+        let start = (100.0, 100.0)
+        let steps: [ActionStep] = [
+            ActionStep(action: "move", x: 400, y: 500),
+            ActionStep(action: "click", x: 600, y: 500),
+            ActionStep(action: "doubleClick"),
+            ActionStep(action: "rightClick", hoverPause: 0.1, afterPause: 0.2),
+            ActionStep(action: "drag", x: 600, y: 500, toX: 800, toY: 500, duration: 0.5),
+            ActionStep(action: "scroll", dy: -300, duration: 0.4),
+            ActionStep(action: "type", text: "Hello!", wpm: 60),
+            ActionStep(action: "key", key: "return"),
+            ActionStep(action: "wait", seconds: 1.25),
+        ]
+
+        let estimate = HumanMotion.estimate(steps: steps, from: start)
+
+        let move1 = HumanMotion.defaultMoveDuration(distance: hypot(300.0, 400.0))
+        let move2 = HumanMotion.defaultMoveDuration(distance: 200.0)
+        let click1 = move2 + HumanMotion.defaultHoverPause + HumanMotion.defaultClickHold + HumanMotion.defaultAfterPause
+        let dblClick = HumanMotion.defaultClickHold + HumanMotion.defaultDoubleClickGap + HumanMotion.defaultClickHold + HumanMotion.defaultAfterPause
+        let rightClick = 0.1 + HumanMotion.defaultClickHold + 0.2
+        let drag = 0.5 + HumanMotion.defaultHoverPause
+            + HumanMotion.defaultDragDownHold + 0.5 + HumanMotion.defaultDragUpHold + HumanMotion.defaultAfterPause
+        let scroll = 0.4
+        let typeDelays = HumanMotion.typingDelays(for: "Hello!", wpm: 60)
+        let typeDur = Double(typeDelays.count) * HumanMotion.defaultTypeKeyHold + typeDelays.reduce(0.0, +)
+        let keyDur = HumanMotion.defaultKeyHold + HumanMotion.defaultAfterPause
+        let waitDur = 1.25
+
+        let expected = move1 + click1 + dblClick + rightClick + drag + scroll + typeDur + keyDur + waitDur
+        XCTAssertEqual(estimate.stepCount, 9)
+        XCTAssertEqual(estimate.estimatedDuration, expected, accuracy: 1e-6)
+        XCTAssertEqual(HumanMotion.estimateDuration(steps: steps, from: start), expected, accuracy: 1e-6)
+        XCTAssertEqual(estimate.actionCounts["click"], 1)
+        XCTAssertEqual(estimate.actionCounts["doubleClick"], 1)
+        XCTAssertEqual(estimate.actionCounts["rightClick"], 1)
+        XCTAssertEqual(estimate.summaryText, "9 步：点击 · 输入 · 按键 · 滚动 · 拖拽 · 移动 · 等待")
+    }
+
+    func testEstimateDurationFormattingAndEmptyScript() {
+        XCTAssertEqual(ActionEstimate.formatDuration(0), "~0 秒")
+        XCTAssertEqual(ActionEstimate.formatDuration(0.42), "~0.4 秒")
+        XCTAssertEqual(ActionEstimate.formatDuration(16.2), "~16 秒")
+        XCTAssertEqual(ActionEstimate.formatDuration(60), "~1 分")
+        XCTAssertEqual(ActionEstimate.formatDuration(72.4), "~1 分 12 秒")
+
+        let empty = HumanMotion.estimate(steps: [])
+        XCTAssertEqual(empty.stepCount, 0)
+        XCTAssertEqual(empty.estimatedDuration, 0, accuracy: 1e-9)
+        XCTAssertEqual(empty.summaryText, "0 步")
+        XCTAssertEqual(empty.formattedDuration, "~0 秒")
+
+        let single = HumanMotion.estimate(steps: [ActionStep(action: "click")])
+        XCTAssertEqual(single.summaryText, "1 步：点击")
+    }
 }

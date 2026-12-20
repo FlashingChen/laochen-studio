@@ -129,23 +129,27 @@ extension Optional where Wrapped == Bool {
 
 protocol HostCommand: ParsableCommand {
     var global: GlobalOptions { get }
+    /// Socket timeout in seconds for this command. Defaults to 120s.
+    var timeout: TimeInterval { get }
     /// The IPC method and params this command sends.
     func request() throws -> (method: String, params: JSONValue)
 }
 
 extension HostCommand {
+    var timeout: TimeInterval { 120 }
     func run() throws {
-        try execute(global) { try request() }
+        try execute(global, timeout: timeout) { try request() }
     }
 }
 
 /// Sends one command and prints the outcome. Throws `ExitCode.failure` after printing an error.
-func execute(_ global: GlobalOptions, build: () throws -> (method: String, params: JSONValue)) throws {
+func execute(_ global: GlobalOptions, timeout: TimeInterval = 120, build: () throws -> (method: String, params: JSONValue)) throws {
     do {
         let (method, params) = try build()
         try HostLauncher.ensureRunning()
         let response = try IPCClient.send(IPCRequest(method: method, project: global.projectPath, params: params,
-                                                          author: ProcessInfo.processInfo.environment["LAOCHEN_AUTHOR"]))
+                                                          author: ProcessInfo.processInfo.environment["LAOCHEN_AUTHOR"]),
+                                          timeout: timeout)
         if let result = response.result, response.ok {
             Output.success(result, json: global.json)
         } else {

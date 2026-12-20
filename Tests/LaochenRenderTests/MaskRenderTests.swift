@@ -1,0 +1,154 @@
+import AVFoundation
+import CoreVideo
+import LaochenCore
+@testable import LaochenRender
+import XCTest
+
+final class MaskRenderTests: XCTestCase {
+    private let videoSize = CGSize(width: 320, height: 180)
+    private let canvas = CanvasSize(width: 320, height: 180)
+
+    /// Writes a high-contrast checkerboard video so mosaic and blur visibly alter pixels inside the mask rect.
+    private func writeCheckerVideo(to url: URL, cell: Int = 8) throws {
+        let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
+            AVVideoCodecKey: AVVideoCodecType.h264,
+            AVVideoWidthKey: Int(videoSize.width),
+            AVVideoHeightKey: Int(videoSize.height),
+        ])
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(
+            assetWriterInput: input,
+            sourcePixelBufferAttributes: [
+                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+                kCVPixelBufferWidthKey as String: Int(videoSize.width),
+                kCVPixelBufferHeightKey as String: Int(videoSize.height),
+            ]
+        )
+        writer.add(input)
+        writer.startWriting()
+        writer.startSession(atSourceTime: .zero)
+
+        let w = Int(videoSize.width), h = Int(videoSize.height)
+        for frame in 0..<10 {
+            while !input.isReadyForMoreMediaData { Thread.sleep(forTimeInterval: 0.002) }
+            var pb: CVPixelBuffer?
+            CVPixelBufferPoolCreatePixelBuffer(nil, adaptor.pixelBufferPool!, &pb)
+            let buffer = pb!
+            CVPixelBufferLockBaseAddress(buffer, [])
+            let base = CVPixelBufferGetBaseAddress(buffer)!.assumingMemoryBound(to: UInt8.self)
+            let bpr = CVPixelBufferGetBytesPerRow(buffer)
+            for y in 0..<h {
+                for x in 0..<w {
+                    let bright = ((x / cell) + (y / cell)) % 2 == 0
+                    let o = y * bpr + x * 4
+                    base[o] = bright ? 255 : 0       // B
+                    base[o + 1] = bright ? 255 : 0   // G
+                    base[o + 2] = bright ? 255 : 0   // R
+                    base[o + 3] = 255
+                }
+            }
+            CVPixelBufferUnlockBaseAddress(buffer, [])
+            adaptor.append(buffer, withPresentationTime: CMTime(value: CMTimeValue(frame), timescale: 5))
+        }
+        input.markAsFinished()
+        let sem = DispatchSemaphore(value: 0)
+        writer.finishWriting { sem.signal() }
+        sem.wait()
+        XCTAssertEqual(writer.status, .completed)
+    }
+
+    private func makeProjectAndPackage(masks: [MaskSegment], zooms: [ZoomSegment] = [], tilts: [TiltSegment] = []) throws -> (URL, Project) {
+        let dir = try makeTempDirectory()
+        let pkg = dir.appendingPathComponent("MaskTest.laochen")
+        try FileManager.default.createDirectory(at: pkg, withIntermediateDirectories: true)
+        try writeCheckerVideo(to: pkg.appendingPathComponent("screen.mov"))
+        var p = Project.make(name: "MaskTest", size: [Int(videoSize.width), Int(videoSize.height)], fps: 5, duration: 2.0)
+        p.style.padding = 0
+        p.style.cornerRadius = 0
+        p.style.shadow = Shadow(radius: 0, opacity: 0, offsetY: 0)
+        p.cursor.visible = false
+        p.masks = masks
+        p.zoomSegments = zooms
+        p.tiltSegments = tilts
+        try p.validate()
+        return (pkg, p)
+    }
+
+    private func luma(_ bytes: [UInt8], width: Int, x: Int, y: Int) -> Double {
+        let o = (y * width + x) * 4
+        return (Double(bytes[o + 2]) + Double(bytes[o + 1]) + Double(bytes[o])) / 3.0
+    }
+
+    private func meanAbsDiff(_ a: [UInt8], _ b: [UInt8], width: Int, rect: (x0: Int, y0: Int, x1: Int, y1: Int)) -> Double {
+        var sum = 0.0
+        var count = 0
+        for y in rect.y0..<rect.y1 {
+            for x in rect.x0..<rect.x1 {
+                sum += abs(luma(a, width: width, x: x, y: y) - luma(b, width: width, x: x, y: y))
+                count += 1
+            }
+        }
+        return count > 0 ? sum / Double(count) : 0
+    }
+
+    func testMosaicAndBlurRedactInsideRectAndLeaveOutsideIntact() async throws {
+        try XCTSkipIf(MetalContext.shared == nil, "no Metal device")
+        let (pkg, base) = try makeProjectAndPackage(masks: [])
+        let baseRenderer = try await ProjectRenderer.open(project: base, packageURL: pkg, cursorTrack: nil)
+        let (unmasked, _) = try baseRenderer.renderBGRA(timelineTime: 1.0, canvas: canvas)
+
+        // Mosaic covering left-middle rect [0.1, 0.2, 0.3, 0.4] -> x: 32..128, y: 36..108
+        var mosaicProject = base
+        mosaicProject.masks = [MaskSegment(id: "m1", start: 0, end: 2, rect: [0.1, 0.2, 0.3, 0.4], style: .mosaic, intensity: 0.7)]
+        baseRenderer.update(project: mosaicProject, cursorTrack: nil)
+        let (mosaicBytes, mosaicDesc) = try baseRenderer.renderBGRA(timelineTime: 1.0, canvas: canvas)
+        XCTAssertEqual(mosaicDesc.masks.count, 1)
+
+        let insideMosaicDiff = meanAbsDiff(unmasked, mosaicBytes, width: canvas.width, rect: (36, 40, 124, 104))
+        let outsideMosaicDiff = meanAbsDiff(unmasked, mosaicBytes, width: canvas.width, rect: (200, 40, 300, 140))
+        XCTAssertGreaterThan(insideMosaicDiff, 40.0, "mosaic must substantially change pixels inside rect")
+        XCTAssertLessThan(outsideMosaicDiff, 1.0, "mosaic must not leak outside rect")
+
+        // Blur covering the same rect
+        var blurProject = base
+        blurProject.masks = [MaskSegment(id: "m1", start: 0, end: 2, rect: [0.1, 0.2, 0.3, 0.4], style: .blur, intensity: 0.8)]
+        baseRenderer.update(project: blurProject, cursorTrack: nil)
+        let (blurBytes, blurDesc) = try baseRenderer.renderBGRA(timelineTime: 1.0, canvas: canvas)
+        XCTAssertEqual(blurDesc.masks.count, 1)
+
+        let insideBlurDiff = meanAbsDiff(unmasked, blurBytes, width: canvas.width, rect: (36, 40, 124, 104))
+        let outsideBlurDiff = meanAbsDiff(unmasked, blurBytes, width: canvas.width, rect: (200, 40, 300, 140))
+        XCTAssertGreaterThan(insideBlurDiff, 25.0, "blur must substantially soften pixels inside rect")
+        XCTAssertLessThan(outsideBlurDiff, 1.0, "blur must not bleed outside rect")
+    }
+
+    func testMaskRemainsLockedUnderZoomAndTilt() async throws {
+        try XCTSkipIf(MetalContext.shared == nil, "no Metal device")
+        let mask = MaskSegment(id: "m1", start: 0, end: 2, rect: [0.25, 0.25, 0.5, 0.5], style: .blur, intensity: 0.9)
+        let zoom = ZoomSegment(id: "z1", start: 0, end: 2, center: [0.5, 0.5], scale: 2.0, origin: .manual)
+        let tilt = TiltSegment(id: "t1", start: 0, end: 2, rotateX: 12, rotateY: -10, rotateZ: 0, perspective: 0.5, scale: 0.9)
+        let (pkg, withoutMask) = try makeProjectAndPackage(masks: [], zooms: [zoom], tilts: [tilt])
+        let renderer = try await ProjectRenderer.open(project: withoutMask, packageURL: pkg, cursorTrack: nil)
+        let (unmaskedBytes, _) = try renderer.renderBGRA(timelineTime: 1.0, canvas: canvas)
+
+        var withMask = withoutMask
+        withMask.masks = [mask]
+        renderer.update(project: withMask, cursorTrack: nil)
+        let (maskedBytes, desc) = try renderer.renderBGRA(timelineTime: 1.0, canvas: canvas)
+        XCTAssertEqual(desc.masks.count, 1)
+        XCTAssertGreaterThan(desc.zoom.effectiveScale, 1.2)
+
+        // The zoomed & tilted center of the frame falls right inside the masked screen rect [0.25..0.75, 0.25..0.75].
+        let centerDiff = meanAbsDiff(unmaskedBytes, maskedBytes, width: canvas.width, rect: (120, 60, 200, 120))
+        XCTAssertGreaterThan(centerDiff, 20.0, "mask must redact the zoomed & tilted screen content at the projected region")
+    }
+
+    func testRenderServicePreservesMasksOnCleanAndCursorLayers() throws {
+        var p = Project.make(name: "LayerTest", size: [1280, 720], fps: 30, duration: 10)
+        p.masks = [MaskSegment(id: "m1", start: 1, end: 4, rect: [0.1, 0.1, 0.3, 0.2], style: .mosaic, intensity: 0.7)]
+        for layer in [RenderLayer.composed, .cursor, .clean] {
+            let effective = RenderService.applyLayer(layer, to: p)
+            XCTAssertEqual(effective.masks, p.masks, "masks must remain active on layer \(layer.rawValue)")
+        }
+    }
+}

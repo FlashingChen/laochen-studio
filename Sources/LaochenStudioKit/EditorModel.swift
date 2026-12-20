@@ -6,12 +6,13 @@ import LaochenRender
 import Observation
 
 enum SidebarTab: Int, CaseIterable, Identifiable {
-    case zoom, tilt, camera, cursor, style, audio, agent
+    case zoom, tilt, mask, camera, cursor, style, audio, agent
     var id: Int { rawValue }
     var title: String {
         switch self {
         case .zoom: "缩放"
         case .tilt: "3D 倾斜"
+        case .mask: "隐私打码"
         case .camera: "摄像头"
         case .cursor: "光标"
         case .style: "样式"
@@ -23,6 +24,7 @@ enum SidebarTab: Int, CaseIterable, Identifiable {
         switch self {
         case .zoom: "plus.magnifyingglass"
         case .tilt: "cube"
+        case .mask: "eye.slash"
         case .camera: "video"
         case .cursor: "cursorarrow"
         case .style: "photo.on.rectangle"
@@ -60,10 +62,17 @@ final class EditorModel {
             if selectedZoomId == nil, tab == .zoom { returnToPersistentTab() }
         }
     }
-    /// The selected 3D tilt segment (one selection at a time: zoom, tilt, camera, clip or range).
+    /// The selected 3D tilt segment (one selection at a time: zoom, tilt, mask, camera, clip or range).
     var selectedTiltId: String? {
         didSet {
             if selectedTiltId == nil, tab == .tilt { returnToPersistentTab() }
+        }
+    }
+    /// The selected privacy mask (one selection at a time).
+    var selectedMaskId: String? {
+        didSet {
+            if oldValue != selectedMaskId { stageModeChanged() }
+            if selectedMaskId == nil, tab == .mask { returnToPersistentTab() }
         }
     }
     /// The selected camera segment (one selection at a time, like a zoom).
@@ -115,10 +124,13 @@ final class EditorModel {
     /// Framing: a zoom segment is selected and playback is paused. The stage then shows the whole flat card
     /// (no zoom, no tilt) with the segment's framing box on it, so the zoom is edited where it shows.
     var isFraming: Bool { selectedZoomId != nil && !playback.isPlaying }
+    /// Mask editing: a privacy mask is selected and playback is paused. The stage shows the flat card so the
+    /// normalized mask rectangle aligns 1:1 with the underlying screen content.
+    var isMaskEditing: Bool { selectedMaskId != nil && !playback.isPlaying }
 
-    /// The project the stage renders: the edited one, or in framing mode the same without zoom and tilt.
+    /// The project the stage renders: the edited one, or in framing/mask mode the same without zoom and tilt.
     var stageProject: Project {
-        guard isFraming else { return session.displayProject }
+        guard isFraming || isMaskEditing else { return session.displayProject }
         var p = session.displayProject
         p.zoomSegments = []
         p.tiltSegments = []
@@ -127,6 +139,7 @@ final class EditorModel {
 
     var selectedZoom: ZoomSegment? { selectedZoomId.flatMap { id in project.zoomSegments.first { $0.id == id } } }
     var selectedTilt: TiltSegment? { selectedTiltId.flatMap { id in project.tiltSegments.first { $0.id == id } } }
+    var selectedMask: MaskSegment? { selectedMaskId.flatMap { id in project.masks.first { $0.id == id } } }
 
     private func returnToPersistentTab() {
         let target = (lastPersistentTab == .camera && !hasCamera) ? .style : lastPersistentTab
@@ -144,7 +157,7 @@ final class EditorModel {
             Task { @MainActor in
                 // Playing shows the video as it will be; pausing must not drop back into a framing box the
                 // person left long ago, so playing ends the zoom selection.
-                if self?.playback.isPlaying == true { self?.selectedZoomId = nil }
+                if self?.playback.isPlaying == true { self?.selectedZoomId = nil; self?.selectedMaskId = nil }
                 self?.stageModeChanged()
                 self?.observeStageMode()
             }
@@ -229,6 +242,7 @@ final class EditorModel {
         preview.update(project: stageProject, cursorTrack: cursorTrack)
         if let id = selectedZoomId, !p.zoomSegments.contains(where: { $0.id == id }) { selectedZoomId = nil }
         if let id = selectedTiltId, !p.tiltSegments.contains(where: { $0.id == id }) { selectedTiltId = nil }
+        if let id = selectedMaskId, !p.masks.contains(where: { $0.id == id }) { selectedMaskId = nil }
         if let id = selectedCameraId, !p.camera.segments.contains(where: { $0.id == id }) { selectedCameraId = nil }
         if p.sources.camera == nil { selectedCameraId = nil; cameraWindowSelected = false }
         if let id = selection.clipId, !scene.clips.contains(where: { $0.id == id }) { selection.clipId = nil }
@@ -380,6 +394,7 @@ final class EditorModel {
     func deleteSelection() {
         if selection.isEmpty, let id = selectedZoomId { removeZoom(id); return }
         if selection.isEmpty, let id = selectedTiltId { removeTilt(id); return }
+        if selection.isEmpty, let id = selectedMaskId { removeMask(id); return }
         if selection.isEmpty, let id = selectedCameraId { removeCamera(id); return }
         guard let ops = selection.deleteOps(scene: scene) else { return }
         if commit("删除", ops) { selection = TimelineSelection() }
@@ -392,6 +407,7 @@ final class EditorModel {
         guard let id, let z = committedProject.zoomSegments.first(where: { $0.id == id }) else { return }
         tab = .zoom
         selectedTiltId = nil
+        selectedMaskId = nil
         clearCameraSelection()
         selection = TimelineSelection()
         if playback.isPlaying { playback.pause() }
@@ -404,20 +420,21 @@ final class EditorModel {
     /// One selection at a time: a clip or a range on the timeline drops the zoom and keyframe selection.
     func selectClip(_ id: String?) {
         selection.clipId = id
-        if id != nil { selection.range = nil; selectedZoomId = nil; selectedTiltId = nil; clearCameraSelection() }
+        if id != nil { selection.range = nil; selectedZoomId = nil; selectedTiltId = nil; selectedMaskId = nil; clearCameraSelection() }
     }
 
     func selectRange(_ r: ClosedRange<Double>?) {
         selection.range = r
-        if r != nil { selection.clipId = nil; selectedZoomId = nil; selectedTiltId = nil; clearCameraSelection() }
+        if r != nil { selection.clipId = nil; selectedZoomId = nil; selectedTiltId = nil; selectedMaskId = nil; clearCameraSelection() }
     }
 
     func clearSelection() {
         selection = TimelineSelection()
         selectedZoomId = nil
         selectedTiltId = nil
+        selectedMaskId = nil
         clearCameraSelection()
-        if tab == .zoom || tab == .tilt { returnToPersistentTab() }
+        if tab == .zoom || tab == .tilt || tab == .mask { returnToPersistentTab() }
     }
 
     /// Esc: closes what floats first (export, history), then drops the selection. False when nothing changed.
@@ -425,7 +442,7 @@ final class EditorModel {
     func escape() -> Bool {
         if exportModel != nil { closeExport(); return true }
         if overlay != .none { overlay = .none; return true }
-        guard selectedZoomId != nil || selectedTiltId != nil || hasCameraSelection || !selection.isEmpty else { return false }
+        guard selectedZoomId != nil || selectedTiltId != nil || selectedMaskId != nil || hasCameraSelection || !selection.isEmpty else { return false }
         clearSelection()
         return true
     }
@@ -436,6 +453,7 @@ final class EditorModel {
         guard let id, let t = committedProject.tiltSegments.first(where: { $0.id == id }) else { return }
         tab = .tilt
         selectedZoomId = nil
+        selectedMaskId = nil
         clearCameraSelection()
         selection = TimelineSelection()
         if playback.isPlaying { playback.pause() }
@@ -540,6 +558,55 @@ final class EditorModel {
         if commit("3D 倾斜", [.tiltRemove(TiltRemoveOp(id: id))]), selectedTiltId == id { selectedTiltId = nil }
     }
 
+    // MARK: Privacy Masks
+
+    func selectMask(_ id: String?) {
+        selectedMaskId = id
+        guard let id, let m = committedProject.masks.first(where: { $0.id == id }) else { return }
+        tab = .mask
+        selectedZoomId = nil
+        selectedTiltId = nil
+        clearCameraSelection()
+        selection = TimelineSelection()
+        if playback.isPlaying { playback.pause() }
+        let spans = committedProject.timeMap.spans(forSource: m.start, m.end)
+        guard let a = spans.first?.timelineStart, let b = spans.last?.timelineEnd else { return }
+        let now = playback.time
+        if now < a || now > b { seek(to: (a + b) / 2) }
+    }
+
+    func addMask(over slot: ClosedRange<Double>) {
+        let before = Set(committedProject.masks.map(\.id))
+        guard commit("隐私打码", TimelineScene.addMaskOps(slot)),
+              let id = session.project.masks.first(where: { !before.contains($0.id) })?.id else { return }
+        selection = TimelineSelection()
+        selectMask(id)
+    }
+
+    func setMaskStyle(_ id: String, _ style: MaskStyle) {
+        commit("隐私打码", [.maskUpdate(MaskUpdateOp(id: id, style: style))])
+    }
+
+    func removeMask(_ id: String) {
+        if commit("隐私打码", [.maskRemove(MaskRemoveOp(id: id))]), selectedMaskId == id { selectedMaskId = nil }
+    }
+
+    func maskMoveChanged(id: String, to start: Double) {
+        dragChange(TimelineScene.moveMaskOps(project: committedProject, maskId: id, toTimelineStart: start))
+    }
+
+    func maskMoveEnded(id: String, to start: Double) {
+        dragEnd("移动打码", TimelineScene.moveMaskOps(project: committedProject, maskId: id, toTimelineStart: start))
+    }
+
+    func maskResizeChanged(id: String, edge: ZoomEdge, to t: Double) {
+        dragChange(TimelineScene.resizeMaskOps(project: committedProject, maskId: id, edge: edge, toTimeline: t))
+    }
+
+    func maskResizeEnded(id: String, edge: ZoomEdge, to t: Double) {
+        dragEnd("隐私打码", TimelineScene.resizeMaskOps(project: committedProject, maskId: id, edge: edge, toTimeline: t))
+    }
+
     func regenerateZooms() {
         do { _ = try session.regenerateZooms(range: nil, params: AutoZoomParameters(), author: .user) }
         catch { showError(message(error)) }
@@ -558,6 +625,7 @@ final class EditorModel {
     private func dropOtherSelections() {
         selectedZoomId = nil
         selectedTiltId = nil
+        selectedMaskId = nil
         selection = TimelineSelection()
     }
 

@@ -6,8 +6,8 @@ import LaochenRender
 /// Row layout of the timeline view (points, y down). Matches the design: clips, zooms, tilt and click markers,
 /// then the two waveforms.
 enum TimelineMetrics {
-    /// Without a camera lane.
-    static let height = 198.0
+    /// Without a camera lane (includes Video, Zoom, 3D Tilt, Mask).
+    static let height = 228.0
     /// The track headers (icon, name, count) on the left.
     static let gutter = 112.0
     static let rightInset = 24.0
@@ -16,19 +16,23 @@ enum TimelineMetrics {
     static let clipY = 34.0, clipH = 66.0, filmH = 42.0
     static let zoomY = 116.0, zoomH = 28.0
     static let tiltY = 152.0, tiltH = 24.0
+    /// Privacy mask lane (Track 4), always present under 3D tilt.
+    static let maskY = 182.0, maskH = 24.0
     static let markerCenterY = 164.0
     /// Half the height of the tallest waveform bar in the clip's wave strip.
     static let waveHalf = 10.0
-    /// The camera lane sits under the 3D tilt lane and only exists when the project has a camera: the timeline then
+    /// The camera lane sits under the mask lane and only exists when the project has a camera: the timeline then
     /// grows by `cameraRowExtra`. Without a camera nothing changes.
-    static let cameraY = 182.0, cameraH = 24.0
+    static let cameraY = 212.0, cameraH = 24.0
     static let cameraRowExtra = 30.0
     static let edgeGrab = 7.0
     static let minZoomDuration = 0.3
     static let minTiltDuration = 0.3
-    /// Length of a zoom or tilt made by a click on an empty lane.
+    static let minMaskDuration = 0.2
+    /// Length of a zoom, tilt or mask made by a click on an empty lane.
     static let newZoomLength = 2.0
     static let newTiltLength = 2.0
+    static let newMaskLength = 2.0
     /// Pointer travel (points) that turns a press into a drag.
     static let dragSlop = 3.0
 }
@@ -84,6 +88,10 @@ enum TimelineHit: Equatable {
     case tiltBody(String)
     /// Free space on the 3D tilt lane: hovering shows a dot, pressing and dragging draws a 3D segment from it.
     case tiltLane
+    case maskEdge(String, ZoomEdge)
+    case maskBody(String)
+    /// Free space on the mask lane: hovering shows a dot, pressing and dragging draws a mask (overlaps allowed).
+    case maskLane
     case cameraEdge(String, ZoomEdge)
     case cameraBody(String)
     /// Free space on the camera lane: like the zoom lane, a drag draws a full segment.
@@ -124,6 +132,18 @@ struct TimelineScene: Equatable {
         var start: Double { pieces.first?.lowerBound ?? 0 }
         var end: Double { pieces.last?.upperBound ?? 0 }
     }
+    struct MaskItem: Equatable {
+        var id: String
+        var pieces: [ClosedRange<Double>]
+        var rect: [Double]
+        var style: MaskStyle
+        var intensity: Double
+        /// Visual sub-row index (0 or 1) when overlapping masks share the lane.
+        var row: Int = 0
+        var rowCount: Int = 1
+        var start: Double { pieces.first?.lowerBound ?? 0 }
+        var end: Double { pieces.last?.upperBound ?? 0 }
+    }
     struct CameraItem: Equatable {
         var id: String
         /// One piece per clip the segment crosses, like a zoom.
@@ -144,6 +164,7 @@ struct TimelineScene: Equatable {
     var cuts: [Double]
     var zooms: [ZoomItem]
     var tilts: [TiltItem]
+    var masks: [MaskItem] = []
     var clicks: [Double]
     var keys: [Double]
     var idle: [IdleItem] = []
@@ -180,6 +201,32 @@ struct TimelineScene: Equatable {
             return TiltItem(id: t.id, pieces: spans.map { $0.timelineStart...$0.timelineEnd },
                             rotateX: t.rotateX, rotateY: t.rotateY, scale: t.scale)
         }
+        var rawMasks: [MaskItem] = p.masks.sorted { $0.start == $1.start ? $0.id < $1.id : $0.start < $1.start }.compactMap { m in
+            let spans = map.spans(forSource: m.start, m.end)
+            guard !spans.isEmpty else { return nil }
+            return MaskItem(id: m.id, pieces: spans.map { $0.timelineStart...$0.timelineEnd },
+                            rect: m.rect, style: m.style, intensity: m.intensity)
+        }
+        // Assign visual sub-rows for overlapping masks (2 rows max in the lane so every overlapping mask is clickable).
+        if rawMasks.count > 1 {
+            var laneEnds: [Double] = []
+            for i in rawMasks.indices {
+                if let r = laneEnds.firstIndex(where: { $0 <= rawMasks[i].start + 1e-6 }) {
+                    rawMasks[i].row = r
+                    laneEnds[r] = rawMasks[i].end
+                } else {
+                    rawMasks[i].row = laneEnds.count
+                    laneEnds.append(rawMasks[i].end)
+                }
+            }
+            let maxRow = max(1, laneEnds.count)
+            for i in rawMasks.indices {
+                let a = rawMasks[i]
+                let overlaps = rawMasks.contains { $0.id != a.id && $0.start < a.end - 1e-6 && a.start < $0.end - 1e-6 }
+                rawMasks[i].rowCount = overlaps ? min(maxRow, 2) : 1
+                if rawMasks[i].rowCount == 2 { rawMasks[i].row %= 2 } else { rawMasks[i].row = 0 }
+            }
+        }
         var clicks: [Double] = [], keys: [Double] = []
         for e in track?.events ?? [] {
             switch e.type {
@@ -202,7 +249,7 @@ struct TimelineScene: Equatable {
             guard !spans.isEmpty else { return nil }
             return CameraItem(id: c.id, pieces: spans.map { $0.timelineStart...$0.timelineEnd }, mode: c.mode)
         }
-        return TimelineScene(duration: map.duration, clips: clips, cuts: cuts, zooms: zooms, tilts: tilts, clicks: clicks, keys: keys,
+        return TimelineScene(duration: map.duration, clips: clips, cuts: cuts, zooms: zooms, tilts: tilts, masks: rawMasks, clicks: clicks, keys: keys,
                              idle: idle, hasCamera: p.sources.camera != nil, cameras: cameras)
     }
 
@@ -237,6 +284,25 @@ struct TimelineScene: Equatable {
             }
             let t = v.time(forX: px)
             if t >= 0, t <= duration { return .cameraLane }
+        }
+        if y >= TimelineMetrics.maskY - 3, y <= TimelineMetrics.maskY + TimelineMetrics.maskH + 3 {
+            // Check from top-most / later items first so clicking an overlapping mask picks a predictable one.
+            for m in masks.reversed() {
+                if m.rowCount > 1 {
+                    let subH = TimelineMetrics.maskH / Double(m.rowCount)
+                    let rowTop = TimelineMetrics.maskY + Double(m.row) * subH
+                    if y < rowTop - 1 || y > rowTop + subH + 1 { continue }
+                }
+                let a = v.x(m.start), b = v.x(m.end)
+                guard px >= a - TimelineMetrics.edgeGrab, px <= b + TimelineMetrics.edgeGrab else { continue }
+                let nearStart = abs(px - a) <= TimelineMetrics.edgeGrab, nearEnd = abs(px - b) <= TimelineMetrics.edgeGrab
+                if nearStart && nearEnd { return .maskEdge(m.id, abs(px - a) <= abs(px - b) ? .start : .end) }
+                if nearStart { return .maskEdge(m.id, .start) }
+                if nearEnd { return .maskEdge(m.id, .end) }
+                if m.pieces.contains(where: { px >= v.x($0.lowerBound) && px <= v.x($0.upperBound) }) { return .maskBody(m.id) }
+            }
+            let t = v.time(forX: px)
+            if t >= 0, t <= duration { return .maskLane }
         }
         if y >= TimelineMetrics.tiltY - 3, y <= TimelineMetrics.tiltY + TimelineMetrics.tiltH + 3 {
             for t in tilts {
@@ -327,6 +393,12 @@ struct TimelineScene: Equatable {
         laneAnchor(at: t, spans: tilts.map { ($0.start, $0.end) }, minLength: TimelineMetrics.minTiltDuration)
     }
 
+    /// The mask lane's hover dot: masks allow overlaps, so any point on the timeline is a valid anchor.
+    func maskAnchor(at t: Double) -> Double? {
+        guard t >= 0, t <= duration, duration >= TimelineMetrics.minMaskDuration - 1e-9 else { return nil }
+        return min(max(t, 0), duration)
+    }
+
     /// The camera lane's hover dot, like `zoomAnchor`.
     func cameraAnchor(at t: Double) -> Double? {
         guard hasCamera else { return nil }
@@ -338,13 +410,14 @@ struct TimelineScene: Equatable {
     /// Times an edge snaps to while dragging: the ends of the timeline, cuts and clip edges, the playhead, other
     /// zoom, tilt, and camera segments' edges. The dragged item's own edges are left out.
     func snapTargets(playhead: Double?, excludingZoom zoomId: String? = nil, excludingCamera cameraId: String? = nil,
-                     excludingTilt tiltId: String? = nil) -> [Double] {
+                     excludingTilt tiltId: String? = nil, excludingMask maskId: String? = nil) -> [Double] {
         var out: [Double] = [0, duration]
         if let playhead { out.append(playhead) }
         for c in clips { out += [c.start, c.end] }
         for z in zooms where z.id != zoomId { out += [z.start, z.end] }
         for c in cameras where c.id != cameraId { out += [c.start, c.end] }
         for t in tilts where t.id != tiltId { out += [t.start, t.end] }
+        for m in masks where m.id != maskId { out += [m.start, m.end] }
         return out.sorted()
     }
 
@@ -473,6 +546,45 @@ struct TimelineScene: Equatable {
                                         others: p.tiltSegments.filter { $0.id != tiltId }.map { ($0.start, $0.end) },
                                         edge: edge, toTimeline: t, minLength: TimelineMetrics.minTiltDuration) else { return nil }
         return [.tiltUpdate(TiltUpdateOp(id: tiltId, start: r.start, end: r.end, source: true))]
+    }
+
+    /// A mask drawn by dragging from `a` to `b`. Overlaps are allowed, so it is clamped only to the timeline bounds.
+    func newMaskSlot(from a: Double, to b: Double) -> ClosedRange<Double>? {
+        let lo = max(min(a, b), 0), hi = min(max(a, b), duration)
+        guard hi - lo >= TimelineMetrics.minMaskDuration - 1e-9 else { return nil }
+        return lo...hi
+    }
+
+    /// The op adding a mask over a timeline range with a default centered box.
+    static func addMaskOps(
+        _ slot: ClosedRange<Double>,
+        rect: [Double] = [0.35, 0.35, 0.30, 0.16],
+        style: MaskStyle = .mosaic,
+        intensity: Double = MaskSegment.defaultIntensity
+    ) -> [EditOp] {
+        [.maskAdd(MaskAddOp(start: slot.lowerBound, end: slot.upperBound, rect: rect, style: style, intensity: intensity))]
+    }
+
+    static func moveMaskOps(project p: Project, maskId: String, toTimelineStart t: Double) -> [EditOp]? {
+        guard let m = p.masks.first(where: { $0.id == maskId }),
+              let loc = p.timeMap.source(forTimeline: min(max(t, 0), p.timelineDuration), edge: .start) else { return nil }
+        let len = m.end - m.start
+        let maxStart = max(0, p.sources.screen.duration - len)
+        let s = min(max(loc.source, 0), maxStart)
+        return [.maskUpdate(MaskUpdateOp(id: maskId, start: s, end: s + len, source: true))]
+    }
+
+    static func resizeMaskOps(project p: Project, maskId: String, edge: ZoomEdge, toTimeline t: Double) -> [EditOp]? {
+        guard let m = p.masks.first(where: { $0.id == maskId }),
+              let loc = p.timeMap.source(forTimeline: min(max(t, 0), p.timelineDuration), edge: edge == .start ? .start : .end) else { return nil }
+        switch edge {
+        case .start:
+            let v = min(max(loc.source, 0), m.end - TimelineMetrics.minMaskDuration)
+            return [.maskUpdate(MaskUpdateOp(id: maskId, start: v, source: true))]
+        case .end:
+            let v = max(min(loc.source, p.sources.screen.duration), m.start + TimelineMetrics.minMaskDuration)
+            return [.maskUpdate(MaskUpdateOp(id: maskId, end: v, source: true))]
+        }
     }
 
     // MARK: Camera lane
@@ -661,6 +773,15 @@ enum EditorOps {
             id: id, rotateX: rotateX, rotateY: rotateY, rotateZ: rotateZ,
             perspective: perspective, scale: scale, offsetX: offsetX, offsetY: offsetY, ease: ease
         ))]
+    }
+
+    static func maskUpdate(
+        _ id: String,
+        rect: [Double]? = nil,
+        style: MaskStyle? = nil,
+        intensity: Double? = nil
+    ) -> [EditOp] {
+        [.maskUpdate(MaskUpdateOp(id: id, rect: rect, style: style, intensity: intensity))]
     }
 
     /// The zoom center that follows the recorded cursor: the mean pointer position over the segment.

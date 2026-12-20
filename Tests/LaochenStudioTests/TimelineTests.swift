@@ -91,7 +91,8 @@ final class TimelineTests: XCTestCase {
         XCTAssertEqual(scene.hit(at: CGPoint(x: v.x(t.end) - 2, y: ty), viewport: v), .tiltEdge("t1", .end))
         let cy = CGFloat(TimelineMetrics.clipY + 5)
         XCTAssertEqual(scene.hit(at: CGPoint(x: v.x(0.5), y: cy), viewport: v), .clip("c1"))
-        XCTAssertEqual(scene.hit(at: CGPoint(x: v.x(0.5), y: 200), viewport: v), .empty)
+        XCTAssertEqual(scene.hit(at: CGPoint(x: v.x(0.5), y: 194), viewport: v), .maskLane)
+        XCTAssertEqual(scene.hit(at: CGPoint(x: v.x(0.5), y: 224), viewport: v), .empty)
     }
 
     func testResizeOpsClampToNeighboursAndMinimum() throws {

@@ -33,6 +33,15 @@ struct TimelineActions {
     /// Dragging a 3D tilt segment's body: it should start at this timeline time.
     var tiltMoveChanged: (String, Double) -> Void = { _, _ in }
     var tiltMoveEnded: (String, Double) -> Void = { _, _ in }
+    // Privacy mask lane (Track 4): overlaps allowed.
+    var selectMask: (String?) -> Void = { _ in }
+    var maskResizeChanged: (String, ZoomEdge, Double) -> Void = { _, _, _ in }
+    var maskResizeEnded: (String, ZoomEdge, Double) -> Void = { _, _, _ in }
+    var maskMoveChanged: (String, Double) -> Void = { _, _ in }
+    var maskMoveEnded: (String, Double) -> Void = { _, _ in }
+    var addMask: (ClosedRange<Double>) -> Void = { _ in }
+    var setMaskStyle: (String, MaskStyle) -> Void = { _, _ in }
+    var removeMask: (String) -> Void = { _ in }
     // The camera lane behaves like the zoom lane.
     var selectCamera: (String?) -> Void = { _ in }
     var cameraResizeChanged: (String, ZoomEdge, Double) -> Void = { _, _, _ in }
@@ -56,14 +65,15 @@ final class TimelineCanvasView: NSView {
             viewport.clamp()
             // Dragging a segment or keyframe changes only the lanes: leave the filmstrip, ruler and waveforms alone.
             var rest = scene, before = oldValue
-            rest.zooms = []; rest.tilts = []; rest.cameras = []
-            before.zooms = []; before.tilts = []; before.cameras = []
+            rest.zooms = []; rest.tilts = []; rest.masks = []; rest.cameras = []
+            before.zooms = []; before.tilts = []; before.masks = []; before.cameras = []
             if rest == before { setNeedsDisplay(lanesRect) } else { needsDisplay = true }
         }
     }
     var selection = TimelineSelection() { didSet { if selection != oldValue { needsDisplay = true } } }
     var selectedZoomId: String? { didSet { if selectedZoomId != oldValue { needsDisplay = true } } }
     var selectedTiltId: String? { didSet { if selectedTiltId != oldValue { needsDisplay = true } } }
+    var selectedMaskId: String? { didSet { if selectedMaskId != oldValue { needsDisplay = true } } }
     var selectedCameraId: String? { didSet { if selectedCameraId != oldValue { needsDisplay = true } } }
     // SwiftUI sets these on every update: redraw only when they really change.
     var micPeaks: WaveformPeaks? { didSet { if micPeaks != oldValue { needsDisplay = true } } }
@@ -119,6 +129,11 @@ final class TimelineCanvasView: NSView {
         case tiltMove(String, grab: Double)
         case pendingTiltCreate(startTime: Double, startX: Double)
         case tiltCreate(startTime: Double)
+        case maskResize(String, ZoomEdge)
+        case pendingMaskMove(String, grab: Double, startX: Double)
+        case maskMove(String, grab: Double)
+        case pendingMaskCreate(startTime: Double, startX: Double)
+        case maskCreate(startTime: Double)
         case cameraResize(String, ZoomEdge)
         case pendingCameraMove(String, grab: Double, startX: Double)
         case cameraMove(String, grab: Double)
@@ -130,8 +145,8 @@ final class TimelineCanvasView: NSView {
     static var snapshotPose: SnapshotPose?
 
     private var mode = Mode.idle
-    enum Lane: Equatable { case zoom, tilt, camera }
-    /// Hovering free space on the zoom, tilt or camera lane shows a dot where a new segment would start; pressing there
+    enum Lane: Equatable { case zoom, tilt, mask, camera }
+    /// Hovering free space on the zoom, tilt, mask or camera lane shows a dot where a new segment would start; pressing there
     /// and dragging draws one. Nothing is added by a plain click.
     private var hoverDot: (lane: Lane, time: Double)? {
         didSet { if hoverDot?.lane != oldValue?.lane || hoverDot?.time != oldValue?.time { setNeedsDisplay(lanesRect) } }
@@ -140,6 +155,8 @@ final class TimelineCanvasView: NSView {
     private var ghostZoom: ClosedRange<Double>? { didSet { if ghostZoom != oldValue { setNeedsDisplay(lanesRect) } } }
     /// The 3D tilt segment being drawn by a drag.
     private var ghostTilt: ClosedRange<Double>? { didSet { if ghostTilt != oldValue { setNeedsDisplay(lanesRect) } } }
+    /// The privacy mask being drawn by a drag.
+    private var ghostMask: ClosedRange<Double>? { didSet { if ghostMask != oldValue { setNeedsDisplay(lanesRect) } } }
     /// The camera segment being drawn by a drag.
     private var ghostCamera: ClosedRange<Double>? { didSet { if ghostCamera != oldValue { setNeedsDisplay(lanesRect) } } }
     /// The time an edge snapped to during a drag, drawn as a guide line.
@@ -148,12 +165,13 @@ final class TimelineCanvasView: NSView {
     private var hoverSegment: String? { didSet { if hoverSegment != oldValue { setNeedsDisplay(lanesRect) } } }
     /// The zoom lane down to the camera lane: what hover feedback redraws (not the filmstrip or the waveforms).
     private var lanesRect: CGRect {
-        let bottom = scene.hasCamera ? TimelineMetrics.cameraY + TimelineMetrics.cameraH + 4 : TimelineMetrics.tiltY + TimelineMetrics.tiltH + 4
+        let bottom = scene.hasCamera ? TimelineMetrics.cameraY + TimelineMetrics.cameraH + 4 : TimelineMetrics.maskY + TimelineMetrics.maskH + 4
         return CGRect(x: 0, y: TimelineMetrics.zoomY - 3, width: bounds.width, height: bottom - TimelineMetrics.zoomY + 3)
     }
-    /// A camera or tilt edge was pressed and then dragged (a plain press must not commit anything).
+    /// A camera, tilt or mask edge was pressed and then dragged (a plain press must not commit anything).
     private var cameraDragged = false
     private var tiltDragged = false
+    private var maskDragged = false
     private var lastMoveStart = 0.0
     private var hoverBadge: TimelineHit? { didSet { if hoverBadge != oldValue { setNeedsDisplay(clipRowRect) } } }
     private var skimTime: Double? {
@@ -342,6 +360,9 @@ final class TimelineCanvasView: NSView {
     /// 3D tilt segments (calm teal) and their label ink.
     private static let tilt = rgb(0x0D8A8A)
     private static let tiltInk = rgb(0x0B6B6B)
+    /// Privacy masks (warm amber) and their label ink.
+    private static let mask = rgb(0xD97706)
+    private static let maskInk = rgb(0x9A4F04)
     /// Empty lanes and the clip's wave strip.
     private static let lane = rgb(0xF0F4F9)
     private static let clipFill = rgb(0xE9EEF6)
@@ -368,6 +389,7 @@ final class TimelineCanvasView: NSView {
         drawLanes(ctx, v)
         drawZooms(ctx, v)
         drawTilts(ctx, v)
+        drawMasks(ctx, v)
         drawCameras(ctx, v)
         drawGhosts(ctx, v)
         drawMarkers(ctx, v)
@@ -506,6 +528,7 @@ final class TimelineCanvasView: NSView {
             ("film", "视频", nil, CGFloat(TimelineMetrics.clipY + TimelineMetrics.clipH / 2)),
             ("plus.magnifyingglass", "缩放", scene.zooms.count, CGFloat(TimelineMetrics.zoomY + TimelineMetrics.zoomH / 2)),
             ("cube", "3D 倾斜", scene.tilts.count, CGFloat(TimelineMetrics.tiltY + TimelineMetrics.tiltH / 2)),
+            ("eye.slash", "打码", scene.masks.count, CGFloat(TimelineMetrics.maskY + TimelineMetrics.maskH / 2)),
         ]
         if scene.hasCamera {
             rows.append(("video", "摄像头", scene.cameras.count, CGFloat(TimelineMetrics.cameraY + TimelineMetrics.cameraH / 2)))
@@ -665,7 +688,7 @@ final class TimelineCanvasView: NSView {
     private func drawLanes(_ ctx: CGContext, _ v: TimelineViewport) {
         guard v.duration > 0 else { return }
         let x0 = CGFloat(v.x(0)), x1 = CGFloat(v.x(v.duration))
-        var lanes = [(TimelineMetrics.zoomY, TimelineMetrics.zoomH), (TimelineMetrics.tiltY, TimelineMetrics.tiltH)]
+        var lanes = [(TimelineMetrics.zoomY, TimelineMetrics.zoomH), (TimelineMetrics.tiltY, TimelineMetrics.tiltH), (TimelineMetrics.maskY, TimelineMetrics.maskH)]
         if scene.hasCamera { lanes.append((TimelineMetrics.cameraY, TimelineMetrics.cameraH)) }
         ctx.setFillColor(Self.lane.cgColor)
         for (y, h) in lanes {
@@ -762,6 +785,46 @@ final class TimelineCanvasView: NSView {
         }
     }
 
+    private func drawMasks(_ ctx: CGContext, _ v: TimelineViewport) {
+        for m in scene.masks {
+            let selected = m.id == selectedMaskId
+            let hovered = !selected && m.id == hoverSegment
+            let subH = TimelineMetrics.maskH / Double(max(m.rowCount, 1))
+            let y = CGFloat(TimelineMetrics.maskY + Double(m.row) * subH + (m.rowCount > 1 ? 0.5 : 0))
+            let h = CGFloat(max(subH - (m.rowCount > 1 ? 1.0 : 0), 8))
+            for piece in m.pieces {
+                let x0 = CGFloat(v.x(piece.lowerBound)), x1 = CGFloat(v.x(piece.upperBound))
+                guard x1 > x0, x1 > 0, x0 < bounds.width else { continue }
+                let rect = CGRect(x: x0, y: y, width: max(x1 - x0, 6), height: h)
+                let path = roundedPath(rect, radius: min(h / 2, 6))
+                ctx.addPath(path)
+                ctx.setFillColor((selected ? Self.mask : Self.mask.withAlphaComponent(hovered ? 0.26 : 0.16)).cgColor)
+                ctx.fillPath()
+                if !selected {
+                    ctx.addPath(path)
+                    ctx.setStrokeColor(Self.mask.withAlphaComponent(hovered ? 0.55 : 0.34).cgColor)
+                    ctx.setLineWidth(1)
+                    if m.style == .blur { ctx.setLineDash(phase: 0, lengths: [3, 2]) }
+                    ctx.strokePath()
+                    ctx.setLineDash(phase: 0, lengths: [])
+                }
+                let fg: NSColor = selected ? .white : Self.maskInk
+                if h >= 18, rect.width >= 28 {
+                    drawIcon(m.style == .mosaic ? "squareshape.split.2x2" : "aqi.medium", centerY: rect.midY, centerX: rect.minX + 14, size: 10.5, color: fg)
+                }
+                if h >= 18, rect.width >= 66 {
+                    let label = m.style == .mosaic ? "马赛克" : "模糊"
+                    let size = textSize(label, .label, fg)
+                    drawText(label, .label, fg, at: CGPoint(x: rect.minX + 27, y: rect.midY - size.height / 2))
+                }
+                if (selected || hovered), h >= 14 {
+                    drawGrips(ctx, rect, start: piece == m.pieces.first, end: piece == m.pieces.last,
+                              color: selected ? NSColor.white.withAlphaComponent(0.85) : Self.maskInk.withAlphaComponent(0.6))
+                }
+            }
+        }
+    }
+
     /// The camera lane: neutral segments (the accent is for the selected one), a dashed outline for hidden.
     private func drawCameras(_ ctx: CGContext, _ v: TimelineViewport) {
         let y = CGFloat(TimelineMetrics.cameraY), h = CGFloat(TimelineMetrics.cameraH)
@@ -832,9 +895,10 @@ final class TimelineCanvasView: NSView {
 
     private func drawGhosts(_ ctx: CGContext, _ v: TimelineViewport) {
         if let g = ghostCamera { drawDraft(ctx, v, g, y: TimelineMetrics.cameraY, h: TimelineMetrics.cameraH) }
+        if let g = ghostMask { drawDraft(ctx, v, g, y: TimelineMetrics.maskY, h: TimelineMetrics.maskH, color: Self.mask) }
         if let g = ghostTilt { drawDraft(ctx, v, g, y: TimelineMetrics.tiltY, h: TimelineMetrics.tiltH, color: Self.tilt) }
         if let g = ghostZoom { drawDraft(ctx, v, g, y: TimelineMetrics.zoomY, h: TimelineMetrics.zoomH) }
-        if ghostZoom == nil, ghostTilt == nil, ghostCamera == nil, let d = hoverDot {
+        if ghostZoom == nil, ghostTilt == nil, ghostMask == nil, ghostCamera == nil, let d = hoverDot {
             let cy: Double
             let color: NSColor
             var pressed = false
@@ -847,6 +911,10 @@ final class TimelineCanvasView: NSView {
                 cy = TimelineMetrics.tiltY + TimelineMetrics.tiltH / 2
                 color = Self.tilt
                 if case .pendingTiltCreate = mode { pressed = true }
+            case .mask:
+                cy = TimelineMetrics.maskY + TimelineMetrics.maskH / 2
+                color = Self.mask
+                if case .pendingMaskCreate = mode { pressed = true }
             case .camera:
                 cy = TimelineMetrics.cameraY + TimelineMetrics.cameraH / 2
                 color = Self.accent
@@ -912,17 +980,17 @@ final class TimelineCanvasView: NSView {
     private var snapping: Bool { !(NSApp.currentEvent?.modifierFlags.contains(.command) ?? false) }
 
     /// `t` snapped to the targets (playhead, edges, keyframes); records the guide line to draw.
-    private func snapped(_ t: Double, zoom: String? = nil, camera: String? = nil, tilt: String? = nil) -> Double {
+    private func snapped(_ t: Double, zoom: String? = nil, camera: String? = nil, tilt: String? = nil, mask: String? = nil) -> Double {
         guard snapping else { snapGuide = nil; return t }
-        let targets = scene.snapTargets(playhead: playhead, excludingZoom: zoom, excludingCamera: camera, excludingTilt: tilt)
+        let targets = scene.snapTargets(playhead: playhead, excludingZoom: zoom, excludingCamera: camera, excludingTilt: tilt, excludingMask: mask)
         let r = TimelineScene.snap(t, to: targets, viewport: viewport)
         snapGuide = r.guide
         return r.time
     }
 
-    private func snappedMove(start: Double, length: Double, zoom: String? = nil, tilt: String? = nil, camera: String? = nil) -> Double {
+    private func snappedMove(start: Double, length: Double, zoom: String? = nil, tilt: String? = nil, mask: String? = nil, camera: String? = nil) -> Double {
         guard snapping else { snapGuide = nil; return start }
-        let targets = scene.snapTargets(playhead: playhead, excludingZoom: zoom, excludingCamera: camera, excludingTilt: tilt)
+        let targets = scene.snapTargets(playhead: playhead, excludingZoom: zoom, excludingCamera: camera, excludingTilt: tilt, excludingMask: mask)
         let r = TimelineScene.snapMove(start: start, length: length, to: targets, viewport: viewport)
         snapGuide = r.guide
         return r.start
@@ -938,8 +1006,8 @@ final class TimelineCanvasView: NSView {
         let p = convert(event.locationInWindow, from: nil)
         let hit = scene.duration > 0 && p.y >= 34 ? scene.hit(at: p, viewport: viewport) : .empty
         switch hit {
-        case .zoomEdge, .tiltEdge, .cameraEdge: NSCursor.resizeLeftRight.set()
-        case .zoomBody, .tiltBody, .cameraBody: NSCursor.openHand.set()
+        case .zoomEdge, .tiltEdge, .maskEdge, .cameraEdge: NSCursor.resizeLeftRight.set()
+        case .zoomBody, .tiltBody, .maskBody, .cameraBody: NSCursor.openHand.set()
         case .speedBadge: NSCursor.pointingHand.set()
         default: NSCursor.arrow.set()
         }
@@ -947,6 +1015,7 @@ final class TimelineCanvasView: NSView {
         switch hit {
         case .zoomBody(let id), .zoomEdge(let id, _),
              .tiltBody(let id), .tiltEdge(let id, _),
+             .maskBody(let id), .maskEdge(let id, _),
              .cameraBody(let id), .cameraEdge(let id, _):
             hoverSegment = id
         default: hoverSegment = nil
@@ -959,6 +1028,8 @@ final class TimelineCanvasView: NSView {
             hoverDot = scene.zoomAnchor(at: snapped(timeAt(p))).map { (.zoom, $0) }
         case .tiltLane:
             hoverDot = scene.tiltAnchor(at: snapped(timeAt(p))).map { (.tilt, $0) }
+        case .maskLane:
+            hoverDot = scene.maskAnchor(at: snapped(timeAt(p))).map { (.mask, $0) }
         case .cameraLane:
             hoverDot = scene.cameraAnchor(at: snapped(timeAt(p))).map { (.camera, $0) }
         default:
@@ -982,6 +1053,15 @@ final class TimelineCanvasView: NSView {
             menu.addItem(ClosureMenuItem(title: "删除缩放") { [weak self] in self?.actions.removeZoom(id) })
         case .tiltBody(let id), .tiltEdge(let id, _):
             menu.addItem(ClosureMenuItem(title: "删除 3D 片段") { [weak self] in self?.actions.removeTilt(id) })
+        case .maskBody(let id), .maskEdge(let id, _):
+            let style = scene.masks.first { $0.id == id }?.style
+            for (title, st) in [("马赛克", MaskStyle.mosaic), ("模糊", MaskStyle.blur)] {
+                let item = ClosureMenuItem(title: title) { [weak self] in self?.actions.setMaskStyle(id, st) }
+                item.state = style == st ? .on : .off
+                menu.addItem(item)
+            }
+            menu.addItem(.separator())
+            menu.addItem(ClosureMenuItem(title: "删除打码") { [weak self] in self?.actions.removeMask(id) })
         case .cameraBody(let id), .cameraEdge(let id, _):
             let mode = scene.cameras.first { $0.id == id }?.mode
             for (title, m) in [("全屏", CameraMode.full), ("隐藏", CameraMode.hidden)] {
@@ -1038,6 +1118,21 @@ final class TimelineCanvasView: NSView {
             guard let a = scene.tiltAnchor(at: t) else { mode = .idle; return }
             hoverDot = (.tilt, a)
             mode = .pendingTiltCreate(startTime: a, startX: Double(p.x))
+            needsDisplay = true
+        case .maskEdge(let id, let edge):
+            actions.selectMask(id)
+            mode = .maskResize(id, edge)
+            lastResizeTime = timeAt(p)
+            maskDragged = false
+        case .maskBody(let id):
+            actions.selectMask(id)
+            let start = scene.masks.first { $0.id == id }?.start ?? timeAt(p)
+            mode = .pendingMaskMove(id, grab: timeAt(p) - start, startX: Double(p.x))
+        case .maskLane:
+            let t = hoverDot?.lane == .mask ? hoverDot!.time : timeAt(p)
+            guard let a = scene.maskAnchor(at: t) else { mode = .idle; return }
+            hoverDot = (.mask, a)
+            mode = .pendingMaskCreate(startTime: a, startX: Double(p.x))
             needsDisplay = true
         case .cameraEdge(let id, let edge):
             actions.selectCamera(id)
@@ -1116,6 +1211,27 @@ final class TimelineCanvasView: NSView {
             }
         case .tiltCreate(let start):
             ghostTilt = scene.newTiltSlot(from: start, to: snapped(timeAt(p)))
+        case .maskResize(let id, let edge):
+            lastResizeTime = snapped(timeAt(p), mask: id)
+            maskDragged = true
+            actions.maskResizeChanged(id, edge, lastResizeTime)
+        case .pendingMaskMove(let id, let grab, let startX):
+            if abs(Double(p.x) - startX) > TimelineMetrics.dragSlop {
+                mode = .maskMove(id, grab: grab)
+                NSCursor.closedHand.set()
+                lastMoveStart = snappedMove(start: timeAt(p) - grab, length: maskLength(id), mask: id)
+                actions.maskMoveChanged(id, lastMoveStart)
+            }
+        case .maskMove(let id, let grab):
+            lastMoveStart = snappedMove(start: timeAt(p) - grab, length: maskLength(id), mask: id)
+            actions.maskMoveChanged(id, lastMoveStart)
+        case .pendingMaskCreate(let start, let startX):
+            if abs(Double(p.x) - startX) > TimelineMetrics.dragSlop {
+                mode = .maskCreate(startTime: start)
+                ghostMask = scene.newMaskSlot(from: start, to: snapped(timeAt(p)))
+            }
+        case .maskCreate(let start):
+            ghostMask = scene.newMaskSlot(from: start, to: snapped(timeAt(p)))
         case .cameraResize(let id, let edge):
             lastResizeTime = snapped(timeAt(p), camera: id)
             cameraDragged = true
@@ -1143,6 +1259,7 @@ final class TimelineCanvasView: NSView {
 
     private func zoomLength(_ id: String) -> Double { scene.zooms.first { $0.id == id }.map { $0.end - $0.start } ?? 0 }
     private func tiltLength(_ id: String) -> Double { scene.tilts.first { $0.id == id }.map { $0.end - $0.start } ?? 0 }
+    private func maskLength(_ id: String) -> Double { scene.masks.first { $0.id == id }.map { $0.end - $0.start } ?? 0 }
     private func cameraLength(_ id: String) -> Double { scene.cameras.first { $0.id == id }.map { $0.end - $0.start } ?? 0 }
 
     override func mouseUp(with event: NSEvent) {
@@ -1159,10 +1276,11 @@ final class TimelineCanvasView: NSView {
         case .tiltMove(let id, _):
             actions.tiltMoveEnded(id, lastMoveStart)
             NSCursor.openHand.set()
-        case .pendingCreate, .pendingCameraCreate, .pendingTiltCreate:
+        case .pendingCreate, .pendingCameraCreate, .pendingTiltCreate, .pendingMaskCreate:
             // A plain click on free lane space adds nothing: it only drops the selection.
             actions.selectZoom(nil)
             actions.selectTilt(nil)
+            actions.selectMask(nil)
             actions.selectCamera(nil)
             needsDisplay = true
         case .create(let start):
@@ -1175,6 +1293,17 @@ final class TimelineCanvasView: NSView {
             ghostTilt = nil
             hoverDot = nil
             if let slot { actions.addTilt(slot) }
+        case .maskResize(let id, let edge):
+            if maskDragged { actions.maskResizeEnded(id, edge, lastResizeTime) }
+            maskDragged = false
+        case .maskMove(let id, _):
+            actions.maskMoveEnded(id, lastMoveStart)
+            NSCursor.openHand.set()
+        case .maskCreate(let start):
+            let slot = scene.newMaskSlot(from: start, to: snapped(timeAt(p)))
+            ghostMask = nil
+            hoverDot = nil
+            if let slot { actions.addMask(slot) }
         case .cameraResize(let id, let edge):
             if cameraDragged { actions.cameraResizeEnded(id, edge, lastResizeTime) }
             cameraDragged = false
@@ -1200,9 +1329,10 @@ final class TimelineCanvasView: NSView {
     /// Esc while drawing a new segment drops it.
     private func cancelDraft() -> Bool {
         switch mode {
-        case .pendingCreate, .create, .pendingTiltCreate, .tiltCreate, .pendingCameraCreate, .cameraCreate:
+        case .pendingCreate, .create, .pendingTiltCreate, .tiltCreate, .pendingMaskCreate, .maskCreate, .pendingCameraCreate, .cameraCreate:
             ghostZoom = nil
             ghostTilt = nil
+            ghostMask = nil
             ghostCamera = nil
             hoverDot = nil
             snapGuide = nil
@@ -1271,6 +1401,7 @@ struct TimelineRepresentable: NSViewRepresentable {
         v.selection = model.selection
         v.selectedZoomId = model.selectedZoomId
         v.selectedTiltId = model.selectedTiltId
+        v.selectedMaskId = model.selectedMaskId
         v.selectedCameraId = model.selectedCameraId
         v.micPeaks = model.micPeaks
         v.systemPeaks = model.systemPeaks
@@ -1314,6 +1445,14 @@ struct TimelineRepresentable: NSViewRepresentable {
             togglePlay: { m.playback.togglePlay() },
             tiltMoveChanged: { m.tiltMoveChanged(id: $0, to: $1) },
             tiltMoveEnded: { m.tiltMoveEnded(id: $0, to: $1) },
+            selectMask: { m.selectMask($0) },
+            maskResizeChanged: { m.maskResizeChanged(id: $0, edge: $1, to: $2) },
+            maskResizeEnded: { m.maskResizeEnded(id: $0, edge: $1, to: $2) },
+            maskMoveChanged: { m.maskMoveChanged(id: $0, to: $1) },
+            maskMoveEnded: { m.maskMoveEnded(id: $0, to: $1) },
+            addMask: { m.addMask(over: $0) },
+            setMaskStyle: { m.setMaskStyle($0, $1) },
+            removeMask: { m.removeMask($0) },
             selectCamera: { m.selectCamera($0) },
             cameraResizeChanged: { m.cameraResizeChanged(id: $0, edge: $1, to: $2) },
             cameraResizeEnded: { m.cameraResizeEnded(id: $0, edge: $1, to: $2) },

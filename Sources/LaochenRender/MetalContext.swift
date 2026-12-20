@@ -19,7 +19,15 @@ struct SceneUniforms {
     var edgeWidth: Float = 1
     /// Opacity of the card and its shadow (1 unless the webcam is growing to full).
     var cardOpacity: Float = 1
-    var pad1: Float = 0, pad2: Float = 0
+    var maskCount: Int32 = 0
+    var pad2: Float = 0
+}
+
+/// One privacy mask for the scene shader: rect (x, y, w, h in normalized 0..1 screen coords),
+/// params (style: 0=mosaic, 1=blur, intensity, 0, 0).
+struct MaskData {
+    var rect = SIMD4<Float>()
+    var params = SIMD4<Float>()
 }
 
 /// One canvas-to-card-local transform for the scene shader (rows, xyz used).

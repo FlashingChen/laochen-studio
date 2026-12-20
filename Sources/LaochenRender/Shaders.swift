@@ -25,7 +25,13 @@ enum ShaderSource {
         int sampleCount; // card motion-blur sub-samples (>= 1)
         float edgeWidth; // canvas px of the inner edge highlight
         float cardOpacity; // card, its shadow: 1 normally, 0 when the webcam is full
-        float pad1; float pad2;
+        int maskCount;     // active privacy masks (>= 0)
+        float pad2;
+    };
+
+    struct MaskData {
+        float4 rect;       // normalized screen (x, y, w, h)
+        float4 params;     // x: style (0 mosaic, 1 blur), y: intensity (0.05..1)
     };
 
     struct InvMat { float4 r0; float4 r1; float4 r2; };   // canvas px -> card-local px (rows, xyz used)
@@ -112,10 +118,71 @@ enum ShaderSource {
         return toLinear(img.sample(bgSmp, uv).rgb);
     }
 
+    // Samples the screen texture in normalized UV space with privacy masks applied BEFORE zoom/tilt transforms.
+    float3 sampleMaskedScreen(texture2d<float> screen, sampler smp, float2 uc, float2 srcSize,
+                              constant MaskData* masks, int maskCount, bool taps4, float2 ddx, float2 ddy) {
+        int hit = -1;
+        for (int m = 0; m < maskCount; m++) {
+            float4 r = masks[m].rect;
+            if (uc.x >= r.x && uc.x <= r.x + r.z && uc.y >= r.y && uc.y <= r.y + r.w) {
+                hit = m;
+            }
+        }
+        if (hit < 0) {
+            if (taps4) {
+                float3 s;
+                s  = toLinear(screen.sample(smp, uc + ddx * -0.375 + ddy * -0.125).rgb);
+                s += toLinear(screen.sample(smp, uc + ddx *  0.125 + ddy * -0.375).rgb);
+                s += toLinear(screen.sample(smp, uc + ddx *  0.375 + ddy *  0.125).rgb);
+                s += toLinear(screen.sample(smp, uc + ddx * -0.125 + ddy *  0.375).rgb);
+                return s * 0.25;
+            }
+            return toLinear(screen.sample(smp, uc).rgb);
+        }
+
+        float4 r = masks[hit].rect;
+        float2 safeSize = max(srcSize, float2(1.0));
+        float2 rMin = r.xy;
+        float2 rMax = r.xy + r.zw;
+        float2 halfTexel = 0.5 / safeSize;
+        float2 mid = 0.5 * (rMin + rMax);
+        float2 lo = min(rMin + halfTexel, mid);
+        float2 hi = max(rMax - halfTexel, mid);
+        int style = int(masks[hit].params.x + 0.5);
+        float intensity = clamp(masks[hit].params.y, 0.0, 1.0);
+
+        if (style == 0) {
+            // Mosaic: quantize into square pixel blocks clipped strictly inside the mask rect.
+            float blockPx = mix(6.0, 64.0, intensity);
+            float2 cell = blockPx / safeSize;
+            float2 blockIdx = floor((uc - rMin) / max(cell, float2(1.0e-5)));
+            float2 blockUV = clamp(rMin + (blockIdx + 0.5) * cell, lo, hi);
+            return toLinear(screen.sample(smp, blockUV).rgb);
+        } else {
+            // Blur: 7x7 Gaussian kernel clipped strictly inside the mask rect (no bleeding outside).
+            float radiusPx = mix(4.0, 28.0, intensity);
+            float2 stepUV = (radiusPx / 3.0) / safeSize;
+            const float w[7] = { 0.030, 0.105, 0.222, 0.286, 0.222, 0.105, 0.030 };
+            float3 sum = float3(0.0);
+            float wSum = 0.0;
+            for (int oy = -3; oy <= 3; oy++) {
+                float wy = w[oy + 3];
+                for (int ox = -3; ox <= 3; ox++) {
+                    float ww = wy * w[ox + 3];
+                    float2 suv = clamp(uc + float2(float(ox), float(oy)) * stepUV, lo, hi);
+                    sum += toLinear(screen.sample(smp, suv).rgb) * ww;
+                    wSum += ww;
+                }
+            }
+            return sum / max(wSum, 1.0e-5);
+        }
+    }
+
     fragment float4 sceneFS(VOut in [[stage_in]],
                             constant SceneUniforms& u [[buffer(0)]],
                             constant float4* colors [[buffer(1)]],
                             constant InvMat* inv [[buffer(2)]],
+                            constant MaskData* masks [[buffer(3)]],
                             texture2d<float> screen [[texture(0)]],
                             texture2d<float> bgImage [[texture(1)]],
                             sampler smp [[sampler(0)]],
@@ -153,15 +220,7 @@ enum ShaderSource {
                 float3 s;
                 if (u.hasSource != 0) {
                     float2 uc = clamp(uvTex, float2(0.0), float2(1.0));
-                    if (taps4) {
-                        s  = toLinear(screen.sample(smp, uc + ddx * -0.375 + ddy * -0.125).rgb);
-                        s += toLinear(screen.sample(smp, uc + ddx *  0.125 + ddy * -0.375).rgb);
-                        s += toLinear(screen.sample(smp, uc + ddx *  0.375 + ddy *  0.125).rgb);
-                        s += toLinear(screen.sample(smp, uc + ddx * -0.125 + ddy *  0.375).rgb);
-                        s *= 0.25;
-                    } else {
-                        s = toLinear(screen.sample(smp, uc).rgb);
-                    }
+                    s = sampleMaskedScreen(screen, smp, uc, u.srcSize, masks, u.maskCount, taps4, ddx, ddy);
                 } else {
                     s = float3(0.013);
                 }

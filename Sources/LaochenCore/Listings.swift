@@ -43,6 +43,19 @@ public struct TiltListing: Codable, Equatable, Sendable {
     public var ease: Ease
 }
 
+public struct MaskListing: Codable, Equatable, Sendable {
+    public var id: String
+    /// Source time.
+    public var start: Double
+    public var end: Double
+    /// Timeline time of the part that is still visible, nil when fully cut out.
+    public var timelineStart: Double?
+    public var timelineEnd: Double?
+    public var rect: [Double]
+    public var style: MaskStyle
+    public var intensity: Double
+}
+
 public struct CameraListing: Codable, Equatable, Sendable {
     public var id: String
     /// Source time.
@@ -117,6 +130,16 @@ extension Project {
                                timelineStart: spans.first?.timelineStart, timelineEnd: spans.last?.timelineEnd,
                                rotateX: t.rotateX, rotateY: t.rotateY, rotateZ: t.rotateZ,
                                perspective: t.perspective, scale: t.scale, offsetX: t.offsetX, offsetY: t.offsetY, ease: t.ease)
+        }
+    }
+
+    public var maskListings: [MaskListing] {
+        let map = timeMap
+        return masks.sorted { $0.start == $1.start ? $0.id < $1.id : $0.start < $1.start }.map { m in
+            let spans = map.spans(forSource: m.start, m.end)
+            return MaskListing(id: m.id, start: m.start, end: m.end,
+                               timelineStart: spans.first?.timelineStart, timelineEnd: spans.last?.timelineEnd,
+                               rect: m.rect, style: m.style, intensity: m.intensity)
         }
     }
 

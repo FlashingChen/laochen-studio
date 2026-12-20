@@ -52,6 +52,22 @@ public enum CursorShape: String, CaseIterable, Sendable {
     }
 }
 
+/// One active privacy mask for a frame, in normalized screen coordinates (`0...1`, origin top-left).
+public struct MaskDraw: Equatable, Sendable {
+    public var id: String
+    /// `(x, y, width, height)` in normalized screen coordinates.
+    public var rect: SIMD4<Double>
+    public var style: MaskStyle
+    public var intensity: Double
+
+    public init(id: String, rect: SIMD4<Double>, style: MaskStyle, intensity: Double) {
+        self.id = id
+        self.rect = rect
+        self.style = style
+        self.intensity = intensity
+    }
+}
+
 /// Everything the Metal side needs to draw one frame. Pure data: `(project, time) -> FrameDescription`.
 public struct FrameDescription: Sendable {
     public var timelineTime: Double
@@ -84,6 +100,8 @@ public struct FrameDescription: Sendable {
     public var cardOpacity: Double = 1
     /// The webcam on top of everything. Nil without a (readable) camera, or while it is hidden.
     public var webcam: WebcamSprite?
+    /// Active privacy masks at `sourceTime`, applied to the screen texture before zoom and 3D tilt.
+    public var masks: [MaskDraw] = []
 }
 
 /// Turns a project (and its cursor track) into `FrameDescription`s. Cheap to keep around; rebuild when the
@@ -274,13 +292,20 @@ public struct FrameComposer: Sendable {
             webcam = webcamSprite(overlay, at: t, canvas: canvas, cardSize: cardSize, cameraSize: cameraSize, shutter: shutter)
         }
 
+        let activeMasks: [MaskDraw] = project.masks.compactMap { m in
+            guard main.source >= m.start - 1e-6, main.source <= m.end + 1e-6, m.rect.count == 4 else { return nil }
+            return MaskDraw(id: m.id, rect: SIMD4(m.rect[0], m.rect[1], m.rect[2], m.rect[3]),
+                            style: m.style, intensity: m.intensity)
+        }
+
         return FrameDescription(
             timelineTime: t, sourceTime: main.source, speed: main.speed, canvas: canvas, background: style.background,
             cardSize: cardSize, cornerRadius: style.cornerRadius * unit, shadowRadius: style.shadow.radius * unit,
             shadowOpacity: style.shadow.opacity, shadowOffsetY: style.shadow.offsetY * unit,
             zoom: main.zoom, tilt: main.tilt, camera: main.camera, localToCanvas: main.h, canvasToLocal: main.hInv,
             cursor: main.cursor, clicks: clicks, cursorPosition: main.cursorPos,
-            cardSamples: cardSamples, cursorSamples: cursorSamples, cardOpacity: cardOpacity, webcam: webcam)
+            cardSamples: cardSamples, cursorSamples: cursorSamples, cardOpacity: cardOpacity, webcam: webcam,
+            masks: activeMasks)
     }
 
     /// The webcam with its motion-blur exposures: one per `blurPixelsPerSample` pixels its edges (or the picture

@@ -97,6 +97,12 @@ final class Router {
         }
     }
 
+    private func maskOpObject(_ opName: String, from params: JSONValue?) -> [String: JSONValue] {
+        var obj = params?.objectValue ?? [:]
+        obj["op"] = .string(opName)
+        return obj
+    }
+
     private func encode<T: Encodable>(_ v: T) throws -> JSONValue {
         do { return try JSONValue(encoding: v) }
         catch { throw LaochenError(.internalError, "Could not encode result: \(error)") }
@@ -220,6 +226,7 @@ final class Router {
                 "clips": try encode(p.clipListings),
                 "zooms": try encode(p.zoomListings),
                 "tilts": try encode(p.tiltListings),
+                "masks": try encode(p.maskListings),
                 "camera": [
                     "settings": try encode(p.camera),
                     "segments": try encode(p.cameraListings),
@@ -500,6 +507,23 @@ final class Router {
             return ["zooms": try encode(model.session(for: request.project).project.zoomListings)]
         case "tilt.list":
             return ["tilts": try encode(model.session(for: request.project).project.tiltListings)]
+        case "mask.list":
+            return ["masks": try encode(model.session(for: request.project).project.maskListings)]
+        case "mask.add":
+            let opData = try JSONEncoder().encode(JSONValue.object(["ops": .array([.object(maskOpObject("mask.add", from: request.params))])]))
+            let ops = try EditOp.decodeList(from: opData)
+            let session = try model.session(for: request.project)
+            return try encode(try session.apply(label: "mask add", ops: ops, dryRun: false, author: EditAuthor.parse(request.author)))
+        case "mask.update":
+            let opData = try JSONEncoder().encode(JSONValue.object(["ops": .array([.object(maskOpObject("mask.update", from: request.params))])]))
+            let ops = try EditOp.decodeList(from: opData)
+            let session = try model.session(for: request.project)
+            return try encode(try session.apply(label: "mask update", ops: ops, dryRun: false, author: EditAuthor.parse(request.author)))
+        case "mask.remove":
+            let opData = try JSONEncoder().encode(JSONValue.object(["ops": .array([.object(maskOpObject("mask.remove", from: request.params))])]))
+            let ops = try EditOp.decodeList(from: opData)
+            let session = try model.session(for: request.project)
+            return try encode(try session.apply(label: "mask remove", ops: ops, dryRun: false, author: EditAuthor.parse(request.author)))
         case "camera.list":
             return try encode(model.session(for: request.project).project.cameraList)
         case "cursor.get":

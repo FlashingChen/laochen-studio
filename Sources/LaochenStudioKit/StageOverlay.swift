@@ -20,6 +20,8 @@ struct StageOverlay: View {
 
     @State private var hovering = false
     @State private var moveStart: Vec2?
+    @State private var maskMoveStart: [Double]?
+    @State private var maskResizeStart: [Double]?
     @State private var pinchStart: Double?
     @State private var activeGrip: String?
     /// A drag on the webcam: the window as it was when the press began, and whether the pointer has travelled.
@@ -46,6 +48,9 @@ struct StageOverlay: View {
             } else if model.isFraming, let z = model.selectedZoom {
                 framing(layout, z)
                     .transition(.opacity)
+            } else if model.isMaskEditing, let m = model.selectedMask {
+                maskEditor(layout, m)
+                    .transition(.opacity)
             } else if cardGone {
                 Color.clear.allowsHitTesting(false)
             } else if StageLayout.showsFlatCard(model.project, timelineTime: time) {
@@ -60,7 +65,7 @@ struct StageOverlay: View {
                     .accessibilityAddTraits(.isButton)
             }
             // The webcam is above the card, so it is the last layer: its hit areas win over the card's.
-            if !model.playback.isPlaying, !model.isFraming, let cam {
+            if !model.playback.isPlaying, !model.isFraming, !model.isMaskEditing, let cam {
                 cameraLayer(cam, mode: cam.interaction(atTimeline: time))
             }
         }
@@ -171,6 +176,128 @@ struct StageOverlay: View {
     /// The segment as saved (drags compute from it, not from the draft they are producing).
     private func committed(_ z: ZoomSegment) -> ZoomSegment {
         model.committedProject.zoomSegments.first { $0.id == z.id } ?? z
+    }
+
+    // MARK: Mask editing
+
+    private func committedMask(_ m: MaskSegment) -> MaskSegment {
+        model.committedProject.masks.first { $0.id == m.id } ?? m
+    }
+
+    private func maskRectInStage(_ m: MaskSegment, layout: StageLayout) -> CGRect {
+        let r = m.rect.count == 4 ? m.rect : [0.35, 0.35, 0.30, 0.16]
+        let a = layout.stagePoint(Vec2(r[0], r[1]))
+        let b = layout.stagePoint(Vec2(r[0] + r[2], r[1] + r[3]))
+        return CGRect(x: a.x, y: a.y, width: max(b.x - a.x, 4), height: max(b.y - a.y, 4))
+    }
+
+    private func maskEditor(_ layout: StageLayout, _ m: MaskSegment) -> some View {
+        let box = maskRectInStage(m, layout: layout)
+        let card = layout.cardRect
+        let amber = Color(red: 0.85, green: 0.47, blue: 0.02)
+        return ZStack(alignment: .topLeading) {
+            // Clicking outside the mask box ends mask editing.
+            Color.white.opacity(0.001)
+                .frame(width: size.width, height: size.height)
+                .contentShape(Rectangle())
+                .gesture(SpatialTapGesture(coordinateSpace: .named(Self.space)).onEnded { v in
+                    if !card.contains(v.location) || !box.contains(v.location) {
+                        withAnimation(Motion.spring) { model.selectMask(nil) }
+                    }
+                })
+
+            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                .strokeBorder(amber, lineWidth: 2)
+                .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color.white.opacity(0.001)))
+                .shadow(color: .black.opacity(0.28), radius: 4, y: 1)
+                .frame(width: box.width, height: box.height)
+                .offset(x: box.minX, y: box.minY)
+                .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .named(Self.space))
+                    .onChanged { v in
+                        let c = committedMask(m)
+                        if maskMoveStart == nil { maskMoveStart = c.rect.count == 4 ? c.rect : [0.35, 0.35, 0.30, 0.16] }
+                        let base = maskMoveStart!
+                        let dx = Double(v.translation.width / max(card.width, 1))
+                        let dy = Double(v.translation.height / max(card.height, 1))
+                        let nx = min(max(base[0] + dx, 0), max(0, 1 - base[2]))
+                        let ny = min(max(base[1] + dy, 0), max(0, 1 - base[3]))
+                        let next = [nx, ny, base[2], base[3]].map { ($0 * 1000).rounded() / 1000 }
+                        model.stageEdit("隐私打码", EditorOps.maskUpdate(c.id, rect: next), ended: false)
+                    }
+                    .onEnded { v in
+                        let c = committedMask(m)
+                        let base = maskMoveStart ?? (c.rect.count == 4 ? c.rect : [0.35, 0.35, 0.30, 0.16])
+                        let dx = Double(v.translation.width / max(card.width, 1))
+                        let dy = Double(v.translation.height / max(card.height, 1))
+                        let nx = min(max(base[0] + dx, 0), max(0, 1 - base[2]))
+                        let ny = min(max(base[1] + dy, 0), max(0, 1 - base[3]))
+                        let next = [nx, ny, base[2], base[3]].map { ($0 * 1000).rounded() / 1000 }
+                        model.stageEdit("隐私打码", EditorOps.maskUpdate(c.id, rect: next), ended: true)
+                        maskMoveStart = nil
+                    })
+                .accessibilityLabel("隐私打码区域")
+
+            ForEach(Array(corners(box).enumerated()), id: \.offset) { i, p in
+                Circle()
+                    .fill(Color.white)
+                    .overlay(Circle().strokeBorder(amber, lineWidth: 1.5))
+                    .frame(width: 11, height: 11)
+                    .scaleEffect(activeGrip == "mask\(i)" ? 1.25 : 1)
+                    .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
+                    .frame(width: 28, height: 28)
+                    .contentShape(Circle())
+                    .position(p)
+                    .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.space))
+                        .onChanged { v in
+                            if activeGrip == nil { withAnimation(Motion.snap) { activeGrip = "mask\(i)" } }
+                            let c = committedMask(m)
+                            if maskResizeStart == nil { maskResizeStart = c.rect.count == 4 ? c.rect : [0.35, 0.35, 0.30, 0.16] }
+                            let next = resizeMaskRect(maskResizeStart!, corner: i, translation: v.translation, cardSize: card.size)
+                            model.stageEdit("隐私打码", EditorOps.maskUpdate(c.id, rect: next), ended: false)
+                        }
+                        .onEnded { v in
+                            let c = committedMask(m)
+                            let base = maskResizeStart ?? (c.rect.count == 4 ? c.rect : [0.35, 0.35, 0.30, 0.16])
+                            let next = resizeMaskRect(base, corner: i, translation: v.translation, cardSize: card.size)
+                            model.stageEdit("隐私打码", EditorOps.maskUpdate(c.id, rect: next), ended: true)
+                            maskResizeStart = nil
+                            withAnimation(Motion.snap) { activeGrip = nil }
+                        })
+                    .accessibilityLabel("调整打码大小")
+            }
+
+            if box.width > 76, box.height > 28 {
+                Text(m.style == .mosaic ? "马赛克" : "模糊")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 7).frame(height: 18)
+                    .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(amber.opacity(0.88)))
+                    .position(x: box.midX, y: max(14, box.minY - 12))
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+
+    private func resizeMaskRect(_ base: [Double], corner: Int, translation: CGSize, cardSize: CGSize) -> [Double] {
+        let minSide = 0.02
+        var x0 = base[0], y0 = base[1], x1 = base[0] + base[2], y1 = base[1] + base[3]
+        let dx = Double(translation.width / max(cardSize.width, 1))
+        let dy = Double(translation.height / max(cardSize.height, 1))
+        switch corner {
+        case 0: // top-left
+            x0 = min(max(x0 + dx, 0), x1 - minSide)
+            y0 = min(max(y0 + dy, 0), y1 - minSide)
+        case 1: // top-right
+            x1 = max(min(x1 + dx, 1), x0 + minSide)
+            y0 = min(max(y0 + dy, 0), y1 - minSide)
+        case 2: // bottom-right
+            x1 = max(min(x1 + dx, 1), x0 + minSide)
+            y1 = max(min(y1 + dy, 1), y0 + minSide)
+        default: // bottom-left
+            x0 = min(max(x0 + dx, 0), x1 - minSide)
+            y1 = max(min(y1 + dy, 1), y0 + minSide)
+        }
+        return [x0, y0, x1 - x0, y1 - y0].map { ($0 * 1000).rounded() / 1000 }
     }
 
     // MARK: Card grips

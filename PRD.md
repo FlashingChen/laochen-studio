@@ -163,7 +163,7 @@ Record once, set up once, export a 4:3 and a 3:4 video in one go. Motion graphic
 | 1 | Video | The recording: cut, split, trim, speed | Built |
 | 2 | Zoom | Zoom segments | Built |
 | 3 | 3D effect | Tilt segments | Built |
-| 4 | Mask | Mosaic or blur over a region for a time range | Planned |
+| 4 | Mask | Mosaic or blur over a region for a time range | Built |
 | 5 | Camera | The person's webcam: small window, full or hidden | Built |
 
 Track 5 is the webcam. It is not the virtual camera moves (dolly, orbit) of TILT-4, which stay out of scope.
@@ -177,10 +177,11 @@ Track 5 is the webcam. It is not the virtual camera moves (dolly, orbit) of TILT
 - CAM-5. Full in 4:3: the camera fills the canvas.
 - CAM-6. Where full mode crops the camera, each aspect has its own crop, draggable on the stage.
 
-**Mask (MASK), planned**
+**Mask (MASK)**
 
 - MASK-1. Add, move, resize and remove a mosaic or blur region for a time range.
-- MASK-2. A mask is anchored to the screen content and to source time, so it stays on what it hides through zoom, tilt, cuts and speed changes.
+- MASK-2. A mask is anchored to the screen content and to source time, so it stays on what it hides through zoom, tilt, cuts and speed changes. Overlaps are allowed.
+- MASK-3. Applied in the Metal scene shader before zoom and 3D tilt, and kept active across `composed`, `cursor`, and `clean` render layers so preview, MP4, GIF, and `render --frame/--frames` all redact consistently.
 
 **Several aspects (ASP)**
 
@@ -639,7 +640,7 @@ Typed characters are never recorded, only that a key went down.
 - Webcam recording: toggle in the HUD, floating mirrored preview, `--camera` in the CLI. The largest 4:3 format is used, or 16:9 when the 4:3 ones are under 720 px high. If the camera is lost, the recording goes on.
 - Editing: drag and resize the window on the stage (stored for the aspect shown), double-click for full, a camera lane on the timeline, a Camera tab with an interactive real-frame `CameraFocusPreview`, mirror, roundness (default `0.34`), glass `border` (default `true`), `shrinkOnZoom` (default `true`; Metal `webcamFS`, CLI `--border` / `--shrink-on-zoom`) and reset. After a double-click the playhead moves to where full has settled.
 - New recordings from the HUD start with the aspects and camera look last chosen in the editor.
-- Not built yet: masks.
+- Privacy masks (Track 4): `MaskSegment` (`id`, source-time `start`/`end`, normalized `[x, y, w, h]` `rect`, `style: mosaic|blur`, `intensity` in `0.05...1.0`; overlaps allowed), `mask.add`/`mask.update`/`mask.remove` ops & IPC, `laochen mask list|add|update|remove`, Metal shader redaction before zoom/tilt across all layers (`composed`/`cursor`/`clean`), timeline Mask lane, inspector panel, and interactive stage rectangle overlay.
 
 ### Project library
 - The window opens on a library when no project is shown: every package in the projects folder plus recently opened ones stored elsewhere (`recents.json` in Application Support, 20 at most, missing ones pruned), newest change first, grouped Today / Yesterday / This Week / This Month / per month. Each card is a styled poster frame from the one renderer (a quarter into the timeline, cached in `~/Library/Caches/LaochenStudio/Thumbnails` by path and `project.json` change time), the duration, date, size and zoom count. Search matches every word of the name.

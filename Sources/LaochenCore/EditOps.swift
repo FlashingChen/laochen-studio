@@ -186,6 +186,55 @@ public struct TiltRemoveOp: OpPayload {
     public init(id: String) { self.id = id }
 }
 
+public struct MaskAddOp: OpPayload {
+    public var start: Double
+    public var end: Double
+    /// Normalized screen rectangle `[x, y, width, height]` in `0...1`.
+    public var rect: [Double]
+    public var style: MaskStyle?
+    public var intensity: Double?
+    public var source: Bool?
+    static let opName = "mask.add"
+    static let keys: Set<String> = ["start", "end", "rect", "style", "intensity", "source"]
+    public init(start: Double, end: Double, rect: [Double], style: MaskStyle? = nil, intensity: Double? = nil, source: Bool? = nil) {
+        self.start = start
+        self.end = end
+        self.rect = rect
+        self.style = style
+        self.intensity = intensity
+        self.source = source
+    }
+}
+
+public struct MaskUpdateOp: OpPayload {
+    public var id: String
+    public var start: Double?
+    public var end: Double?
+    public var rect: [Double]?
+    public var style: MaskStyle?
+    public var intensity: Double?
+    public var source: Bool?
+    static let opName = "mask.update"
+    static let keys: Set<String> = ["id", "start", "end", "rect", "style", "intensity", "source"]
+    public init(id: String, start: Double? = nil, end: Double? = nil, rect: [Double]? = nil,
+                style: MaskStyle? = nil, intensity: Double? = nil, source: Bool? = nil) {
+        self.id = id
+        self.start = start
+        self.end = end
+        self.rect = rect
+        self.style = style
+        self.intensity = intensity
+        self.source = source
+    }
+}
+
+public struct MaskRemoveOp: OpPayload {
+    public var id: String
+    static let opName = "mask.remove"
+    static let keys: Set<String> = ["id"]
+    public init(id: String) { self.id = id }
+}
+
 public struct CameraAddOp: OpPayload {
     public var start: Double
     public var end: Double
@@ -327,6 +376,9 @@ public enum EditOp: Decodable, Equatable, Sendable {
     case tiltAdd(TiltAddOp)
     case tiltUpdate(TiltUpdateOp)
     case tiltRemove(TiltRemoveOp)
+    case maskAdd(MaskAddOp)
+    case maskUpdate(MaskUpdateOp)
+    case maskRemove(MaskRemoveOp)
     case cameraAdd(CameraAddOp)
     case cameraUpdate(CameraUpdateOp)
     case cameraRemove(CameraRemoveOp)
@@ -340,6 +392,7 @@ public enum EditOp: Decodable, Equatable, Sendable {
         SplitOp.opName, DeleteRangeOp.opName, TrimOp.opName, SpeedOp.opName,
         ZoomAddOp.opName, ZoomUpdateOp.opName, ZoomRemoveOp.opName,
         TiltAddOp.opName, TiltUpdateOp.opName, TiltRemoveOp.opName,
+        MaskAddOp.opName, MaskUpdateOp.opName, MaskRemoveOp.opName,
         CameraAddOp.opName, CameraUpdateOp.opName, CameraRemoveOp.opName, CameraSetOp.opName,
         CursorSetOp.opName, StyleSetOp.opName, AudioSetOp.opName, OutputSetOp.opName,
     ]
@@ -356,6 +409,9 @@ public enum EditOp: Decodable, Equatable, Sendable {
         case .tiltAdd: TiltAddOp.opName
         case .tiltUpdate: TiltUpdateOp.opName
         case .tiltRemove: TiltRemoveOp.opName
+        case .maskAdd: MaskAddOp.opName
+        case .maskUpdate: MaskUpdateOp.opName
+        case .maskRemove: MaskRemoveOp.opName
         case .cameraAdd: CameraAddOp.opName
         case .cameraUpdate: CameraUpdateOp.opName
         case .cameraRemove: CameraRemoveOp.opName
@@ -399,6 +455,9 @@ public enum EditOp: Decodable, Equatable, Sendable {
         case TiltAddOp.opName: self = .tiltAdd(try payload(TiltAddOp.self))
         case TiltUpdateOp.opName: self = .tiltUpdate(try payload(TiltUpdateOp.self))
         case TiltRemoveOp.opName: self = .tiltRemove(try payload(TiltRemoveOp.self))
+        case MaskAddOp.opName: self = .maskAdd(try payload(MaskAddOp.self))
+        case MaskUpdateOp.opName: self = .maskUpdate(try payload(MaskUpdateOp.self))
+        case MaskRemoveOp.opName: self = .maskRemove(try payload(MaskRemoveOp.self))
         case CameraAddOp.opName: self = .cameraAdd(try payload(CameraAddOp.self))
         case CameraUpdateOp.opName: self = .cameraUpdate(try payload(CameraUpdateOp.self))
         case CameraRemoveOp.opName: self = .cameraRemove(try payload(CameraRemoveOp.self))

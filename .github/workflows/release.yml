@@ -1,0 +1,105 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v0.4.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    name: Build macOS Release
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve version
+        id: meta
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            TAG="${{ inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          VERSION="${TAG#v}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "Tag: ${TAG}, Version: ${VERSION}"
+
+      - name: Environment info
+        run: |
+          sw_vers
+          swift --version
+          xcodebuild -version || true
+
+      - name: Run tests
+        run: swift test
+
+      - name: Build release app and CLI
+        env:
+          CONFIG: release
+          VERSION: ${{ steps.meta.outputs.version }}
+          LAOCHEN_SIGN_IDENTITY: '-'
+        run: scripts/build-app.sh
+
+      - name: Package ZIP and DMG
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+          ARCH="$(uname -m)"
+          DIST="dist"
+          STAGE="build/release-stage"
+          rm -rf "$DIST" "$STAGE"
+          mkdir -p "$DIST" "$STAGE"
+
+          cp -R "build/LaochenStudio.app" "$STAGE/LaochenStudio.app"
+          cp "build/laochen" "$STAGE/laochen"
+          chmod +x "$STAGE/laochen"
+
+          ZIP_NAME="LaochenStudio-${TAG}-macos-${ARCH}.zip"
+          ditto -c -k --sequesterRsrc "$STAGE" "$DIST/$ZIP_NAME"
+
+          DMG_STAGE="build/dmg-stage"
+          rm -rf "$DMG_STAGE"
+          mkdir -p "$DMG_STAGE"
+          cp -R "build/LaochenStudio.app" "$DMG_STAGE/LaochenStudio.app"
+          cp "build/laochen" "$DMG_STAGE/laochen"
+          ln -s /Applications "$DMG_STAGE/Applications"
+
+          DMG_NAME="LaochenStudio-${TAG}-macos-${ARCH}.dmg"
+          hdiutil create \
+            -volname "Laochen Studio ${TAG}" \
+            -srcfolder "$DMG_STAGE" \
+            -ov \
+            -format UDZO \
+            "$DIST/$DMG_NAME"
+
+          (cd "$DIST" && shasum -a 256 "$ZIP_NAME" "$DMG_NAME" > SHA256SUMS.txt)
+          ls -lh "$DIST"
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" dist/* \
+              --title "Laochen Studio ${TAG}" \
+              --generate-notes
+          fi

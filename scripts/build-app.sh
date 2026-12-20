@@ -10,7 +10,7 @@ cd "$ROOT"
 CONFIG="${CONFIG:-debug}"
 BUILD_DIR="$ROOT/build"
 APP="$BUILD_DIR/LaochenStudio.app"
-VERSION="0.4.0"
+VERSION="${VERSION:-0.4.0}"
 
 echo "==> swift build -c $CONFIG"
 swift build -c "$CONFIG"

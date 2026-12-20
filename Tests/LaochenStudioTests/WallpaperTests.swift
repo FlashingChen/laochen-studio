@@ -7,7 +7,7 @@ import LaochenCore
 
 @MainActor
 final class WallpaperTests: XCTestCase {
-    private var dir: URL!
+    private nonisolated(unsafe) var dir: URL!
 
     override func setUpWithError() throws {
         dir = FileManager.default.temporaryDirectory.appendingPathComponent("laochen-wall-\(UUID().uuidString)", isDirectory: true)

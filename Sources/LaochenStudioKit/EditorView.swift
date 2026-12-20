@@ -250,9 +250,6 @@ struct EditorView: View {
                 // A neutral mark: the agent's own logo at toolbar size read as a warning triangle.
                 Image(systemName: "sparkles").font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.ink)
                 Text("助手").font(.system(size: 12.5, weight: .medium)).foregroundStyle(Palette.ink)
-                if model.agent.isRunning {
-                    HStack(spacing: 3) { ForEach(0..<3) { i in BobDot(running: true, delay: Double(i) * 0.12) } }
-                }
             }
             .padding(.leading, 10).padding(.trailing, 12).frame(height: 30)
             .background(Capsule().fill(on ? Palette.accent.opacity(0.16) : Palette.control))
@@ -357,25 +354,6 @@ final class TimecodeField: NSTextField {
         guard let read else { return }
         let text = PlayheadClock.timecode(read())
         if text != shown { shown = text; stringValue = text }
-    }
-}
-
-private struct BobDot: View {
-    var running: Bool
-    var delay: Double
-    @State private var up = false
-    var body: some View {
-        Circle().fill(running ? Palette.accent : Palette.faint).frame(width: 4, height: 4)
-            .offset(y: up ? -2.5 : 0)
-            .onChange(of: running) { _, now in animate(now) }
-            .onAppear { animate(running) }
-    }
-    private func animate(_ on: Bool) {
-        if on, !Motion.reduced {
-            withAnimation(.easeInOut(duration: 0.45).repeatForever(autoreverses: true).delay(delay)) { up = true }
-        } else {
-            withAnimation(nil) { up = false }
-        }
     }
 }
 

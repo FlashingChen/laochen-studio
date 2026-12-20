@@ -30,152 +30,278 @@ struct FlowLayout: Layout {
     }
 }
 
-/// A command the agent ran: monospace label, a spinner while running, a check when done.
-struct CommandChip: View {
-    var chip: AgentTranscript.Chip
-    @State private var appeared = false
-
-    var body: some View {
-        HStack(spacing: 7) {
-            switch chip.state {
-            case .running: Spinner()
-            case .done: Image(systemName: "checkmark").font(.system(size: 10, weight: .semibold)).foregroundStyle(Palette.ok)
-            case .failed: Image(systemName: "xmark").font(.system(size: 11, weight: .bold)).foregroundStyle(Palette.record)
-            }
-            Text(chip.label).font(.system(size: 12.5, weight: .medium, design: .monospaced)).foregroundStyle(Palette.ink)
-        }
-        .padding(.leading, 10).padding(.trailing, 12)
-        .frame(height: 32)
-        .background(Capsule().fill(chip.state == .failed ? Palette.record.opacity(0.1) : Palette.track))
-        .scaleEffect(appeared ? 1 : 0.7)
-        .opacity(appeared ? 1 : 0)
-        .offset(y: appeared ? 0 : 8)
-        .onAppear { withAnimation(Motion.spring) { appeared = true } }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(chip.label)，\(chip.state == .running ? "执行中" : chip.state == .done ? "已完成" : "失败")")
-    }
-}
-
-struct Spinner: View {
-    @State private var spin = false
-    var body: some View {
-        Circle().trim(from: 0, to: 0.75)
-            .stroke(Palette.accent, style: StrokeStyle(lineWidth: 2, lineCap: .round))
-            .frame(width: 12, height: 12)
-            .rotationEffect(.degrees(spin ? 360 : 0))
-            .onAppear { if !Motion.reduced { withAnimation(.linear(duration: 0.8).repeatForever(autoreverses: false)) { spin = true } } }
-    }
-}
-
 struct AgentPanel: View {
     var model: EditorModel
     @Bindable var agent: AgentPanelModel
 
+    private static let amber = Color(hex: 0xC87A00)
+
     var body: some View {
-        VStack(spacing: 14) {
-            ControlGroup {
-                FieldHeader(title: "助手", value: agent.available[agent.kind] != nil ? agent.kind.displayName : nil)
-                if agent.hasAnyAgent {
-                    CapsuleSegmented(items: AgentKind.allCases.map {
-                        SegItem(id: $0, title: nil, symbol: $0.symbol, accessibility: $0.displayName, enabled: agent.available[$0] != nil)
-                    }, selection: agent.kind) { agent.kind = $0 }
-                } else {
-                    VStack(spacing: 6) {
-                        ForEach(AgentKind.allCases) { k in
-                            HStack(spacing: 10) {
-                                Image(systemName: k.symbol).font(.system(size: 11)).frame(width: 22, height: 22)
-                                    .background(Circle().fill(Palette.ink.opacity(0.06)))
-                                Text(k.displayName).font(.system(size: 12.5, weight: .medium))
-                                Spacer()
-                                Text("未找到").font(.system(size: 11.5))
-                            }
-                            .foregroundStyle(Palette.muted)
-                            .padding(.horizontal, 6).frame(height: 32)
-                            .accessibilityElement(children: .combine)
-                            .accessibilityLabel("\(k.displayName)，未找到")
-                        }
-                        IconButton(symbol: "arrow.clockwise", label: "重新检测", size: 28, background: Palette.control) { agent.refreshAvailability() }
-                    }
-                }
-            }
+        VStack(spacing: 0) {
             ScrollView(.vertical, showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 12) {
-                    if let req = agent.lastRequest {
-                        Text(req)
-                            .font(.system(size: 12.5)).foregroundStyle(Palette.ink)
-                            .padding(.horizontal, 12).padding(.vertical, 8)
-                            .background(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).fill(Palette.ink.opacity(0.07)))
-                            .frame(maxWidth: 240, alignment: .trailing)
-                            .frame(maxWidth: .infinity, alignment: .trailing)
-                    }
-                    FlowLayout(spacing: 8) {
-                        ForEach(agent.transcript.chips) { CommandChip(chip: $0) }
-                    }
-                    if let answer = agent.transcript.answer, !agent.transcript.finalIsError {
-                        Text(answer)
-                            .font(.system(size: 12.5)).foregroundStyle(Palette.ink).lineSpacing(2)
-                            .padding(.vertical, 2)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    if case .failed(let why) = agent.state {
-                        Text(why.split(separator: "\n").first.map(String.init) ?? why)
-                            .font(.system(size: 12.5, weight: .medium)).foregroundStyle(Palette.record)
-                            .lineLimit(3)
-                            .padding(.horizontal, 14).padding(.vertical, 8)
-                            .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).fill(Palette.record.opacity(0.08)))
-                    }
+                VStack(spacing: 0) {
+                    headerSection
+                    skillSection
+                    presetSection
+                    promptSection
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .frame(maxHeight: .infinity)
-            .padding(.horizontal, 16).padding(.top, 12)
-            controls.padding(.horizontal, 16)
+
+            actionBar
         }
-        .padding(.bottom, 14)
+        .onAppear {
+            agent.refreshSkillStatus()
+        }
     }
 
-    private var controls: some View {
-        VStack(spacing: 10) {
+    // MARK: - Sections
+
+    private var headerSection: some View {
+        ControlGroup {
+            VStack(alignment: .leading, spacing: 5) {
+                Text("AI 剪辑协作")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Palette.ink)
+                Text("复制提示词发给 Claude / Codex / OpenCode 等任意 AI，编辑实时同步到当前画布。")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(Palette.muted)
+                    .lineSpacing(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private var skillSection: some View {
+        ControlGroup {
             HStack(spacing: 8) {
-                if agent.isRunning {
-                    PillButton(title: "停止", symbol: "stop.fill", tint: Palette.record) { agent.stop() }
-                    Spinner()
+                Circle()
+                    .fill(statusColor)
+                    .frame(width: 7, height: 7)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(statusTitle)
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(Palette.ink)
+                    Text(SkillInstaller.skillName)
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(Palette.muted)
                 }
-                if agent.canUndoAll {
-                    if let d = agent.durationDelta, abs(d) >= 0.5 {
-                        Text(deltaText(d)).font(.system(size: 12, weight: .medium)).monospacedDigit().foregroundStyle(Palette.ink)
-                            .padding(.horizontal, 8).frame(height: 24)
-                            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Palette.track))
+                Spacer(minLength: 6)
+                skillActionButton
+            }
+            .accessibilityElement(children: .contain)
+
+            if let error = agent.errorMessage {
+                Text(error)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(Palette.record)
+                    .lineSpacing(1.5)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(Palette.record.opacity(0.08))
+                    )
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var skillActionButton: some View {
+        switch agent.skillStatus {
+        case .installed:
+            PillButton(title: "重装") { agent.installSkill() }
+        case .outdated:
+            PillButton(title: "更新 Skill", prominent: true, tint: Self.amber) { agent.installSkill() }
+        case .notInstalled:
+            PillButton(title: "一键安装", prominent: true) { agent.installSkill() }
+        }
+    }
+
+    private var presetSection: some View {
+        ControlGroup {
+            FieldHeader(title: "快捷需求", value: nil)
+            FlowLayout(spacing: 6) {
+                ForEach(AgentPromptBuilder.Preset.all) { preset in
+                    let selected = agent.requestText == preset.prompt
+                    Button {
+                        withAnimation(Motion.snap) {
+                            agent.applyPreset(preset)
+                        }
+                    } label: {
+                        Text(preset.title)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(selected ? Palette.accent : Palette.ink)
+                            .padding(.horizontal, 11)
+                            .frame(height: 28)
+                            .background(
+                                Capsule().fill(selected ? Palette.accent.opacity(0.14) : Palette.control)
+                            )
+                            .overlay(
+                                Capsule().strokeBorder(selected ? Palette.accent.opacity(0.35) : .clear, lineWidth: 1)
+                            )
+                            .contentShape(Capsule())
                     }
-                    IconButton(symbol: "arrow.uturn.backward", label: "撤销全部助手修改", size: 28, background: Palette.control) { agent.undoAll() }
+                    .buttonStyle(PressScale(scale: 0.96))
+                    .accessibilityLabel(preset.title)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
                 }
-                Spacer()
-            }
-            .frame(height: 28)
-            HStack(spacing: 8) {
-                TextField("", text: $agent.draft, prompt: Text("输入指令...").foregroundStyle(Palette.muted.opacity(0.7)))
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 12.5))
-                    .padding(.horizontal, 10).frame(height: 32)
-                    .background(RoundedRectangle(cornerRadius: Radius.control + 1, style: .continuous).fill(Palette.track))
-                    .disabled(!agent.hasAnyAgent || agent.isRunning)
-                    .onSubmit { agent.send() }
-                    .accessibilityLabel("消息")
-                Button { agent.send() } label: {
-                    Image(systemName: "arrow.up").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
-                        .frame(width: 32, height: 32).background(RoundedRectangle(cornerRadius: Radius.control + 1, style: .continuous).fill(Palette.primary))
-                }
-                .buttonStyle(PressScale())
-                .opacity(agent.canSend ? 1 : 0.4)
-                .disabled(!agent.canSend)
-                .accessibilityLabel("发送")
             }
         }
     }
 
-    private func deltaText(_ d: Double) -> String {
-        let sign = d < 0 ? "−" : "+"
-        let a = abs(d)
-        return a >= 60 ? "\(sign)\(Int(a) / 60)分\(Int(a) % 60)秒" : "\(sign)\(Int(a.rounded()))秒"
+    private var promptSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 6) {
+                contextRow(label: "Skill", value: SkillInstaller.skillName, help: "外部 AI 自动读取的剪辑技能")
+                contextRow(label: "项目", value: agent.projectDisplayName, help: agent.projectPath)
+                contextRow(label: "CLI", value: agent.cliDisplayName, help: agent.cliPath)
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Palette.lane)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(Palette.hairline, lineWidth: 1)
+            )
+
+            HStack(alignment: .firstTextBaseline) {
+                Text("我的需求：")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Palette.ink)
+                Spacer()
+                if !agent.requestText.isEmpty {
+                    Button {
+                        withAnimation(Motion.snap) {
+                            agent.requestText = ""
+                        }
+                    } label: {
+                        Text("清空")
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(Palette.muted)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("清空需求")
+                }
+            }
+
+            ZStack(alignment: .topLeading) {
+                TextEditor(text: $agent.requestText)
+                    .scrollContentBackground(.hidden)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(Palette.ink)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 6)
+                    .frame(minHeight: 84, maxHeight: 140)
+                    .accessibilityLabel("我的需求")
+
+                if agent.requestText.isEmpty {
+                    Text("输入你想让 AI 做的剪辑操作，或直接复制出去再写…")
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(Palette.muted.opacity(0.65))
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 8)
+                        .allowsHitTesting(false)
+                }
+            }
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(Palette.control)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(Palette.hairline, lineWidth: 1)
+            )
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func contextRow(label: String, value: String, help: String) -> some View {
+        HStack(spacing: 8) {
+            Text(label)
+                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                .foregroundStyle(Palette.muted)
+                .frame(width: 38, alignment: .leading)
+            Text(value)
+                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                .foregroundStyle(Palette.ink)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Spacer(minLength: 0)
+        }
+        .help(help)
+    }
+
+    private var actionBar: some View {
+        VStack(spacing: 8) {
+            Button {
+                withAnimation(Motion.snap) {
+                    agent.copyPrompt()
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: agent.copiedFeedback ? "checkmark" : "doc.on.doc")
+                        .font(.system(size: 12, weight: .semibold))
+                    Text(agent.copiedFeedback ? "已复制，去粘贴给 AI" : "复制提示词")
+                        .font(.system(size: 12.5, weight: .semibold))
+                }
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity)
+                .frame(height: 34)
+                .background(Capsule().fill(agent.copiedFeedback ? Palette.ok : Palette.primary))
+                .contentShape(Capsule())
+            }
+            .buttonStyle(PressScale(scale: 0.97))
+            .accessibilityLabel(agent.copiedFeedback ? "已复制，去粘贴给 AI" : "复制提示词")
+
+            Button {
+                withAnimation(Motion.snap) {
+                    agent.createSafetyCheckpoint()
+                }
+            } label: {
+                let saved = agent.checkpointFeedback != nil
+                HStack(spacing: 5) {
+                    Image(systemName: saved ? "checkmark.circle.fill" : "clock.arrow.circlepath")
+                        .font(.system(size: 11.5, weight: .medium))
+                    Text(agent.checkpointFeedback ?? "保存安全检查点")
+                        .font(.system(size: 12, weight: .medium))
+                }
+                .foregroundStyle(saved ? Palette.ok : Palette.muted)
+                .frame(maxWidth: .infinity)
+                .frame(height: 28)
+                .background(Capsule().fill(saved ? Palette.ok.opacity(0.1) : Palette.control))
+                .contentShape(Capsule())
+            }
+            .buttonStyle(PressScale(scale: 0.97))
+            .accessibilityLabel(agent.checkpointFeedback ?? "保存安全检查点")
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .hairline(.top)
+    }
+
+    // MARK: - Helpers
+
+    private var statusColor: Color {
+        switch agent.skillStatus {
+        case .installed: Palette.ok
+        case .outdated: Self.amber
+        case .notInstalled: Palette.faint
+        }
+    }
+
+    private var statusTitle: String {
+        switch agent.skillStatus {
+        case .installed: "Skill 已安装"
+        case .outdated: "Skill 有更新"
+        case .notInstalled: "未安装 Skill"
+        }
     }
 }

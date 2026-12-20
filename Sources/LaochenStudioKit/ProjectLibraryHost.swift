@@ -23,16 +23,41 @@ enum ProjectsFolder {
 struct LibraryListing: Codable, Equatable {
     var folder: String
     var projects: [LibraryEntry]
+    var groups: [LibraryGroupSummary]
+}
+
+struct GroupRenameReport: Codable, Equatable {
+    var from: String
+    var to: String?
+    var updated: Int
 }
 
 /// Library operations of the host. They work on packages whether or not they are open: an open project is
 /// moved together with its session (undo history kept); a closed one is changed on disk.
 extension AppModel {
     /// The projects folder, plus recently opened and currently open packages stored elsewhere.
-    func library(folder: URL = ProjectsFolder.current) -> LibraryListing {
+    func library(folder: URL = ProjectsFolder.current, group: String? = nil) -> LibraryListing {
         let extra = (recents.paths + openPaths).map { URL(fileURLWithPath: $0) }
-        return LibraryListing(folder: folder.path,
-                              projects: ProjectLibrary.scan(folder: folder, extra: extra, recordingPath: recording.packagePath))
+        let all = ProjectLibrary.scan(folder: folder, extra: extra, recordingPath: recording.packagePath)
+        let groups = ProjectLibrary.groups(in: all)
+        let projects: [LibraryEntry]
+        if let group {
+            let trimmed = group.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.isEmpty || trimmed == "__ungrouped__" {
+                projects = all.filter { ProjectGroupNaming.normalize($0.group) == nil }
+            } else {
+                projects = all.filter {
+                    $0.group?.compare(trimmed, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
+                }
+            }
+        } else {
+            projects = all
+        }
+        return LibraryListing(folder: folder.path, projects: projects, groups: groups)
+    }
+
+    func groups(folder: URL = ProjectsFolder.current) -> [LibraryGroupSummary] {
+        library(folder: folder).groups
     }
 
     /// Why `key` cannot be moved or trashed right now, if it cannot.
@@ -128,6 +153,64 @@ extension AppModel {
         updateRecents { $0.remove(key) }
         libraryChanged()
         return trashedURL.path
+    }
+
+    /// Sets or clears a project's logical group (`project.json`), keeping open sessions and disk in sync.
+    @discardableResult
+    func setGroup(path: String?, to group: String?) throws -> LibraryEntry {
+        let key = try packageKey(path)
+        if recording.packagePath == key {
+            throw LaochenError(.recordingActive, "This project is being recorded.", hint: "Stop the recording before changing its group.")
+        }
+        let normalized: String?
+        if let group {
+            let trimmed = group.trimmingCharacters(in: .whitespacesAndNewlines)
+            normalized = trimmed.isEmpty ? nil : try ProjectGroupNaming.validate(trimmed)
+        } else {
+            normalized = nil
+        }
+        let url = URL(fileURLWithPath: key)
+        if let session = sessions[key] {
+            try session.setGroup(normalized)
+        } else {
+            guard FileManager.default.fileExists(atPath: url.appendingPathComponent(ProjectPackage.projectFileName).path) else {
+                throw LaochenError(.invalidProject, "This project has no project.json yet.")
+            }
+            try ProjectFiles.writeGroup(normalized, package: url)
+        }
+        libraryChanged()
+        return try entry(key)
+    }
+
+    /// Renames `oldName` to `newName` (or dissolves it to uncategorized when `newName` is nil/empty) across
+    /// all ready projects in the library.
+    @discardableResult
+    func renameGroup(from oldName: String, to newName: String?, folder: URL = ProjectsFolder.current) throws -> GroupRenameReport {
+        let from = try ProjectGroupNaming.validate(oldName)
+        let normalizedTo: String?
+        if let newName {
+            let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+            normalizedTo = trimmed.isEmpty ? nil : try ProjectGroupNaming.validate(trimmed)
+        } else {
+            normalizedTo = nil
+        }
+        if normalizedTo == from {
+            return GroupRenameReport(from: from, to: normalizedTo, updated: 0)
+        }
+        let all = library(folder: folder).projects
+        var updated = 0
+        for item in all where item.state == .ready && item.group == from {
+            let key = AppModel.key(URL(fileURLWithPath: item.path))
+            if recording.packagePath == key { continue }
+            if let session = sessions[key] {
+                try session.setGroup(normalizedTo)
+            } else {
+                try ProjectFiles.writeGroup(normalizedTo, package: URL(fileURLWithPath: key))
+            }
+            updated += 1
+        }
+        if updated > 0 { libraryChanged() }
+        return GroupRenameReport(from: from, to: normalizedTo, updated: updated)
     }
 
     private func entry(_ key: String) throws -> LibraryEntry {

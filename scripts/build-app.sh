@@ -42,6 +42,13 @@ if [[ -d "$ROOT/Resources/Wallpapers" ]]; then
     fi
 fi
 
+# Bundled agent skill: copy Resources/Skill into the app bundle.
+if [[ -d "$ROOT/Resources/Skill" ]]; then
+    echo "==> copying bundled agent skill"
+    rm -rf "$APP/Contents/Resources/Skill"
+    cp -R "$ROOT/Resources/Skill" "$APP/Contents/Resources/Skill"
+fi
+
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

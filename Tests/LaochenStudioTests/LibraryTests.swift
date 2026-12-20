@@ -1,5 +1,6 @@
 import XCTest
 import LaochenCore
+import LaochenIPC
 @testable import LaochenStudioKit
 
 @MainActor
@@ -115,5 +116,127 @@ final class LibraryHostTests: XCTestCase {
         XCTAssertEqual(LibraryLogic.dropAction(URL(fileURLWithPath: "/x/A.laochen")), .open(URL(fileURLWithPath: "/x/A.laochen")))
         XCTAssertEqual(LibraryLogic.dropAction(URL(fileURLWithPath: "/x/clip.MOV")), .importVideo(URL(fileURLWithPath: "/x/clip.MOV")))
         XCTAssertEqual(LibraryLogic.dropAction(URL(fileURLWithPath: "/x/a.txt")), .ignore)
+    }
+
+    func testProjectSectionsOrderAndUngroupedLast() {
+        let t1 = Date(timeIntervalSince1970: 1000)
+        let t2 = Date(timeIntervalSince1970: 2000)
+        let t3 = Date(timeIntervalSince1970: 3000)
+        let entries = [
+            LibraryEntry(path: "/a", name: "A", group: "OldGroup", state: .ready, createdAt: nil, modifiedAt: t1),
+            LibraryEntry(path: "/b", name: "B", group: nil, state: .ready, createdAt: nil, modifiedAt: t3),
+            LibraryEntry(path: "/c", name: "C", group: "NewGroup", state: .ready, createdAt: nil, modifiedAt: t2),
+            LibraryEntry(path: "/d", name: "D", group: "OldGroup", state: .ready, createdAt: nil, modifiedAt: t3),
+        ]
+        let sections = LibraryLogic.projectSections(entries)
+        XCTAssertEqual(sections.map(\.title), ["OldGroup", "NewGroup", "未归类"])
+        XCTAssertEqual(sections.map(\.groupName), ["OldGroup", "NewGroup", nil])
+        XCTAssertEqual(sections[0].entries.map(\.name), ["D", "A"])
+        XCTAssertEqual(sections[2].entries.map(\.name), ["B"])
+    }
+
+    func testSetGroupAndRenameGroupSyncOpenAndClosedProjects() throws {
+        let host = AppModel()
+        let openPkg = try makePackage("OpenDemo")
+        let closedPkg = try makePackage("ClosedDemo")
+        let otherPkg = try makePackage("Other")
+
+        let session = try host.open(path: openPkg.path)
+        _ = try session.apply(label: "split", ops: ops(#"[{"op":"edit.split","time":10}]"#), dryRun: false, author: .user)
+
+        let beforeRev = host.libraryRevision
+        let e1 = try host.setGroup(path: nil, to: "  教程系列  ")
+        XCTAssertEqual(e1.group, "教程系列")
+        XCTAssertEqual(session.project.group, "教程系列")
+        XCTAssertEqual(try ProjectPackage.open(at: openPkg).project.group, "教程系列")
+        XCTAssertGreaterThan(host.libraryRevision, beforeRev)
+
+        // Undo keeps the group metadata.
+        _ = try session.undo(steps: 1)
+        XCTAssertEqual(session.project.group, "教程系列")
+
+        // Closed project is updated directly on disk without opening a session.
+        let e2 = try host.setGroup(path: closedPkg.path, to: "教程系列")
+        XCTAssertEqual(e2.group, "教程系列")
+        XCTAssertEqual(host.sessions.count, 1)
+        XCTAssertEqual(try ProjectPackage.open(at: closedPkg).project.group, "教程系列")
+
+        _ = try host.setGroup(path: otherPkg.path, to: "产品发布")
+
+        // Filter by group and ungrouped.
+        let tutorialListing = host.library(folder: dir, group: "教程系列")
+        XCTAssertEqual(Set(tutorialListing.projects.map(\.name)), ["OpenDemo", "ClosedDemo"])
+        XCTAssertEqual(tutorialListing.groups.map(\.name), ["产品发布", "教程系列"])
+
+        // Rename group across both open and closed projects.
+        let report = try host.renameGroup(from: "教程系列", to: "进阶教程", folder: dir)
+        XCTAssertEqual(report, GroupRenameReport(from: "教程系列", to: "进阶教程", updated: 2))
+        XCTAssertEqual(session.project.group, "进阶教程")
+        XCTAssertEqual(try ProjectPackage.open(at: closedPkg).project.group, "进阶教程")
+
+        // Dissolve group (to: nil) moves them back to ungrouped.
+        let dissolved = try host.renameGroup(from: "进阶教程", to: nil, folder: dir)
+        XCTAssertEqual(dissolved, GroupRenameReport(from: "进阶教程", to: nil, updated: 2))
+        XCTAssertNil(session.project.group)
+        XCTAssertNil(try ProjectPackage.open(at: closedPkg).project.group)
+        let ungrouped = host.library(folder: dir, group: "__ungrouped__")
+        XCTAssertEqual(Set(ungrouped.projects.map(\.name)), ["OpenDemo", "ClosedDemo"])
+
+        // Clearing via empty string also clears group.
+        _ = try host.setGroup(path: otherPkg.path, to: "   ")
+        XCTAssertNil(try ProjectPackage.open(at: otherPkg).project.group)
+    }
+
+    func testRouterProjectGroupEndpointsAndLibraryModel() async throws {
+        let host = AppModel()
+        let router = Router(model: host, quit: {})
+        let p1 = try makePackage("One")
+        let p2 = try makePackage("Two")
+
+        let setRes = await router.handle(IPCRequest(method: "project.group.set", project: p1.path, params: .object(["group": .string("Series A")])))
+        XCTAssertTrue(setRes.ok)
+        XCTAssertEqual(setRes.result?["group"]?.stringValue, "Series A")
+
+        let listRes = await router.handle(IPCRequest(method: "project.list", params: .object(["folder": .string(dir.path), "group": .string("series a")])))
+        XCTAssertTrue(listRes.ok)
+        XCTAssertEqual(listRes.result?["projects"]?.arrayValue?.count, 1)
+        XCTAssertEqual(listRes.result?["groups"]?.arrayValue?.count, 1)
+
+        let groupListRes = await router.handle(IPCRequest(method: "project.group.list", params: .object(["folder": .string(dir.path)])))
+        XCTAssertTrue(groupListRes.ok)
+        XCTAssertEqual(groupListRes.result?["groups"]?.arrayValue?.first?["name"]?.stringValue, "Series A")
+
+        let renameRes = await router.handle(IPCRequest(method: "project.group.rename", params: .object([
+            "from": .string("Series A"),
+            "to": .string("Series B"),
+            "folder": .string(dir.path),
+        ])))
+        XCTAssertTrue(renameRes.ok)
+        XCTAssertEqual(renameRes.result?["updated"]?.doubleValue, 1)
+
+        let clearRes = await router.handle(IPCRequest(method: "project.group.set", project: p1.path, params: .object(["group": .null])))
+        XCTAssertTrue(clearRes.ok)
+        XCTAssertNil(try ProjectPackage.open(at: p1).project.group)
+
+        // LibraryModel filtering and prompt handoff.
+        _ = try host.setGroup(path: p1.path, to: "教程")
+        let lib = LibraryModel(host: host, folder: dir)
+        await lib.loadNow()
+        XCTAssertEqual(lib.groupMode, .project)
+        XCTAssertEqual(lib.groups.map(\.name), ["教程"])
+        XCTAssertEqual(lib.ungroupedCount, 1)
+        lib.selectedGroupFilter = ""
+        XCTAssertEqual(lib.visible.map(\.name), ["Two"])
+        lib.selectedGroupFilter = "教程"
+        XCTAssertEqual(lib.visible.map(\.name), ["One"])
+        lib.selectedGroupFilter = nil
+        XCTAssertEqual(lib.sections().map(\.title), ["教程", "未归类"])
+
+        let prompt = lib.libraryOrganizePrompt(request: "把未归类的按主题归类")
+        XCTAssertTrue(prompt.contains(dir.path))
+        XCTAssertTrue(prompt.contains("教程"))
+        XCTAssertTrue(prompt.contains("project group set"))
+        XCTAssertTrue(prompt.contains("把未归类的按主题归类"))
+        _ = p2
     }
 }

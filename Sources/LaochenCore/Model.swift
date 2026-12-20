@@ -22,6 +22,7 @@ public struct Project: Codable, Equatable, Sendable {
     public var audio: AudioSettings
     public var export: ExportSettings
     public var idCounters: IDCounters
+    public var group: String?
 
     public init(
         schemaVersion: Int = Project.currentSchemaVersion,
@@ -35,7 +36,8 @@ public struct Project: Codable, Equatable, Sendable {
         style: StyleSettings = .init(),
         audio: AudioSettings = .init(),
         export: ExportSettings = .init(),
-        idCounters: IDCounters = .init()
+        idCounters: IDCounters = .init(),
+        group: String? = nil
     ) {
         self.schemaVersion = schemaVersion
         self.name = name
@@ -49,10 +51,11 @@ public struct Project: Codable, Equatable, Sendable {
         self.audio = audio
         self.export = export
         self.idCounters = idCounters
+        self.group = group
     }
 
     private enum CodingKeys: String, CodingKey {
-        case schemaVersion, name, sources, timeline, zoomSegments, tiltSegments, camera
+        case schemaVersion, name, group, sources, timeline, zoomSegments, tiltSegments, camera
         case cursor, style, audio, export, idCounters
     }
 
@@ -60,6 +63,7 @@ public struct Project: Codable, Equatable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         schemaVersion = try c.decode(Int.self, forKey: .schemaVersion)
         name = try c.decode(String.self, forKey: .name)
+        group = try c.decodeIfPresent(String.self, forKey: .group)
         sources = try c.decode(Sources.self, forKey: .sources)
         timeline = try c.decode(Timeline.self, forKey: .timeline)
         zoomSegments = try c.decodeIfPresent([ZoomSegment].self, forKey: .zoomSegments) ?? []

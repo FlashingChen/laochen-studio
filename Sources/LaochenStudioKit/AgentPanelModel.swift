@@ -1,165 +1,135 @@
+import AppKit
 import Foundation
 import LaochenCore
 import Observation
 
-/// The Agent tab's state: which agent, the run in progress, and what it printed. All process handling is in
-/// `AgentProcess`; parsing is in `AgentOutput`. Edits the agent makes arrive through IPC like any CLI client's.
+/// State for the Assistant prompt-handoff & skill-installer panel.
 @MainActor
 @Observable
 final class AgentPanelModel {
-    enum RunState: Equatable { case idle, running, finished, failed(String), cancelled }
-
-    var kind: AgentKind = .claude
-    var draft = ""
-    private(set) var available: [AgentKind: String] = [:]
-    private(set) var state: RunState = .idle
-    private(set) var transcript = AgentTranscript()
-    private(set) var lastRequest: String?
-    private(set) var checkpointName: String?
-    /// Timeline length after the run minus before, in seconds.
-    private(set) var durationDelta: Double?
-    private(set) var stderrTail = ""
+    var requestText: String = ""
+    var skillStatus: SkillInstaller.Status
+    var copiedFeedback: Bool = false
+    var checkpointFeedback: String?
+    var errorMessage: String?
+    var cliPath: String
 
     @ObservationIgnored private let session: ProjectSession
-    @ObservationIgnored private let detector: AgentDetector
-    @ObservationIgnored private let cliLocator: () -> String?
-    @ObservationIgnored private var process: AgentProcess?
-    @ObservationIgnored private var runToken = 0
-    @ObservationIgnored private var durationBefore = 0.0
-    @ObservationIgnored private lazy var shellPath: String = ShellEnvironment.loginPath()
+    @ObservationIgnored private let skillHome: String
+    @ObservationIgnored private let bundledSkillURLProvider: () -> URL?
+    @ObservationIgnored private let pasteboardWriter: (String) -> Void
+    @ObservationIgnored private var copyResetTask: Task<Void, Never>?
+    @ObservationIgnored private var checkpointResetTask: Task<Void, Never>?
 
-    init(session: ProjectSession, detector: AgentDetector = AgentDetector(), cliLocator: @escaping () -> String? = AgentPanelModel.locateCLI) {
+    init(
+        session: ProjectSession,
+        skillHome: String = NSHomeDirectory(),
+        bundledSkillURLProvider: @escaping () -> URL? = { SkillInstaller.bundledSkillURL() },
+        cliResolver: () -> String = AgentPanelModel.resolveCLI,
+        pasteboardWriter: @escaping (String) -> Void = { text in
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(text, forType: .string)
+        }
+    ) {
         self.session = session
-        self.detector = detector
-        self.cliLocator = cliLocator
-        refreshAvailability()
+        self.skillHome = skillHome
+        self.bundledSkillURLProvider = bundledSkillURLProvider
+        self.cliPath = cliResolver()
+        self.pasteboardWriter = pasteboardWriter
+        self.skillStatus = SkillInstaller.status(home: skillHome, bundledURL: bundledSkillURLProvider())
     }
 
-    var isRunning: Bool { state == .running }
-    var hasAnyAgent: Bool { !available.isEmpty }
-    var canSend: Bool { !isRunning && available[kind] != nil && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-    var canUndoAll: Bool { checkpointName != nil && !isRunning }
+    /// Kept for compatibility with existing callers (`EditorView`, `StudioController`).
+    var isRunning: Bool { false }
+    func stop() {}
 
-    func refreshAvailability() {
-        available = detector.detectAll()
-        if available[kind] == nil, let first = AgentKind.allCases.first(where: { available[$0] != nil }) { kind = first }
+    var projectPath: String { session.package.url.path }
+    var projectDisplayName: String { session.package.url.lastPathComponent }
+    var cliDisplayName: String { (cliPath as NSString).lastPathComponent }
+
+    var fullPrompt: String {
+        AgentPromptBuilder.buildPrompt(projectPath: projectPath, cliPath: cliPath, request: requestText)
     }
 
-    /// `laochen` next to the app bundle (build/), or on the usual paths.
-    nonisolated static func locateCLI() -> String? {
+    /// Resolves `laochen` next to the app bundle, in `build/`, on `PATH`, or standard install paths.
+    nonisolated static func resolveCLI() -> String {
         let fm = FileManager.default
         var candidates: [String] = []
-        if let env = ProcessInfo.processInfo.environment["LAOCHEN_CLI"] { candidates.append(env) }
+        if let env = ProcessInfo.processInfo.environment["LAOCHEN_CLI"], !env.isEmpty {
+            candidates.append(env)
+        }
         candidates.append(Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("laochen").path)
-        if let exe = Bundle.main.executableURL?.deletingLastPathComponent().appendingPathComponent("laochen").path { candidates.append(exe) }
-        candidates += ["\(NSHomeDirectory())/.local/bin/laochen", "/usr/local/bin/laochen", "/opt/homebrew/bin/laochen"]
-        return candidates.first { fm.isExecutableFile(atPath: $0) }
+        if let exe = Bundle.main.executableURL?.deletingLastPathComponent().appendingPathComponent("laochen").path {
+            candidates.append(exe)
+        }
+        candidates.append(URL(fileURLWithPath: fm.currentDirectoryPath).appendingPathComponent("build/laochen").path)
+        if let pathEnv = ProcessInfo.processInfo.environment["PATH"] {
+            for dir in pathEnv.split(separator: ":") where !dir.isEmpty {
+                candidates.append("\(dir)/laochen")
+            }
+        }
+        candidates += [
+            "\(NSHomeDirectory())/.local/bin/laochen",
+            "/usr/local/bin/laochen",
+            "/opt/homebrew/bin/laochen",
+        ]
+        return candidates.first { fm.isExecutableFile(atPath: $0) } ?? "laochen"
     }
 
-    /// For snapshots only: a finished run with a few command chips.
-    func loadDemo() {
-        lastRequest = "剪掉静音片段"
-        var t = AgentTranscript()
-        for (i, cmd) in ["laochen checkpoint create x", "laochen project tracks --json", "laochen edit idle --mode cut", "laochen zoom regenerate", "laochen render --frame 4 --out /tmp/c.png"].enumerated() {
-            t.apply(.commandStarted(id: "d\(i)", text: cmd))
-            if i < 4 { t.apply(.commandFinished(id: "d\(i)", ok: true)) }
-        }
-        t.apply(.result("已移除长停顿并更新了缩放。", isError: false))
-        transcript = t
-        checkpointName = "demo"
-        durationDelta = -48
-        state = .finished
+    func refreshSkillStatus() {
+        skillStatus = SkillInstaller.status(home: skillHome, bundledURL: bundledSkillURLProvider())
     }
 
-    // MARK: Run
-
-    func send() {
-        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard canSend, let executable = available[kind] else { return }
-        guard let cli = cliLocator() else {
-            state = .failed("未在应用旁找到 laochen 命令行工具。")
-            return
+    func installSkill() {
+        errorMessage = nil
+        do {
+            _ = try SkillInstaller.install(home: skillHome, bundledURL: bundledSkillURLProvider())
+            refreshSkillStatus()
+        } catch {
+            errorMessage = (error as? LaochenError)?.message ?? error.localizedDescription
+            refreshSkillStatus()
         }
-        // AI-6: a checkpoint before every hand-off, so the user can always roll back.
+    }
+
+    func applyPreset(_ preset: AgentPromptBuilder.Preset) {
+        requestText = preset.prompt
+    }
+
+    func copyPrompt() {
+        pasteboardWriter(fullPrompt)
+        copiedFeedback = true
+        copyResetTask?.cancel()
+        copyResetTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled else { return }
+            self?.copiedFeedback = false
+        }
+    }
+
+    func createSafetyCheckpoint() {
+        errorMessage = nil
         let f = DateFormatter()
         f.dateFormat = "HH.mm.ss"
-        let name = "助手修改前 \(f.string(from: Date()))"
-        do { _ = try session.createCheckpoint(name: name, note: "在执行助手请求前创建") } catch {
-            state = .failed("无法创建快照：\((error as? LaochenError)?.message ?? error.localizedDescription)")
-            return
-        }
-        checkpointName = name
-        durationBefore = session.project.timelineDuration
-        durationDelta = nil
-        lastRequest = text
-        draft = ""
-        transcript = AgentTranscript()
-        stderrTail = ""
-        state = .running
-        runToken += 1
-        let token = runToken
-
-        let command = AgentLauncher.command(kind: kind, executable: executable, userText: text, cliPath: cli,
-                                            projectPath: session.package.url.path, shellPath: shellPath)
-        let proc = AgentProcess(command: command)
-        process = proc
-        proc.start(
-            onStdout: { [weak self] line in
-                let events = AgentOutput.parse(line: line)
-                Task { @MainActor in self?.receive(events, rawLine: events.isEmpty ? line : nil, token: token) }
-            },
-            onStderr: { [weak self] line in
-                Task { @MainActor in self?.appendStderr(line, token: token) }
-            },
-            onExit: { [weak self] exit in
-                Task { @MainActor in self?.finish(exit, token: token) }
-            })
-    }
-
-    func stop() {
-        guard isRunning else { return }
-        process?.cancel()
-    }
-
-    /// Restores the checkpoint made before the last request (one undoable step).
-    func undoAll() {
-        guard let name = checkpointName, !isRunning else { return }
-        do { _ = try session.restoreCheckpoint(name: name, author: .user) } catch {
-            state = .failed((error as? LaochenError)?.message ?? error.localizedDescription)
+        let name = "AI 剪辑前 \(f.string(from: Date()))"
+        do {
+            _ = try session.createCheckpoint(name: name, note: "在交由外部 AI 剪辑前创建")
+            checkpointFeedback = "已保存检查点"
+            checkpointResetTask?.cancel()
+            checkpointResetTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(2.5))
+                guard !Task.isCancelled else { return }
+                self?.checkpointFeedback = nil
+            }
+        } catch {
+            errorMessage = "无法保存检查点：\((error as? LaochenError)?.message ?? error.localizedDescription)"
         }
     }
 
-    // MARK: Events
-
-    private func receive(_ events: [AgentEvent], rawLine: String?, token: Int) {
-        guard token == runToken else { return }
-        for e in events { transcript.apply(e) }
-        // Agents without JSON output (or lines we do not know) still show up as text.
-        if let raw = rawLine, !raw.hasPrefix("{") { transcript.apply(.message(raw)) }
-    }
-
-    private func appendStderr(_ line: String, token: Int) {
-        guard token == runToken else { return }
-        stderrTail = String((stderrTail + line + "\n").suffix(2000))
-    }
-
-    private func finish(_ exit: AgentProcess.Exit, token: Int) {
-        guard token == runToken else { return }
-        process = nil
-        durationDelta = session.project.timelineDuration - durationBefore
-        if let why = exit.launchFailure {
-            transcript.finishRunning(ok: false)
-            state = .failed("无法启动 \(kind.displayName)：\(why)")
-        } else if exit.wasCancelled {
-            transcript.finishRunning(ok: false)
-            state = .cancelled
-        } else if exit.status != 0 || transcript.finalIsError {
-            transcript.finishRunning(ok: false)
-            let detail = transcript.finalIsError ? (transcript.finalText ?? "") : stderrTail.trimmingCharacters(in: .whitespacesAndNewlines)
-            state = .failed(detail.isEmpty ? "\(kind.displayName) 已退出，状态码 \(exit.status)。" : detail)
-        } else {
-            transcript.finishRunning(ok: true)
-            state = .finished
+    /// For UI snapshots only.
+    func loadDemo() {
+        skillStatus = .installed
+        if let first = AgentPromptBuilder.Preset.all.first {
+            requestText = first.prompt
         }
     }
 }

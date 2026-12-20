@@ -1,0 +1,259 @@
+---
+name: laochen-studio
+description: "Edit and export Laochen Studio (.laochen) screen recording projects live via the laochen CLI: AI rough cuts (delete silences, filler words, retakes), zooms (auto-follow or manual framing), webcam layouts/segments, 3D tilt, backgrounds/wallpapers, cursor and audio styling, aspect ratios (source/16:9/4:3/1:1/3:4/9:16), visual frame checks, checkpoints, and MP4 export. 用于通过 laochen CLI 实时剪辑与导出老陈录屏（Laochen Studio / .laochen 工程）：AI 粗剪（去气口、删口误/重说）、缩放片段（自动跟随或手动定位）、摄像头小窗/全屏/隐藏/边框/缩放联动、背景壁纸与样式、光标与音频调节、画幅比例与多比例导出、画面抽帧校验、检查点回滚。"
+---
+
+# Laochen Studio CLI Skill
+
+Edit open or closed `.laochen` screen-recording packages safely and live through the `laochen` CLI. Every write goes through the running `LaochenStudio.app` host over IPC (started automatically in the background if needed), so the open editor updates immediately and the shared undo history stays intact.
+
+## Quick Start & Golden Rules
+
+1. **Always pass `--json` when reading data**, and pass `--project <path>` (or set `LAOCHEN_PROJECT=<path>`) so commands always hit the intended `.laochen` package. Optionally set `LAOCHEN_AUTHOR=agent` to tag your steps in the shared history.
+2. **NEVER edit `project.json` or source media files (`screen.mov`, `mic.wav`, `system.wav`, `camera.mov`, `cursor.jsonl`) directly.** Every write MUST go through `laochen`.
+3. **Always create a checkpoint before batch edits:**
+   ```sh
+   laochen checkpoint create "before rough cut" --project "$PROJ" --json
+   ```
+4. **Always verify visually after editing:** render a timeline frame to PNG and inspect the image directly.
+   ```sh
+   laochen render --frame 12.5 --out /tmp/check.png --project "$PROJ" --json
+   ```
+5. **Time base convention:** Times accept seconds (`12.5`) or `mm:ss.ms` (`1:02.5`). Edit commands use **timeline time** by default; pass `--source` (or `"source": true` in JSON ops) for **source time** (the original recording).
+6. **JSON response envelope:** `--json` prints `{"ok": true, "result": ...}` or `{"ok": false, "error": {"code", "message", "hint"}}` and exits non-zero on failure.
+
+If `laochen` is not on `PATH`, check the path provided in the user prompt (typically `<repo>/build/laochen`).
+
+---
+
+## Core Workflows
+
+### 1. Inspect Project, Tracks & Time Map
+
+```sh
+laochen project info --project "$PROJ" --json
+laochen project tracks --project "$PROJ" --json
+laochen timemap segments --project "$PROJ" --json
+laochen edit list --project "$PROJ" --json
+```
+
+### 1b. Organize the Project Library (按项目归类 / 整理项目库)
+
+Grouping stores a logical `group` field in `project.json` without moving `.laochen` folders on disk, so open sessions, paths, and recents stay intact.
+
+```sh
+# List all projects (each entry includes `group`) and the library `groups` summary
+laochen project list --json
+laochen project list --folder "$DIR" --group "教程系列" --json
+laochen project list --group __ungrouped__ --json
+
+# List, assign, clear, or batch-rename groups
+laochen project group list --folder "$DIR" --json
+laochen project group set "教程系列" --project "$PROJ" --json
+laochen project group clear --project "$PROJ" --json
+laochen project group rename "旧归类" "新归类" --folder "$DIR" --json
+
+# Rename or trash projects safely through the host
+laochen project rename "新名称" --project "$PROJ" --json
+laochen project trash "$PROJ" --json
+```
+
+- `project tracks` returns absolute paths for `screen`, `mic`, `system`, `cursor`, `camera` (`null` when absent).
+- Convert timestamps between source and timeline time when needed:
+  ```sh
+  laochen timemap to-timeline 12.0 19.5 --project "$PROJ" --json
+  laochen timemap to-source 5.0 14.2 --project "$PROJ" --json
+  ```
+
+### 2. AI Rough Cut (去气口、删口误 / 重说)
+
+1. Read `mic` path from `laochen project tracks --json`.
+2. Transcribe or detect silences / filler words / repeated takes using your own read-only tools (e.g. `whisper-cli`, `ffmpeg silencedetect`). Never overwrite `mic.wav`.
+3. Optionally preview cursor-inactivity stretches (no audio analysis; requires `cursor.jsonl`):
+   ```sh
+   laochen edit idle --list --project "$PROJ" --json
+   # Apply if desired (speed-up keeps footage at 8x; cut removes it with ripple):
+   laochen edit idle --mode speed-up --min-duration 2 --factor 8 --padding 0.25 --project "$PROJ" --json
+   ```
+4. Build a JSON batch file for all cuts/speed changes and apply it as **one atomic, undoable step**.
+   - `edit.delete-range` accepts `"source": true` (source seconds from `mic.wav`) or `"source": false` (timeline seconds), with `"ripple": true` (the default and only supported mode — gaps always close).
+   - **Tip:** When cutting multiple ranges derived from `mic.wav`, always use `"source": true` so earlier deletions do not shift the timestamps of later ones.
+   - Ops run sequentially; each op sees the result of previous ops.
+
+   Example `edits.json`:
+   ```json
+   {
+     "label": "AI rough cut",
+     "ops": [
+       { "op": "edit.delete-range", "start": 0.0, "end": 1.8, "source": true, "ripple": true },
+       { "op": "edit.delete-range", "start": 12.4, "end": 15.9, "source": true, "ripple": true },
+       { "op": "edit.speed", "start": 40.0, "end": 52.0, "factor": 2.0, "source": true }
+     ]
+   }
+   ```
+5. Validate first with `--dry-run`, then apply:
+   ```sh
+   laochen apply edits.json --dry-run --project "$PROJ" --json
+   laochen apply edits.json --project "$PROJ" --json
+   ```
+
+Single-step edit commands are also available:
+- `laochen edit split <time> [--source] --json`
+- `laochen edit delete-range <start> <end> [--source] --json`
+- `laochen edit trim <clip-id> [--start <src-s>] [--end <src-e>] --json`
+- `laochen edit speed <start> <end> <factor> [--source] --json` (factor `0.05`–`100`)
+
+### 3. Zooms (缩放 / 自动跟随与手动定位)
+
+Zoom segments are anchored to source time (so cuts/speed edits do not shift them), may not overlap, use normalized coordinates (`0,0` top-left to `1,1` bottom-right), and scale `1`–`8`.
+
+```sh
+laochen zoom list --project "$PROJ" --json
+
+# Regenerate auto zooms from cursor.jsonl (replaces only origin="auto", keeps manual)
+laochen zoom regenerate --project "$PROJ" --json
+laochen zoom regenerate 5.0 25.0 --scale 2 --pre-roll 0.4 --post-roll 0.8 --min-duration 1.2 --merge-gap 1.5 --source --project "$PROJ" --json
+
+# Add a manual zoom segment
+laochen zoom add 4.0 8.5 --at 0.5,0.35 --scale 2.0 --ease inOut --source --project "$PROJ" --json
+
+# Update framing, timing, or tracking mode (--origin auto|manual)
+laochen zoom update z1 --origin manual --at 0.42,0.30 --scale 2.2 --ease inOut --project "$PROJ" --json
+
+# Remove a zoom segment
+laochen zoom remove z1 --project "$PROJ" --json
+```
+
+In `laochen apply`, `zoom.add` and `zoom.update` both accept `"origin": "auto" | "manual"` and `"ease": "linear" | "in" | "out" | "inOut"`.
+
+### 4. Camera (摄像头小窗 / 全屏 / 隐藏 / 边框 / 缩放联动)
+
+Only available when the project has a recorded `camera.mov` track (`project tracks` -> `camera != null`). Outside every segment the camera is a small rounded window; `full` fills the canvas while fading out the screen card; `hidden` fades the window out. Segments are anchored to source time, non-overlapping, and at least `0.2` s long.
+
+```sh
+laochen camera list --project "$PROJ" --json
+
+# Add / update / remove camera segments
+laochen camera add 0.0 3.5 --mode full --source --project "$PROJ" --json
+laochen camera add 18.0 24.0 --mode hidden --source --project "$PROJ" --json
+laochen camera update cam1 --start 0.0 --end 4.0 --mode full --source --project "$PROJ" --json
+laochen camera remove cam1 --project "$PROJ" --json
+
+# Per-aspect window placement (--at, --size, --focus, --reset apply to --aspect)
+laochen camera set --aspect 3:4 --at 0.5,0.18 --size 0.28 --focus 0.5,0.4 --project "$PROJ" --json
+laochen camera set --aspect 16:9 --reset --project "$PROJ" --json
+
+# Global camera look (applies to all aspects)
+laochen camera set --mirror --roundness 0.34 --border --shrink-on-zoom --project "$PROJ" --json
+laochen camera set --no-mirror --no-border --no-shrink-on-zoom --project "$PROJ" --json
+```
+
+Valid ranges: `--size` `0.1`–`0.6` (fraction of canvas short side), `--roundness` `0`–`0.5` (`0.5` = circle, default `0.34`), `--at` / `--focus` normalized `x,y` in `0`–`1`.
+
+### 5. 3D Tilt Keyframes
+
+```sh
+laochen tilt list --project "$PROJ" --json
+laochen tilt add 2.0 --rotate-x 6 --rotate-y -10 --rotate-z 0 --perspective 0.5 --ease inOut --source --project "$PROJ" --json
+laochen tilt update t1 --rotate-y 0 --ease inOut --project "$PROJ" --json
+laochen tilt remove t1 --project "$PROJ" --json
+```
+
+Rotations are degrees within `±80`; `--perspective` is `0`–`1`.
+
+### 6. Style, Wallpapers, Cursor & Audio
+
+```sh
+# Wallpapers (copies a downscaled image into the package's backgrounds/ folder)
+laochen style wallpapers --project "$PROJ" --json
+laochen style wallpaper current --project "$PROJ" --json
+laochen style wallpaper "<name-or-path>" --project "$PROJ" --json
+
+# Background, padding, corner radius, shadow
+laochen style get --project "$PROJ" --json
+laochen style set --background "#1f2937,#4b5563" --corner-radius 18 --shadow 40,0.4,20 --project "$PROJ" --json
+laochen style set --padding 0.06 --aspect 16:9 --project "$PROJ" --json
+# --background accepts: #rrggbb, #c1,#c2,..., image path, or explicit solid:/gradient:/image: prefix.
+# --padding: 0–0.4 (3:4 defaults to 0.008). --corner-radius: 0–200. --shadow: radius[,opacity[,offsetY]].
+
+# Cursor appearance (recorded cursor.jsonl is never modified)
+laochen cursor get --project "$PROJ" --json
+laochen cursor set --smoothing 0.6 --size 1.2 --click-effect ripple --hide-when-idle true --show --project "$PROJ" --json
+# --click-effect: none | ripple | pulse. Use --hide or --show (not both).
+
+# Audio track gain (-60 to 12 dB) and mute
+laochen audio set --mic-gain 3 --system-gain -6 --project "$PROJ" --json
+laochen audio set --mute-system --unmute-mic --project "$PROJ" --json
+```
+
+### 7. Aspect Ratio & Export
+
+Supported aspects: `source` (follows recorded screen ratio), `16:9`, `4:3`, `1:1`, `3:4`, `9:16`.
+
+```sh
+# Change project output format (updates stage aspect & default export settings)
+laochen output set --aspect 16:9 --export-aspects 16:9,3:4 --codec hevc --fps 60 --project "$PROJ" --json
+
+# Single export (progress JSON lines on stderr, final result on stdout)
+laochen export --out /tmp/demo.mp4 --aspect 16:9 --resolution 1080p --codec hevc --fps 60 --project "$PROJ" --json
+
+# Multi-aspect export in one job (writes demo-4x3.mp4 and demo-3x4.mp4)
+laochen export --out /tmp/demo.mp4 --aspect 4:3,3:4 --resolution 1080p --project "$PROJ" --json
+
+# Optional: range, separate uncropped camera MP4, or async job
+laochen export --out /tmp/clip.mp4 --range 2.0 15.0 --resolution 4k --camera-out /tmp/cam.mp4 --no-wait --project "$PROJ" --json
+laochen export status --json
+laochen export cancel --json
+```
+
+`--resolution` accepts `720p`, `1080p`, `1440p`, `4k` (short side) or `WxH` (e.g. `1920x1080`). Clips faster than `2x` are silent in export audio.
+
+### 8. Safety, History & Rollback
+
+```sh
+laochen checkpoint list --project "$PROJ" --json
+laochen checkpoint create "after rough cut" --note "Removed pauses and retakes" --project "$PROJ" --json
+laochen checkpoint restore "before rough cut" --project "$PROJ" --json
+
+laochen history --project "$PROJ" --json
+laochen undo --steps 1 --project "$PROJ" --json
+laochen redo --steps 1 --project "$PROJ" --json
+```
+
+---
+
+## `laochen apply` Op Reference
+
+Every op uses camelCase keys (unknown keys are rejected):
+
+| Op | Accepted Fields |
+|---|---|
+| `edit.split` | `time`, `source` |
+| `edit.delete-range` | `start`, `end`, `source`, `ripple` |
+| `edit.trim` | `clip`, `start`, `end` (source times) |
+| `edit.speed` | `start`, `end`, `factor`, `source` |
+| `zoom.add` | `start`, `end`, `at` (`[x,y]`), `scale`, `ease`, `source`, `origin` |
+| `zoom.update` | `id`, `start`, `end`, `at` (`[x,y]`), `scale`, `ease`, `origin`, `source` |
+| `zoom.remove` | `id` |
+| `tilt.add` | `time`, `rotateX`, `rotateY`, `rotateZ`, `perspective`, `ease`, `source` |
+| `tilt.update` | `id`, `time`, `rotateX`, `rotateY`, `rotateZ`, `perspective`, `ease`, `source` |
+| `tilt.remove` | `id` |
+| `camera.add` | `start`, `end`, `mode` (`full`\|`hidden`), `source` |
+| `camera.update` | `id`, `start`, `end`, `mode` (`full`\|`hidden`), `source` |
+| `camera.remove` | `id` |
+| `camera.set` | `aspect`, `center` (`[x,y]`), `size`, `focus` (`[x,y]`), `reset`, `mirror`, `roundness`, `border`, `shrinkOnZoom` |
+| `cursor.set` | `smoothing`, `size`, `clickEffect`, `visible`, `hideWhenIdle` |
+| `style.set` | `background` (`{type, colors}` or `{type: "image", path}`), `padding`, `cornerRadius`, `shadow` (`{radius, opacity, offsetY}`), `aspect` |
+| `audio.set` | `mic` (`{gain, muted}`), `system` (`{gain, muted}`) |
+| `output.set` | `aspect`, `codec`, `fps`, `exportAspects` |
+
+---
+
+## Standard Agent Checklist
+
+1. Inspect: `project info --json`, `project tracks --json`, `timemap segments --json`.
+2. Backup: `checkpoint create "before <task>" --json`.
+3. Plan & validate: build JSON batch, run `apply ... --dry-run --json`.
+4. Apply: `apply ... --json` (or specific CLI commands).
+5. Visual check: `render --frame <t> --out /tmp/check.png --json` on key moments (start, cuts, zooms, camera switches) and inspect the PNGs.
+6. Report clearly: summarize edits made, new timeline duration, checkpoint name, and any exported file paths.

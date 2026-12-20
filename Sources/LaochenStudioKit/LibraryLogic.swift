@@ -3,9 +3,41 @@ import LaochenCore
 
 /// Pure helpers for the project library (tested without views).
 enum LibraryLogic {
-    struct Section: Equatable {
+    enum GroupMode: String, CaseIterable, Sendable {
+        case project
+        case date
+    }
+
+    static let ungroupedTitle = "未归类"
+
+    struct Section: Equatable, Identifiable {
+        var id: String { groupName.map { "group:\($0)" } ?? "other:\(title)" }
         var title: String
+        var groupName: String? = nil
         var entries: [LibraryEntry]
+    }
+
+    /// Groups entries by their `group` field, ordered by each group's most recent `modifiedAt` desc then name,
+    /// with ungrouped entries placed last under "未归类".
+    static func projectSections(_ entries: [LibraryEntry]) -> [Section] {
+        var byGroup: [String: [LibraryEntry]] = [:]
+        var ungrouped: [LibraryEntry] = []
+        for e in ProjectLibrary.sorted(entries) {
+            if let g = ProjectGroupNaming.normalize(e.group) {
+                byGroup[g, default: []].append(e)
+            } else {
+                ungrouped.append(e)
+            }
+        }
+        let orderedGroups = ProjectLibrary.groups(in: entries)
+        var out: [Section] = orderedGroups.compactMap { summary in
+            guard let items = byGroup[summary.name], !items.isEmpty else { return nil }
+            return Section(title: summary.name, groupName: summary.name, entries: items)
+        }
+        if !ungrouped.isEmpty {
+            out.append(Section(title: ungroupedTitle, groupName: nil, entries: ungrouped))
+        }
+        return out
     }
 
     /// Groups entries (already newest first) by when they last changed: Today, Yesterday, This Week, This Month,

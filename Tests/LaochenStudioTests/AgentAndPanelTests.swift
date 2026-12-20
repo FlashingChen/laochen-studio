@@ -114,6 +114,95 @@ final class AgentTests: XCTestCase {
             .start(onStdout: { _ in }, onStderr: { _ in }, onExit: { e in XCTAssertNotNil(e.launchFailure); missing.fulfill() })
         wait(for: [missing], timeout: 5)
     }
+
+    func testPromptBuilderWithRequestAndEmptyRequest() {
+        let project = "/Users/dev/Movies/Demo.laochen"
+        let cli = "/Applications/LaochenStudio.app/Contents/MacOS/laochen"
+
+        let withRequest = AgentPromptBuilder.buildPrompt(projectPath: project, cliPath: cli, request: "  剪掉多余静音  \n")
+        XCTAssertTrue(withRequest.contains("laochen-studio"))
+        XCTAssertTrue(withRequest.contains("- 项目路径：\(project)"))
+        XCTAssertTrue(withRequest.contains("- CLI 路径：\(cli)"))
+        XCTAssertTrue(withRequest.hasSuffix("我的需求：\n剪掉多余静音"))
+
+        let empty = AgentPromptBuilder.buildPrompt(projectPath: project, cliPath: cli, request: "   \n  ")
+        XCTAssertTrue(empty.contains("laochen-studio"))
+        XCTAssertTrue(empty.contains(project))
+        XCTAssertTrue(empty.contains(cli))
+        XCTAssertTrue(empty.hasSuffix("我的需求：\n"))
+
+        XCTAssertEqual(AgentPromptBuilder.Preset.all.count, 4)
+        XCTAssertTrue(AgentPromptBuilder.Preset.all.allSatisfy { !$0.title.isEmpty && !$0.prompt.isEmpty })
+    }
+
+    func testSkillInstallerStatusInstallUpdateAndClaudeSymlink() throws {
+        let fm = FileManager.default
+        let tmp = fm.temporaryDirectory.appendingPathComponent("laochen-skill-test-\(UUID().uuidString)", isDirectory: true)
+        defer { try? fm.removeItem(at: tmp) }
+
+        let homeNoClaude = tmp.appendingPathComponent("home-plain", isDirectory: true)
+        let bundled = tmp.appendingPathComponent("bundled/SKILL.md")
+        try fm.createDirectory(at: bundled.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("# laochen-studio v1\n".utf8).write(to: bundled)
+
+        // Not installed yet.
+        XCTAssertEqual(SkillInstaller.status(home: homeNoClaude.path, bundledURL: bundled), .notInstalled)
+
+        // Install without ~/.claude.
+        let installedPlain = try SkillInstaller.install(home: homeNoClaude.path, bundledURL: bundled)
+        let destPlain = SkillInstaller.destinationURL(home: homeNoClaude.path)
+        XCTAssertEqual(installedPlain, [destPlain])
+        XCTAssertEqual(SkillInstaller.status(home: homeNoClaude.path, bundledURL: bundled), .installed)
+        XCTAssertFalse(fm.fileExists(atPath: homeNoClaude.appendingPathComponent(".claude").path))
+
+        // Outdated detection when bundled content changes.
+        try Data("# laochen-studio v2\n".utf8).write(to: bundled)
+        XCTAssertEqual(SkillInstaller.status(home: homeNoClaude.path, bundledURL: bundled), .outdated)
+
+        // Re-install brings status back to installed.
+        _ = try SkillInstaller.install(home: homeNoClaude.path, bundledURL: bundled)
+        XCTAssertEqual(SkillInstaller.status(home: homeNoClaude.path, bundledURL: bundled), .installed)
+        XCTAssertEqual(try String(contentsOf: destPlain, encoding: .utf8), "# laochen-studio v2\n")
+
+        // Install with ~/.claude existing creates symlink ~/.claude/skills/laochen-studio -> ~/.agents/skills/laochen-studio.
+        let homeWithClaude = tmp.appendingPathComponent("home-claude", isDirectory: true)
+        try fm.createDirectory(at: homeWithClaude.appendingPathComponent(".claude", isDirectory: true), withIntermediateDirectories: true)
+        let installedClaude = try SkillInstaller.install(home: homeWithClaude.path, bundledURL: bundled)
+        let destClaude = SkillInstaller.destinationURL(home: homeWithClaude.path)
+        let claudeLink = SkillInstaller.claudeSkillDirectoryURL(home: homeWithClaude.path)
+        XCTAssertEqual(installedClaude, [destClaude, claudeLink])
+        XCTAssertEqual(try fm.destinationOfSymbolicLink(atPath: claudeLink.path), destClaude.deletingLastPathComponent().path)
+        XCTAssertEqual(try String(contentsOf: claudeLink.appendingPathComponent("SKILL.md"), encoding: .utf8), "# laochen-studio v2\n")
+
+        // Missing bundled file surfaces a LaochenError(.ioError).
+        XCTAssertThrowsError(try SkillInstaller.install(home: homeNoClaude.path, bundledURL: nil)) { error in
+            XCTAssertEqual((error as? LaochenError)?.code, .ioError)
+        }
+    }
+
+    func testSkillInstallerBundledURLResolution() throws {
+        let fm = FileManager.default
+        let tmp = fm.temporaryDirectory.appendingPathComponent("laochen-skill-res-\(UUID().uuidString)", isDirectory: true)
+        defer { try? fm.removeItem(at: tmp) }
+
+        let bundleRes = tmp.appendingPathComponent("App.app/Contents/Resources", isDirectory: true)
+        let fallbackRoot = tmp.appendingPathComponent("repo", isDirectory: true)
+        let fallbackFile = fallbackRoot.appendingPathComponent("Resources/Skill/SKILL.md")
+        try fm.createDirectory(at: fallbackFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("fallback".utf8).write(to: fallbackFile)
+
+        // Falls back to Resources/Skill/SKILL.md when bundle resource does not contain it.
+        XCTAssertEqual(SkillInstaller.bundledSkillURL(bundleResourceURL: bundleRes, fallbackRoots: [fallbackRoot]), fallbackFile)
+
+        // Prefers Skill/SKILL.md inside bundle resource URL.
+        let bundleFile = bundleRes.appendingPathComponent("Skill/SKILL.md")
+        try fm.createDirectory(at: bundleFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("bundle".utf8).write(to: bundleFile)
+        XCTAssertEqual(SkillInstaller.bundledSkillURL(bundleResourceURL: bundleRes, fallbackRoots: [fallbackRoot]), bundleFile)
+
+        // Returns nil when absent in both places.
+        XCTAssertNil(SkillInstaller.bundledSkillURL(bundleResourceURL: tmp.appendingPathComponent("empty"), fallbackRoots: [tmp.appendingPathComponent("nope")]))
+    }
 }
 
 final class LockedBox<T>: @unchecked Sendable {
@@ -280,5 +369,24 @@ final class PanelLogicTests: XCTestCase {
         let mic = RecordModel.problem(from: LaochenError(.permissionDenied, "Microphone permission is not granted to Laochen Studio."))
         XCTAssertTrue(mic.settingsURL!.absoluteString.contains("Privacy_Microphone"))
         XCTAssertNil(RecordModel.problem(from: LaochenError(.captureFailed, "x")).settingsURL)
+    }
+
+    func testLibraryOrganizePromptBuilder() {
+        let prompt = AgentPromptBuilder.buildLibraryOrganizePrompt(
+            folderPath: "/Users/dev/Movies/Laochen Studio",
+            cliPath: "/usr/local/bin/laochen",
+            existingGroups: ["教程", "发布"],
+            totalProjects: 6,
+            ungroupedCount: 4,
+            request: "  清理 5 秒以内废片并归类  "
+        )
+        XCTAssertTrue(prompt.contains("laochen-studio"))
+        XCTAssertTrue(prompt.contains("/Users/dev/Movies/Laochen Studio"))
+        XCTAssertTrue(prompt.contains("/usr/local/bin/laochen"))
+        XCTAssertTrue(prompt.contains("教程、发布"))
+        XCTAssertTrue(prompt.contains("共 6 个项目，其中未归类 4 个"))
+        XCTAssertTrue(prompt.contains("project group set"))
+        XCTAssertTrue(prompt.contains("project group rename"))
+        XCTAssertTrue(prompt.hasSuffix("我的整理需求：\n清理 5 秒以内废片并归类"))
     }
 }

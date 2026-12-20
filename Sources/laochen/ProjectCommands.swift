@@ -6,7 +6,7 @@ struct ProjectCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "project",
         abstract: "Create, open and inspect projects (Name.laochen packages).",
-        subcommands: [New.self, Open.self, Info.self, Tracks.self, Close.self, List.self, Rename.self, Duplicate.self, Trash.self]
+        subcommands: [New.self, Open.self, Info.self, Tracks.self, Close.self, List.self, Group.self, Rename.self, Duplicate.self, Trash.self]
     )
 
     struct New: HostCommand {
@@ -56,12 +56,77 @@ struct ProjectCommand: ParsableCommand {
         static let configuration = CommandConfiguration(
             commandName: "list",
             abstract: "The project library: every package in the projects folder plus recently opened ones, newest first.",
-            discussion: "Each entry has path, name, state (ready, recording, incomplete, unreadable), modifiedAt, duration and a few counts. Packages are read, not opened."
+            discussion: "Each entry has path, name, group, state (ready, recording, incomplete, unreadable), modifiedAt, duration and a few counts, plus a groups summary. Packages are read, not opened."
         )
         @OptionGroup var global: GlobalOptions
         @Option(name: .long, help: "List this folder instead of the app's projects folder.") var folder: String?
+        @Option(name: .long, help: "Filter by project group (use \"\" or __ungrouped__ for uncategorized).") var group: String?
         func request() throws -> (method: String, params: JSONValue) {
-            ("project.list", ["folder": folder.map { .string(absolutePath($0)) } ?? .null])
+            ("project.list", [
+                "folder": folder.map { .string(absolutePath($0)) } ?? .null,
+                "group": group.map(JSONValue.string) ?? .null,
+            ])
+        }
+    }
+
+    struct Group: ParsableCommand {
+        static let configuration = CommandConfiguration(
+            commandName: "group",
+            abstract: "Organize projects into logical groups without moving files on disk.",
+            subcommands: [List.self, Set.self, Clear.self, Rename.self]
+        )
+
+        struct List: HostCommand {
+            static let configuration = CommandConfiguration(
+                commandName: "list",
+                abstract: "List project groups in the library with counts and latest modification time."
+            )
+            @OptionGroup var global: GlobalOptions
+            @Option(name: .long, help: "Inspect this folder instead of the app's projects folder.") var folder: String?
+            func request() throws -> (method: String, params: JSONValue) {
+                ("project.group.list", ["folder": folder.map { .string(absolutePath($0)) } ?? .null])
+            }
+        }
+
+        struct Set: HostCommand {
+            static let configuration = CommandConfiguration(
+                commandName: "set",
+                abstract: "Assign a project to a logical group (stored in project.json; files on disk never move)."
+            )
+            @OptionGroup var global: GlobalOptions
+            @Argument(help: "Group name.") var group: String
+            func request() throws -> (method: String, params: JSONValue) {
+                ("project.group.set", ["group": .string(group)])
+            }
+        }
+
+        struct Clear: HostCommand {
+            static let configuration = CommandConfiguration(
+                commandName: "clear",
+                abstract: "Remove a project from its group (returns it to uncategorized)."
+            )
+            @OptionGroup var global: GlobalOptions
+            func request() throws -> (method: String, params: JSONValue) {
+                ("project.group.set", ["group": .null])
+            }
+        }
+
+        struct Rename: HostCommand {
+            static let configuration = CommandConfiguration(
+                commandName: "rename",
+                abstract: "Rename a group across all projects in the library (pass \"\" to dissolve into uncategorized)."
+            )
+            @OptionGroup var global: GlobalOptions
+            @Argument(help: "Existing group name.") var from: String
+            @Argument(help: "New group name (or \"\" to dissolve the group).") var to: String
+            @Option(name: .long, help: "Operate on this folder instead of the app's projects folder.") var folder: String?
+            func request() throws -> (method: String, params: JSONValue) {
+                ("project.group.rename", [
+                    "from": .string(from),
+                    "to": to.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? .null : .string(to),
+                    "folder": folder.map { .string(absolutePath($0)) } ?? .null,
+                ])
+            }
         }
     }
 

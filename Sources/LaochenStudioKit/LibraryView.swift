@@ -3,21 +3,31 @@ import LaochenCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The project library: every recording as a card with its styled poster frame, grouped by when it last
-/// changed. Click selects, double-click (or Return) opens, the context menu renames, duplicates, reveals or
-/// trashes. Dropping a `.laochen` opens it; dropping a video makes a project from it.
+/// The project library: every recording as a card with its styled poster frame, grouped by project or by when
+/// it last changed. Click selects, double-click (or Return) opens, the context menu groups, renames, duplicates,
+/// reveals or trashes. Dropping a `.laochen` opens it; dropping a video makes a project from it.
 struct LibraryView: View {
     @Bindable var model: LibraryModel
     var onRecord: () -> Void
     var onOpenPanel: () -> Void
     @State private var dropTargeted = false
+    @State private var showOrganizePopover = false
+    @State private var groupPrompt: GroupPromptState?
 
     var body: some View {
         VStack(spacing: 0) {
             header
+            if model.groupMode == .project && model.loaded && !model.entries.isEmpty {
+                groupFilterBar
+            }
             content
         }
         .background(Palette.chrome)
+        .sheet(item: $groupPrompt) { prompt in
+            GroupPromptSheet(prompt: prompt, model: model) {
+                groupPrompt = nil
+            }
+        }
         .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
             Self.loadURLs(providers) { model.drop($0) }
             return true
@@ -41,8 +51,24 @@ struct LibraryView: View {
             if model.loaded {
                 Text("\(model.entries.count)").font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.faint).monospacedDigit()
             }
-            Spacer(minLength: 12)
+            CapsuleSegmented(
+                items: [
+                    SegItem(id: LibraryLogic.GroupMode.project, title: "按项目", symbol: nil, accessibility: "按项目归类"),
+                    SegItem(id: LibraryLogic.GroupMode.date, title: "按时间", symbol: nil, accessibility: "按时间排序"),
+                ],
+                selection: model.groupMode,
+                height: 24
+            ) { mode in
+                withAnimation(Motion.snap) {
+                    model.groupMode = mode
+                }
+            }
+            .frame(width: 128)
+            .padding(.leading, 4)
+
+            Spacer(minLength: 10)
             SearchField(text: $model.query)
+            aiOrganizeButton
             folderMenu
             PillButton(title: "打开…", symbol: nil) { onOpenPanel() }
             Button(action: onRecord) {
@@ -62,6 +88,29 @@ struct LibraryView: View {
         .frame(maxWidth: .infinity)
         .background(Palette.chrome)
         .hairline(.bottom)
+    }
+
+    private var aiOrganizeButton: some View {
+        Button {
+            showOrganizePopover.toggle()
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "sparkles").font(.system(size: 11.5, weight: .medium))
+                Text("AI 整理").font(.system(size: 12.5, weight: .medium))
+            }
+            .foregroundStyle(showOrganizePopover ? Palette.accent : Palette.ink)
+            .padding(.horizontal, 11).frame(height: 28)
+            .background(
+                RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
+                    .fill(showOrganizePopover ? Palette.accent.opacity(0.14) : Palette.control)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
+        }
+        .buttonStyle(PressScale(scale: 0.97))
+        .accessibilityLabel("AI 整理")
+        .popover(isPresented: $showOrganizePopover, arrowEdge: .bottom) {
+            LibraryOrganizePopover(model: model)
+        }
     }
 
     private var folderMenu: some View {
@@ -89,6 +138,59 @@ struct LibraryView: View {
         .accessibilityLabel("项目文件夹")
     }
 
+    // MARK: Filter Bar
+
+    private var groupFilterBar: some View {
+        let groups = model.groups
+        let ungrouped = model.ungroupedCount
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                filterCapsule(title: "全部", count: model.entries.count, selected: model.selectedGroupFilter == nil) {
+                    model.selectedGroupFilter = nil
+                }
+                ForEach(groups) { g in
+                    filterCapsule(title: g.name, count: g.count, selected: model.selectedGroupFilter == g.name) {
+                        model.selectedGroupFilter = (model.selectedGroupFilter == g.name) ? nil : g.name
+                    }
+                }
+                if ungrouped > 0 {
+                    filterCapsule(title: LibraryLogic.ungroupedTitle, count: ungrouped, selected: model.selectedGroupFilter == "") {
+                        model.selectedGroupFilter = (model.selectedGroupFilter == "") ? nil : ""
+                    }
+                }
+            }
+            .padding(.horizontal, 28)
+            .padding(.vertical, 9)
+        }
+        .background(Palette.chrome)
+        .hairline(.bottom)
+    }
+
+    private func filterCapsule(title: String, count: Int, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button {
+            withAnimation(Motion.snap) { action() }
+        } label: {
+            HStack(spacing: 5) {
+                Text(title)
+                    .font(.system(size: 12, weight: selected ? .semibold : .medium))
+                    .foregroundStyle(selected ? Palette.accent : Palette.ink)
+                    .lineLimit(1)
+                Text("\(count)")
+                    .font(.system(size: 11, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(selected ? Palette.accent.opacity(0.85) : Palette.muted)
+            }
+            .padding(.horizontal, 11)
+            .frame(height: 26)
+            .background(Capsule().fill(selected ? Palette.accent.opacity(0.14) : Palette.control))
+            .overlay(Capsule().strokeBorder(selected ? Palette.accent.opacity(0.35) : .clear, lineWidth: 1))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(PressScale(scale: 0.97))
+        .accessibilityLabel("\(title) \(count)")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
     // MARK: Grid
 
     @ViewBuilder private var content: some View {
@@ -106,13 +208,18 @@ struct LibraryView: View {
             let columns = LibraryLogic.columns(width: g.size.width - 56, minimum: 240, spacing: 18)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 26, pinnedViews: []) {
-                    ForEach(sections, id: \.title) { section in
+                    ForEach(sections) { section in
                         VStack(alignment: .leading, spacing: 12) {
-                            Text(Self.localizedSectionTitle(section.title)).font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.muted)
+                            sectionHeader(section)
                             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 18, alignment: .top), count: columns),
                                       alignment: .leading, spacing: 20) {
                                 ForEach(section.entries) { e in
-                                    ProjectCard(entry: e, model: model, now: now)
+                                    ProjectCard(
+                                        entry: e,
+                                        model: model,
+                                        now: now,
+                                        onNewGroup: { groupPrompt = .create(path: e.path, projectName: e.name) }
+                                    )
                                 }
                             }
                         }
@@ -126,6 +233,44 @@ struct LibraryView: View {
             // A click on empty space drops the selection.
             .onTapGesture { model.selection = nil; model.renaming = nil }
             }
+        }
+    }
+
+    private func sectionHeader(_ section: LibraryLogic.Section) -> some View {
+        HStack(spacing: 6) {
+            let displayTitle = model.groupMode == .date ? Self.localizedSectionTitle(section.title) : section.title
+            Text(displayTitle)
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(Palette.muted)
+            Text("\(section.entries.count)")
+                .font(.system(size: 11.5, weight: .medium))
+                .monospacedDigit()
+                .foregroundStyle(Palette.faint)
+
+            if model.groupMode == .project, let groupName = section.groupName {
+                Menu {
+                    Button("重命名归类…") {
+                        groupPrompt = .rename(oldName: groupName)
+                    }
+                    Divider()
+                    Button("解散归类", role: .destructive) {
+                        model.renameGroup(from: groupName, to: nil)
+                    }
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(Palette.muted)
+                        .frame(width: 24, height: 22)
+                        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Palette.control.opacity(0.75)))
+                        .contentShape(Rectangle())
+                }
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .accessibilityLabel("管理归类 \(groupName)")
+            }
+            Spacer(minLength: 0)
         }
     }
 
@@ -178,12 +323,291 @@ struct LibraryView: View {
     }
 }
 
+// MARK: - Group Prompt Sheet
+
+private enum GroupPromptState: Identifiable {
+    case create(path: String, projectName: String)
+    case rename(oldName: String)
+
+    var id: String {
+        switch self {
+        case .create(let path, _): return "create:\(path)"
+        case .rename(let old): return "rename:\(old)"
+        }
+    }
+}
+
+private struct GroupPromptSheet: View {
+    var prompt: GroupPromptState
+    var model: LibraryModel
+    var onDismiss: () -> Void
+    @State private var text = ""
+    @State private var error: String?
+    @FocusState private var focused: Bool
+
+    private var title: String {
+        switch prompt {
+        case .create: "新建项目归类"
+        case .rename: "重命名归类"
+        }
+    }
+
+    private var subtitle: String {
+        switch prompt {
+        case .create(_, let projectName): "为「\(projectName)」指定所属项目"
+        case .rename(let oldName): "将「\(oldName)」下的所有项目移动到新名称"
+        }
+    }
+
+    private var confirmTitle: String {
+        switch prompt {
+        case .create: "归类"
+        case .rename: "保存"
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.ink)
+                Text(subtitle).font(.system(size: 12)).foregroundStyle(Palette.muted).lineLimit(2)
+            }
+
+            TextField("输入项目归类名称", text: $text)
+                .textFieldStyle(.plain)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(Palette.ink)
+                .padding(.horizontal, 10)
+                .frame(height: 32)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Palette.surface))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Palette.hairline, lineWidth: 1))
+                .focused($focused)
+                .onSubmit { submit() }
+                .onExitCommand { onDismiss() }
+
+            if let error {
+                Text(error)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(Palette.record)
+            }
+
+            HStack(spacing: 8) {
+                Spacer()
+                PillButton(title: "取消", symbol: nil) { onDismiss() }
+                PillButton(title: confirmTitle, symbol: nil, prominent: true, enabled: !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
+                    submit()
+                }
+            }
+        }
+        .padding(20)
+        .frame(width: 340)
+        .background(Palette.chrome)
+        .onAppear {
+            if case .rename(let oldName) = prompt { text = oldName }
+            focused = true
+        }
+    }
+
+    private func submit() {
+        do {
+            let valid = try ProjectGroupNaming.validate(text)
+            switch prompt {
+            case .create(let path, _):
+                model.setGroup(path: path, group: valid)
+            case .rename(let oldName):
+                model.renameGroup(from: oldName, to: valid)
+            }
+            onDismiss()
+        } catch let e as LaochenError {
+            error = e.message
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}
+
+// MARK: - AI Organize Popover
+
+private struct LibraryOrganizePopover: View {
+    var model: LibraryModel
+    @State private var requestText = ""
+    @State private var copiedFeedback = false
+    @State private var skillStatus = SkillInstaller.status()
+    @State private var skillError: String?
+    @State private var copyTask: Task<Void, Never>?
+
+    private static let presets: [(title: String, prompt: String)] = [
+        ("按主题归类", "请查看所有项目名称和信息，按主题或系列合理归类（project group set）。"),
+        ("规范命名", "请帮我把项目名称整理成统一、清晰、易读的命名格式。"),
+        ("清理废片", "请找出 5 秒以内或无内容的废片并列出清单，先确认后再清理。"),
+    ]
+
+    private static let amber = Color(hex: 0xC87A00)
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Text("AI 整理项目库")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Palette.ink)
+                Spacer()
+                skillBadge
+            }
+
+            Text("复制提示词发给 Claude / Codex / OpenCode 等 AI，通过 laochen CLI 帮你按项目归类、规范命名或清理废片。")
+                .font(.system(size: 11.5))
+                .foregroundStyle(Palette.muted)
+                .lineSpacing(2)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if let skillError {
+                Text(skillError)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(Palette.record)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            FlowLayout(spacing: 6) {
+                ForEach(Self.presets, id: \.title) { item in
+                    let selected = requestText == item.prompt
+                    Button {
+                        withAnimation(Motion.snap) { requestText = item.prompt }
+                    } label: {
+                        Text(item.title)
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(selected ? Palette.accent : Palette.ink)
+                            .padding(.horizontal, 10)
+                            .frame(height: 24)
+                            .background(Capsule().fill(selected ? Palette.accent.opacity(0.14) : Palette.control))
+                            .overlay(Capsule().strokeBorder(selected ? Palette.accent.opacity(0.35) : .clear, lineWidth: 1))
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(PressScale(scale: 0.96))
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                contextRow(label: "目录", value: model.folder.path)
+                contextRow(label: "统计", value: "\(model.entries.count) 个项目 · \(model.groups.count) 个归类 · \(model.ungroupedCount) 未归类")
+                contextRow(label: "CLI", value: AgentPanelModel.resolveCLI())
+            }
+            .padding(9)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Palette.lane))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Palette.hairline, lineWidth: 1))
+
+            ZStack(alignment: .topLeading) {
+                TextEditor(text: $requestText)
+                    .scrollContentBackground(.hidden)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Palette.ink)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 6)
+                    .frame(height: 76)
+                    .accessibilityLabel("整理需求")
+
+                if requestText.isEmpty {
+                    Text("可选：输入整理目标，例如“把教程按主题归类并规范命名，清理 5 秒以内的废片”…")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Palette.muted.opacity(0.65))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 8)
+                        .allowsHitTesting(false)
+                }
+            }
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Palette.control))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Palette.hairline, lineWidth: 1))
+
+            Button {
+                let prompt = model.libraryOrganizePrompt(request: requestText)
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(prompt, forType: .string)
+                withAnimation(Motion.snap) { copiedFeedback = true }
+                copyTask?.cancel()
+                copyTask = Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(2))
+                    guard !Task.isCancelled else { return }
+                    copiedFeedback = false
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: copiedFeedback ? "checkmark" : "doc.on.doc")
+                        .font(.system(size: 12, weight: .semibold))
+                    Text(copiedFeedback ? "已复制，去粘贴给 AI" : "复制整理提示词")
+                        .font(.system(size: 12.5, weight: .semibold))
+                }
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity)
+                .frame(height: 32)
+                .background(Capsule().fill(copiedFeedback ? Palette.ok : Palette.primary))
+                .contentShape(Capsule())
+            }
+            .buttonStyle(PressScale(scale: 0.97))
+            .accessibilityLabel(copiedFeedback ? "已复制，去粘贴给 AI" : "复制整理提示词")
+        }
+        .padding(16)
+        .frame(width: 340)
+        .background(Palette.chrome)
+        .onAppear {
+            skillStatus = SkillInstaller.status()
+        }
+    }
+
+    @ViewBuilder
+    private var skillBadge: some View {
+        switch skillStatus {
+        case .installed:
+            HStack(spacing: 4) {
+                Circle().fill(Palette.ok).frame(width: 6, height: 6)
+                Text("Skill 已就绪").font(.system(size: 11, weight: .medium)).foregroundStyle(Palette.muted)
+            }
+        case .outdated:
+            Button("更新 Skill") { installSkill() }
+                .buttonStyle(.plain)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Self.amber)
+        case .notInstalled:
+            Button("安装 Skill") { installSkill() }
+                .buttonStyle(.plain)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Palette.accent)
+        }
+    }
+
+    private func installSkill() {
+        skillError = nil
+        do {
+            _ = try SkillInstaller.install()
+            skillStatus = SkillInstaller.status()
+        } catch {
+            skillError = (error as? LaochenError)?.message ?? error.localizedDescription
+            skillStatus = SkillInstaller.status()
+        }
+    }
+
+    private func contextRow(label: String, value: String) -> some View {
+        HStack(spacing: 8) {
+            Text(label)
+                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                .foregroundStyle(Palette.muted)
+                .frame(width: 34, alignment: .leading)
+            Text(value)
+                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                .foregroundStyle(Palette.ink)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Spacer(minLength: 0)
+        }
+    }
+}
+
 // MARK: - Card
 
 private struct ProjectCard: View {
     var entry: LibraryEntry
     var model: LibraryModel
     var now: Date
+    var onNewGroup: () -> Void
     @State private var hover = false
 
     private var selected: Bool { model.selection == entry.path }
@@ -219,6 +643,9 @@ private struct ProjectCard: View {
 
     private var meta: String {
         var parts = [Self.localizedDateLabel(entry.modifiedAt, now: now)]
+        if model.groupMode == .date, let g = entry.group {
+            parts.append(g)
+        }
         switch entry.state {
         case .ready:
             if let s = entry.screenSize, s.count == 2 { parts.append("\(s[0])×\(s[1])") }
@@ -293,6 +720,27 @@ private struct ProjectCard: View {
     @ViewBuilder private var menu: some View {
         Button("打开") { model.open(entry.path) }.disabled(!openable)
         Divider()
+        Menu("归类到项目") {
+            ForEach(model.groups) { g in
+                Button {
+                    model.setGroup(path: entry.path, group: g.name)
+                } label: {
+                    if entry.group == g.name {
+                        Label(g.name, systemImage: "checkmark")
+                    } else {
+                        Text(g.name)
+                    }
+                }
+            }
+            if !model.groups.isEmpty { Divider() }
+            Button("新建项目归类…") { onNewGroup() }
+            if entry.group != nil {
+                Divider()
+                Button("移出归类") { model.setGroup(path: entry.path, group: nil) }
+            }
+        }
+        .disabled(!openable)
+        Divider()
         Button("重命名") { model.beginRename(entry.path) }.disabled(entry.state == .recording)
         Button("复制") { model.duplicate(entry.path) }.disabled(!openable)
         Button("在访达中显示") { model.reveal(entry.path) }
@@ -354,7 +802,7 @@ struct SearchField: View {
             }
         }
         .padding(.horizontal, 9)
-        .frame(width: 210, height: 28)
+        .frame(width: 200, height: 28)
         .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).fill(Palette.control))
         .overlay(RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
             .strokeBorder(focused ? Palette.accent.opacity(0.6) : .clear, lineWidth: 1))

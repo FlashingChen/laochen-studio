@@ -20,6 +20,8 @@ public struct LibraryEntry: Codable, Equatable, Sendable, Identifiable {
     public var path: String
     /// The project's name, or the folder name when there is no readable project.
     public var name: String
+    /// Logical group/collection stored in `project.json`. Nil means uncategorized.
+    public var group: String?
     public var state: ProjectState
     public var createdAt: Date?
     /// Last change to `project.json` (or to the folder when there is none).
@@ -36,12 +38,25 @@ public struct LibraryEntry: Codable, Equatable, Sendable, Identifiable {
     /// Why the project is unreadable or incomplete.
     public var problem: String?
 
-    public init(path: String, name: String, state: ProjectState, createdAt: Date?, modifiedAt: Date, duration: Double? = nil,
+    public init(path: String, name: String, group: String? = nil, state: ProjectState, createdAt: Date?, modifiedAt: Date, duration: Double? = nil,
                 sourceDuration: Double? = nil, screenSize: [Int]? = nil, aspect: String? = nil, clips: Int? = nil,
                 zoomSegments: Int? = nil, hasMic: Bool = false, hasCamera: Bool = false, problem: String? = nil) {
-        self.path = path; self.name = name; self.state = state; self.createdAt = createdAt; self.modifiedAt = modifiedAt
+        self.path = path; self.name = name; self.group = group; self.state = state; self.createdAt = createdAt; self.modifiedAt = modifiedAt
         self.duration = duration; self.sourceDuration = sourceDuration; self.screenSize = screenSize; self.aspect = aspect
         self.clips = clips; self.zoomSegments = zoomSegments; self.hasMic = hasMic; self.hasCamera = hasCamera; self.problem = problem
+    }
+}
+
+public struct LibraryGroupSummary: Codable, Equatable, Sendable, Identifiable {
+    public var id: String { name }
+    public var name: String
+    public var count: Int
+    public var latestModifiedAt: Date
+
+    public init(name: String, count: Int, latestModifiedAt: Date) {
+        self.name = name
+        self.count = count
+        self.latestModifiedAt = latestModifiedAt
     }
 }
 
@@ -70,7 +85,8 @@ public enum ProjectLibrary {
             let modified = (try? fm.attributesOfItem(atPath: pkg.projectFileURL.path))?[.modificationDate] as? Date ?? folderModified
             do {
                 let (_, p) = try ProjectPackage.open(at: url)
-                return LibraryEntry(path: url.path, name: p.name, state: .ready, createdAt: created, modifiedAt: modified,
+                return LibraryEntry(path: url.path, name: p.name, group: ProjectGroupNaming.normalize(p.group),
+                                    state: .ready, createdAt: created, modifiedAt: modified,
                                     duration: p.timelineDuration, sourceDuration: p.sources.screen.duration,
                                     screenSize: p.sources.screen.size, aspect: p.export.aspect, clips: p.timeline.clips.count,
                                     zoomSegments: p.zoomSegments.count, hasMic: p.sources.mic != nil, hasCamera: p.sources.camera != nil)
@@ -111,13 +127,56 @@ public enum ProjectLibrary {
         }
     }
 
-    /// Case- and diacritic-insensitive match on every word of `query` against the name.
+    /// Case- and diacritic-insensitive match on every word of `query` against the name or group.
     public static func filter(_ entries: [LibraryEntry], query: String) -> [LibraryEntry] {
         let words = query.split(whereSeparator: \.isWhitespace).map(String.init)
         guard !words.isEmpty else { return entries }
         return entries.filter { e in
-            words.allSatisfy { e.name.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
+            words.allSatisfy { w in
+                e.name.range(of: w, options: [.caseInsensitive, .diacriticInsensitive]) != nil
+                    || (e.group?.range(of: w, options: [.caseInsensitive, .diacriticInsensitive]) != nil)
+            }
         }
+    }
+
+    /// Summary of non-empty groups across `entries`, sorted by latest modification time descending then name.
+    public static func groups(in entries: [LibraryEntry]) -> [LibraryGroupSummary] {
+        var byName: [String: (count: Int, latest: Date)] = [:]
+        for e in entries {
+            guard let g = ProjectGroupNaming.normalize(e.group) else { continue }
+            if let existing = byName[g] {
+                byName[g] = (existing.count + 1, max(existing.latest, e.modifiedAt))
+            } else {
+                byName[g] = (1, e.modifiedAt)
+            }
+        }
+        return byName.map { LibraryGroupSummary(name: $0.key, count: $0.value.count, latestModifiedAt: $0.value.latest) }
+            .sorted { a, b in
+                a.latestModifiedAt != b.latestModifiedAt
+                    ? a.latestModifiedAt > b.latestModifiedAt
+                    : a.name.localizedStandardCompare(b.name) == .orderedAscending
+            }
+    }
+}
+
+public enum ProjectGroupNaming {
+    public static let maxLength = 80
+
+    public static func normalize(_ name: String?) -> String? {
+        guard let trimmed = name?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
+            return nil
+        }
+        return trimmed
+    }
+
+    public static func validate(_ name: String) throws -> String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed.count <= maxLength,
+              trimmed.rangeOfCharacter(from: .controlCharacters) == nil else {
+            throw LaochenError(.invalidValue, "Invalid project group \"\(name)\".",
+                               hint: "Use 1 to \(maxLength) characters without control characters.")
+        }
+        return trimmed
     }
 }
 
@@ -190,6 +249,15 @@ public enum ProjectFiles {
         guard project.name != name else { return }
         var p = project
         p.name = name
+        try pkg.save(p)
+    }
+
+    /// Sets the group stored in a CLOSED package's `project.json`.
+    public static func writeGroup(_ group: String?, package url: URL) throws {
+        let (pkg, project) = try ProjectPackage.open(at: url)
+        guard project.group != group else { return }
+        var p = project
+        p.group = group
         try pkg.save(p)
     }
 

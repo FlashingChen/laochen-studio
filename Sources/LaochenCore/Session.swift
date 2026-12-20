@@ -153,6 +153,14 @@ public struct EditSession: Sendable {
         for i in redoStack.indices { redoStack[i].before.name = name; redoStack[i].after.name = name }
     }
 
+    /// Sets the project's group everywhere in the session, history included: grouping is library metadata,
+    /// so undo and redo never bring an old group back. Not an undo step itself.
+    public mutating func setGroup(_ group: String?) {
+        project.group = group
+        for i in undoStack.indices { undoStack[i].before.group = group; undoStack[i].after.group = group }
+        for i in redoStack.indices { redoStack[i].before.group = group; redoStack[i].after.group = group }
+    }
+
     // MARK: Undo / redo
 
     /// Undoes up to `steps` steps. Throws `nothing_to_undo` if there is nothing at all.

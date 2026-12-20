@@ -24,6 +24,8 @@ struct Laochen: ParsableCommand {
                              edits in the shared history; the app's assistant sets it to agent for the agents it runs.
 
             Typical agent flow:
+              laochen project list --json                              # browse the library, groups and uncategorized projects
+              laochen project group set "Tutorials" --project P --json # organize by logical group (clear / rename supported)
               laochen record start --display 1 --system-audio --json   # then record stop: project + auto-zoom
             laochen project new Demo --from-video clip.mov --json    # or import an existing video
               laochen checkpoint create "before rough cut" --json

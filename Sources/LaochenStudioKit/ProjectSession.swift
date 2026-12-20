@@ -59,6 +59,24 @@ final class ProjectSession {
         if wasWatching { startWatching() }
     }
 
+    /// Sets the project's group in memory and on disk without touching undo history.
+    func setGroup(_ group: String?) throws {
+        var next = edit
+        next.setGroup(group)
+        if next.project != edit.project {
+            try package.save(next.project)
+            lastWritten = try? Data(contentsOf: package.projectFileURL)
+        }
+        edit = next
+        if var d = draft {
+            d.group = group
+            draft = d
+        }
+        revision += 1
+        pendingReload = nil
+        externalProblem = nil
+    }
+
     /// Compares `project.json` with what the host last wrote (called by the watcher; tests call it directly).
     func checkExternalChange() {
         let current = try? Data(contentsOf: package.projectFileURL)

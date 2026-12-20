@@ -37,7 +37,9 @@ final class Router {
     private struct PathParams: Decodable { var path: String }
     private struct NameParams: Decodable { var name: String }
     private struct DuplicateParams: Decodable { var name: String? }
-    private struct ListParams: Decodable { var folder: String? }
+    private struct ListParams: Decodable { var folder: String?; var group: String? }
+    private struct GroupSetParams: Decodable { var group: String? }
+    private struct GroupRenameParams: Decodable { var from: String; var to: String?; var folder: String? }
     private struct TimesParams: Decodable { var times: [Double] }
     private struct StepsParams: Decodable { var steps: Int? }
     private struct CheckpointParams: Decodable { var name: String; var note: String? }
@@ -154,7 +156,21 @@ final class Router {
         case "project.list":
             let p = try params(request, ListParams.self)
             let folder = p.folder.map { URL(fileURLWithPath: $0, isDirectory: true) } ?? ProjectsFolder.current
-            return try encode(model.library(folder: folder))
+            return try encode(model.library(folder: folder, group: p.group))
+
+        case "project.group.list":
+            let p = try params(request, ListParams.self)
+            let folder = p.folder.map { URL(fileURLWithPath: $0, isDirectory: true) } ?? ProjectsFolder.current
+            return ["groups": try encode(model.groups(folder: folder))]
+
+        case "project.group.set":
+            let p = try params(request, GroupSetParams.self)
+            return try encode(try model.setGroup(path: request.project, to: p.group))
+
+        case "project.group.rename":
+            let p = try params(request, GroupRenameParams.self)
+            let folder = p.folder.map { URL(fileURLWithPath: $0, isDirectory: true) } ?? ProjectsFolder.current
+            return try encode(try model.renameGroup(from: p.from, to: p.to, folder: folder))
 
         case "project.rename":
             let p = try params(request, NameParams.self)

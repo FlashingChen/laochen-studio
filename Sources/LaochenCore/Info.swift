@@ -2,6 +2,7 @@ import Foundation
 
 public struct ProjectInfo: Codable, Equatable, Sendable {
     public var name: String
+    public var group: String?
     public var path: String
     public var schemaVersion: Int
     public var timelineDuration: Double
@@ -25,6 +26,7 @@ public struct ProjectInfo: Codable, Equatable, Sendable {
 
     public init(project p: Project, package: ProjectPackage, session: EditSession, checkpoints: Int) {
         name = p.name
+        group = ProjectGroupNaming.normalize(p.group)
         path = package.url.path
         schemaVersion = p.schemaVersion
         timelineDuration = p.timelineDuration

@@ -126,4 +126,75 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(s.project.name, "Renamed")
         XCTAssertEqual(s.project.timeline.clips.count, 2)
     }
+
+    func testProjectGroupBackwardCompatibilityAndValidation() throws {
+        // Decoding a project without a `group` key succeeds with `group == nil`.
+        let p = Project.make(name: "Legacy", duration: 10)
+        var rawObj = try JSONSerialization.jsonObject(with: ProjectCoding.encoder().encode(p)) as! [String: Any]
+        rawObj.removeValue(forKey: "group")
+        let legacyData = try JSONSerialization.data(withJSONObject: rawObj)
+        let decoded = try ProjectCoding.decoder().decode(Project.self, from: legacyData)
+        XCTAssertNil(decoded.group)
+
+        // Encoding with a group round-trips cleanly.
+        var grouped = p
+        grouped.group = "教程系列"
+        let roundTripped = try ProjectCoding.decoder().decode(Project.self, from: ProjectCoding.encoder().encode(grouped))
+        XCTAssertEqual(roundTripped.group, "教程系列")
+
+        // Validation rules.
+        XCTAssertEqual(try ProjectGroupNaming.validate("  教程系列  "), "教程系列")
+        XCTAssertNil(ProjectGroupNaming.normalize("   \n  "))
+        XCTAssertEqual(ProjectGroupNaming.normalize("  Demo  "), "Demo")
+        for bad in ["", "   ", "\n", "a\nb", String(repeating: "x", count: 81)] {
+            XCTAssertThrowsCode(try ProjectGroupNaming.validate(bad), .invalidValue)
+        }
+    }
+
+    func testLibraryReadsFilterAndSummarizesGroups() throws {
+        let dir = try makeTempDirectory()
+        var p1 = Project.make(name: "Ep 1", size: [1920, 1080], fps: 60, duration: 10)
+        p1.group = "  教程系列  "
+        let u1 = try ProjectPackage.create(at: dir.appendingPathComponent("Ep 1.laochen"), project: p1).url
+
+        var p2 = Project.make(name: "Ep 2", size: [1920, 1080], fps: 60, duration: 15)
+        p2.group = "教程系列"
+        let u2 = try ProjectPackage.create(at: dir.appendingPathComponent("Ep 2.laochen"), project: p2).url
+
+        var p3 = Project.make(name: "Release Demo", size: [1920, 1080], fps: 60, duration: 20)
+        p3.group = "Product Launch"
+        let u3 = try ProjectPackage.create(at: dir.appendingPathComponent("Release Demo.laochen"), project: p3).url
+
+        _ = try makePackage(dir, "Scratch")
+
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -3600)],
+                                              ofItemAtPath: u1.appendingPathComponent("project.json").path)
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -60)],
+                                              ofItemAtPath: u2.appendingPathComponent("project.json").path)
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -1800)],
+                                              ofItemAtPath: u3.appendingPathComponent("project.json").path)
+
+        let entries = ProjectLibrary.scan(folder: dir)
+        XCTAssertEqual(entries.first { $0.name == "Ep 1" }?.group, "教程系列")
+        XCTAssertNil(entries.first { $0.name == "Scratch" }?.group)
+
+        // Filter matches both name and group.
+        XCTAssertEqual(Set(ProjectLibrary.filter(entries, query: "教程").map(\.name)), ["Ep 1", "Ep 2"])
+        XCTAssertEqual(ProjectLibrary.filter(entries, query: "launch release").map(\.name), ["Release Demo"])
+
+        // Group summaries are sorted by latestModifiedAt desc.
+        let summaries = ProjectLibrary.groups(in: entries)
+        XCTAssertEqual(summaries.map(\.name), ["教程系列", "Product Launch"])
+        XCTAssertEqual(summaries.map(\.count), [2, 1])
+
+        // EditSession.setGroup updates group everywhere in undo/redo history without creating an undo step.
+        var s = EditSession(project: makeProject())
+        try s.apply(ops: ops(#"[{"op":"edit.split","time":10}]"#))
+        s.setGroup("教程系列")
+        XCTAssertEqual(s.project.group, "教程系列")
+        try s.undo()
+        XCTAssertEqual(s.project.group, "教程系列")
+        try s.redo()
+        XCTAssertEqual(s.project.group, "教程系列")
+    }
 }

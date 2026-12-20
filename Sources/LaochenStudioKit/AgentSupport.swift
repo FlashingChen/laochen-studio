@@ -1,4 +1,5 @@
 import Foundation
+import LaochenCore
 
 // MARK: - Which agents exist
 
@@ -287,4 +288,212 @@ struct AgentTranscript: Equatable {
 
     /// The text to show as the agent's answer.
     var answer: String? { finalText?.isEmpty == false ? finalText : messages.last }
+}
+
+// MARK: - Skill installer & prompt handoff
+
+/// Installs the bundled `laochen-studio` skill for external AI agents (`~/.agents/skills/` and `~/.claude/skills/`).
+enum SkillInstaller {
+    static let skillName = "laochen-studio"
+
+    enum Status: Equatable, Sendable {
+        case notInstalled
+        case installed
+        case outdated
+    }
+
+    static func destinationURL(home: String = NSHomeDirectory()) -> URL {
+        URL(fileURLWithPath: home, isDirectory: true)
+            .appendingPathComponent(".agents/skills/\(skillName)/SKILL.md")
+    }
+
+    static func claudeSkillDirectoryURL(home: String = NSHomeDirectory()) -> URL {
+        URL(fileURLWithPath: home, isDirectory: true)
+            .appendingPathComponent(".claude/skills/\(skillName)", isDirectory: true)
+    }
+
+    static func defaultFallbackRoots() -> [URL] {
+        var roots: [URL] = []
+        let cwd = URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
+        roots.append(cwd)
+
+        // Walk up a few levels from the app bundle / executable so dev builds under `build/` find `Resources/Skill/SKILL.md`.
+        for base in [Bundle.main.bundleURL, Bundle.main.executableURL?.deletingLastPathComponent()].compactMap({ $0 }) {
+            var cursor = base.standardizedFileURL
+            for _ in 0..<5 {
+                roots.append(cursor)
+                let parent = cursor.deletingLastPathComponent()
+                if parent.path == cursor.path { break }
+                cursor = parent
+            }
+        }
+        var seen = Set<String>()
+        return roots.filter { seen.insert($0.path).inserted }
+    }
+
+    static func bundledSkillURL(
+        bundleResourceURL: URL? = Bundle.main.resourceURL,
+        fallbackRoots: [URL] = SkillInstaller.defaultFallbackRoots()
+    ) -> URL? {
+        let fm = FileManager.default
+        if let res = bundleResourceURL {
+            let candidate = res.appendingPathComponent("Skill/SKILL.md")
+            if fm.fileExists(atPath: candidate.path) {
+                return candidate
+            }
+        }
+        for root in fallbackRoots {
+            let candidate = root.appendingPathComponent("Resources/Skill/SKILL.md")
+            if fm.fileExists(atPath: candidate.path) {
+                return candidate
+            }
+        }
+        return nil
+    }
+
+    static func status(
+        home: String = NSHomeDirectory(),
+        bundledURL: URL? = SkillInstaller.bundledSkillURL()
+    ) -> Status {
+        let dest = destinationURL(home: home)
+        guard let installedData = try? Data(contentsOf: dest) else {
+            return .notInstalled
+        }
+        guard let bundledURL, let bundledData = try? Data(contentsOf: bundledURL) else {
+            return .installed
+        }
+        return installedData == bundledData ? .installed : .outdated
+    }
+
+    @discardableResult
+    static func install(
+        home: String = NSHomeDirectory(),
+        bundledURL: URL? = SkillInstaller.bundledSkillURL()
+    ) throws -> [URL] {
+        let fm = FileManager.default
+        guard let bundledURL, fm.fileExists(atPath: bundledURL.path) else {
+            throw LaochenError(.ioError, "未找到内置的 \(skillName) Skill 文件。")
+        }
+        let data: Data
+        do {
+            data = try Data(contentsOf: bundledURL)
+        } catch {
+            throw LaochenError(.ioError, "无法读取 Skill 文件：\(error.localizedDescription)")
+        }
+
+        let dest = destinationURL(home: home)
+        let targetDir = dest.deletingLastPathComponent()
+        do {
+            try fm.createDirectory(at: targetDir, withIntermediateDirectories: true)
+            try data.write(to: dest, options: .atomic)
+        } catch {
+            throw LaochenError(.ioError, "无法安装 Skill 到 \(targetDir.path)：\(error.localizedDescription)")
+        }
+
+        var installed: [URL] = [dest]
+
+        let claudeHome = URL(fileURLWithPath: home, isDirectory: true).appendingPathComponent(".claude", isDirectory: true)
+        var isDir: ObjCBool = false
+        if fm.fileExists(atPath: claudeHome.path, isDirectory: &isDir), isDir.boolValue {
+            let claudeSkillsParent = claudeHome.appendingPathComponent("skills", isDirectory: true)
+            let claudeSkillDir = claudeSkillDirectoryURL(home: home)
+            do {
+                try fm.createDirectory(at: claudeSkillsParent, withIntermediateDirectories: true)
+                let existingLink = try? fm.destinationOfSymbolicLink(atPath: claudeSkillDir.path)
+                if existingLink == targetDir.path {
+                    installed.append(claudeSkillDir)
+                } else {
+                    if (try? fm.attributesOfItem(atPath: claudeSkillDir.path)) != nil {
+                        try fm.removeItem(at: claudeSkillDir)
+                    }
+                    do {
+                        try fm.createSymbolicLink(atPath: claudeSkillDir.path, withDestinationPath: targetDir.path)
+                        installed.append(claudeSkillDir)
+                    } catch {
+                        // Fall back to copying SKILL.md if symlinking is unavailable.
+                        try fm.createDirectory(at: claudeSkillDir, withIntermediateDirectories: true)
+                        let fallbackDest = claudeSkillDir.appendingPathComponent("SKILL.md")
+                        try data.write(to: fallbackDest, options: .atomic)
+                        installed.append(fallbackDest)
+                    }
+                }
+            } catch {
+                // Leave the primary ~/.agents/skills installation intact and surface the Claude link error.
+                throw LaochenError(.ioError, "已安装到 ~/.agents/skills，但同步 ~/.claude/skills 失败：\(error.localizedDescription)")
+            }
+        }
+
+        return installed
+    }
+}
+
+/// Builds concise copy-paste prompts directing any external AI agent at the current project and CLI.
+enum AgentPromptBuilder {
+    struct Preset: Identifiable, Equatable, Sendable {
+        var id: String
+        var title: String
+        var prompt: String
+
+        static let all: [Preset] = [
+            Preset(
+                id: "rough-cut",
+                title: "粗剪去气口与重说",
+                prompt: "请读取麦克风音轨，识别并剪掉无意义的静音停顿、口误和重复说错的片段，保留最流畅的一遍。"
+            ),
+            Preset(
+                id: "optimize-zoom",
+                title: "优化缩放节奏",
+                prompt: "请重新检查并优化缩放片段，在关键点击和操作区域保持清晰放大，去掉多余晃动。"
+            ),
+            Preset(
+                id: "fullscreen-camera",
+                title: "切全屏摄像头",
+                prompt: "请在开场和纯口播讲解片段将摄像头切换为全屏，展示屏幕操作时切回小窗。"
+            ),
+            Preset(
+                id: "style-and-export",
+                title: "风格与导出",
+                prompt: "请帮我检查画面风格、比例和音量平衡，完成后导出高清 MP4。"
+            ),
+        ]
+    }
+
+    static func buildPrompt(projectPath: String, cliPath: String, request: String) -> String {
+        let trimmed = request.trimmingCharacters(in: .whitespacesAndNewlines)
+        let header = """
+        请使用 \(SkillInstaller.skillName) skill 帮我剪辑当前录屏项目：
+        - 项目路径：\(projectPath)
+        - CLI 路径：\(cliPath)
+
+        我的需求：
+        """
+        return header + "\n" + trimmed
+    }
+
+    static func buildLibraryOrganizePrompt(
+        folderPath: String,
+        cliPath: String,
+        existingGroups: [String],
+        totalProjects: Int,
+        ungroupedCount: Int,
+        request: String
+    ) -> String {
+        let trimmed = request.trimmingCharacters(in: .whitespacesAndNewlines)
+        let groupList = existingGroups.isEmpty ? "暂无" : existingGroups.joined(separator: "、")
+        let header = """
+        请使用 \(SkillInstaller.skillName) skill 帮我整理 Laochen Studio 项目库：
+        - 项目库目录：\(folderPath)
+        - CLI 路径：\(cliPath)
+        - 当前概览：共 \(totalProjects) 个项目，其中未归类 \(ungroupedCount) 个；已有归类：\(groupList)
+
+        可用命令（仅通过 CLI 操作，不要直接修改 project.json 或移动文件夹）：
+        - 查看列表与分组：`\(cliPath) project list --folder "\(folderPath)" --json`、`\(cliPath) project group list --folder "\(folderPath)" --json`
+        - 设置与清除归类：`\(cliPath) project group set "<归类名称>" --project "<项目路径>" --json`、`\(cliPath) project group clear --project "<项目路径>" --json`
+        - 批量重命名归类：`\(cliPath) project group rename "<旧名称>" "<新名称>" --folder "\(folderPath)" --json`
+        - 重命名与移到废纸篓：`\(cliPath) project rename "<新名称>" --project "<项目路径>" --json`、`\(cliPath) project trash "<项目路径>" --json`
+
+        我的整理需求：
+        """
+        return header + "\n" + trimmed
+    }
 }

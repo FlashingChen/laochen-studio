@@ -55,11 +55,21 @@ actor ThumbnailStore {
 @MainActor
 @Observable
 final class LibraryModel {
+    private static let groupModeKey = "LibraryGroupMode.v1"
+
     let host: AppModel
     private(set) var entries: [LibraryEntry] = []
     private(set) var folder: URL = ProjectsFolder.current
     private(set) var loaded = false
     var query = ""
+    var groupMode: LibraryLogic.GroupMode {
+        didSet {
+            guard RecordingDefaults.remembering else { return }
+            UserDefaults.standard.set(groupMode.rawValue, forKey: Self.groupModeKey)
+        }
+    }
+    /// `nil` = all, `""` = ungrouped, `"<name>"` = specific group (active in `.project` mode).
+    var selectedGroupFilter: String? = nil
     var selection: String?
     /// The entry whose name is being edited in place.
     var renaming: String?
@@ -79,12 +89,37 @@ final class LibraryModel {
     init(host: AppModel, folder: URL? = nil) {
         self.host = host
         self.fixedFolder = folder
+        if RecordingDefaults.remembering,
+           let raw = UserDefaults.standard.string(forKey: Self.groupModeKey),
+           let mode = LibraryLogic.GroupMode(rawValue: raw) {
+            self.groupMode = mode
+        } else {
+            self.groupMode = .project
+        }
         observeHost()
     }
 
-    var visible: [LibraryEntry] { ProjectLibrary.filter(entries, query: query) }
+    var groups: [LibraryGroupSummary] { ProjectLibrary.groups(in: entries) }
 
-    func sections(now: Date = Date()) -> [LibraryLogic.Section] { LibraryLogic.sections(visible, now: now) }
+    var ungroupedCount: Int {
+        entries.reduce(0) { $0 + (ProjectGroupNaming.normalize($1.group) == nil ? 1 : 0) }
+    }
+
+    var visible: [LibraryEntry] {
+        let searched = ProjectLibrary.filter(entries, query: query)
+        guard groupMode == .project, let filter = selectedGroupFilter else { return searched }
+        if filter.isEmpty {
+            return searched.filter { ProjectGroupNaming.normalize($0.group) == nil }
+        }
+        return searched.filter { ProjectGroupNaming.normalize($0.group) == filter }
+    }
+
+    func sections(now: Date = Date()) -> [LibraryLogic.Section] {
+        switch groupMode {
+        case .project: LibraryLogic.projectSections(visible)
+        case .date: LibraryLogic.sections(visible, now: now)
+        }
+    }
 
     func entry(_ path: String?) -> LibraryEntry? { path.flatMap { p in entries.first { $0.path == p } } }
 
@@ -124,6 +159,15 @@ final class LibraryModel {
             self.entries = found
             self.loaded = true
             if let s = self.selection, !found.contains(where: { $0.path == s }) { self.selection = nil }
+            if let filter = self.selectedGroupFilter {
+                if filter.isEmpty {
+                    if !found.contains(where: { ProjectGroupNaming.normalize($0.group) == nil }) {
+                        self.selectedGroupFilter = nil
+                    }
+                } else if !found.contains(where: { ProjectGroupNaming.normalize($0.group) == filter }) {
+                    self.selectedGroupFilter = nil
+                }
+            }
             self.loadThumbnails()
         }
     }
@@ -185,6 +229,38 @@ final class LibraryModel {
             let copy = try host.duplicate(path: path)
             selection = copy.path
         } catch { onError?(error) }
+    }
+
+    func setGroup(path: String, group: String?) {
+        do {
+            let updated = try host.setGroup(path: path, to: group)
+            if let i = entries.firstIndex(where: { $0.path == path }) {
+                entries[i] = updated
+            }
+        } catch { onError?(error) }
+    }
+
+    func renameGroup(from oldName: String, to newName: String?) {
+        do {
+            let report = try host.renameGroup(from: oldName, to: newName, folder: folder)
+            for i in entries.indices where ProjectGroupNaming.normalize(entries[i].group) == oldName {
+                entries[i].group = report.to
+            }
+            if selectedGroupFilter == oldName {
+                selectedGroupFilter = report.to
+            }
+        } catch { onError?(error) }
+    }
+
+    func libraryOrganizePrompt(request: String) -> String {
+        AgentPromptBuilder.buildLibraryOrganizePrompt(
+            folderPath: folder.path,
+            cliPath: AgentPanelModel.resolveCLI(),
+            existingGroups: groups.map(\.name),
+            totalProjects: entries.count,
+            ungroupedCount: ungroupedCount,
+            request: request
+        )
     }
 
     func trash(_ path: String) {

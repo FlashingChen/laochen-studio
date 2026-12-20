@@ -4,7 +4,7 @@ import CoreMedia
 import CoreVideo
 import Foundation
 import LaochenCore
-import ScreenCaptureKit
+@preconcurrency import ScreenCaptureKit
 
 public struct RecordingOptions: Sendable {
     public var target: CaptureTargetSpec

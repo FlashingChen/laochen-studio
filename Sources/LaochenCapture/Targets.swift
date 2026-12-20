@@ -3,7 +3,7 @@ import AVFoundation
 import CoreGraphics
 import Foundation
 import LaochenCore
-import ScreenCaptureKit
+@preconcurrency import ScreenCaptureKit
 
 // MARK: - Listing
 

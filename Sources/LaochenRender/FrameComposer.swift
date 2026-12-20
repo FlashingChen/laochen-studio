@@ -296,10 +296,11 @@ public struct FrameComposer: Sendable {
         }
 
         let activeMasks: [MaskDraw] = project.masks.compactMap { m in
-            guard m.rect.count == 4 else { return nil }
+            let r = m.rect(atSourceTime: main.source)
+            guard r.count == 4 else { return nil }
             let opacity = m.opacity(atSourceTime: main.source)
             guard opacity > 1e-4 else { return nil }
-            return MaskDraw(id: m.id, rect: SIMD4(m.rect[0], m.rect[1], m.rect[2], m.rect[3]),
+            return MaskDraw(id: m.id, rect: SIMD4(r[0], r[1], r[2], r[3]),
                             style: m.style, intensity: m.intensity, opacity: opacity)
         }
 

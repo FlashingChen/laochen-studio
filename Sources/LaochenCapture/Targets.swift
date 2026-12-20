@@ -175,6 +175,36 @@ public enum CaptureTargets {
         }
     }
 
+    /// Resolves a single target window by numeric id or title/app substring and returns its live metadata and frame.
+    @MainActor
+    public static func findWindow(query: String) async throws -> WindowTarget {
+        guard CGPreflightScreenCaptureAccess() else { throw Permissions.screenRecordingDenied() }
+        let content = try await shareableContent()
+        let window = try pickWindow(content, query: query)
+        let center = CGPoint(x: window.frame.midX, y: window.frame.midY)
+        let display = content.displays.first { $0.frame.contains(center) }
+        return WindowTarget(
+            id: window.windowID,
+            title: window.title,
+            app: window.owningApplication?.applicationName,
+            bundleId: window.owningApplication?.bundleIdentifier,
+            pid: window.owningApplication?.processID,
+            frame: rectArray(window.frame),
+            onScreen: window.isOnScreen,
+            display: display?.displayID
+        )
+    }
+
+    /// Brings the target window's owning application to the foreground.
+    @MainActor
+    @discardableResult
+    public static func activateWindow(_ target: WindowTarget) -> Bool {
+        guard let pid = target.pid, let app = NSRunningApplication(processIdentifier: pid) else {
+            return false
+        }
+        return app.activate()
+    }
+
     // MARK: Helpers
 
     /// Titles of the app's own recording HUD and area overlay. They never appear in a recording.

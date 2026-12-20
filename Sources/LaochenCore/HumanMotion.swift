@@ -1,5 +1,144 @@
 import Foundation
 
+/// Coordinate space used by `laochen act` step coordinates (`x`, `y`, `toX`, `toY`).
+public enum ActionCoordinateSpace: String, Codable, Equatable, Sendable {
+    /// Global screen points with origin at the top-left of the main display (default).
+    case screen
+    /// Normalized window-relative coordinates in `0...1` (0,0 = top-left of `targetWindow`).
+    case window
+}
+
+/// Axis-aligned window frame in global screen points (top-left origin).
+public struct ActionWindowFrame: Codable, Equatable, Sendable {
+    public var x: Double
+    public var y: Double
+    public var width: Double
+    public var height: Double
+
+    public init(x: Double, y: Double, width: Double, height: Double) {
+        self.x = x
+        self.y = y
+        self.width = width
+        self.height = height
+    }
+
+    public init?(array: [Double]) {
+        guard array.count == 4, array.allSatisfy(\.isFinite), array[2] > 0, array[3] > 0 else { return nil }
+        self.init(x: array[0], y: array[1], width: array[2], height: array[3])
+    }
+
+    /// Converts normalized window-relative coordinates (`0...1`) into global screen points.
+    public func toScreenPoint(nx: Double, ny: Double) -> (Double, Double) {
+        (x + nx * width, y + ny * height)
+    }
+
+    /// Maximum edge/size delta (in screen points) between two window frames.
+    public func maxDelta(from other: ActionWindowFrame) -> Double {
+        max(
+            abs(x - other.x),
+            abs(y - other.y),
+            abs(width - other.width),
+            abs(height - other.height)
+        )
+    }
+
+    /// Returns `true` when the window moved or resized beyond `threshold` points.
+    public func hasDrifted(from other: ActionWindowFrame, threshold: Double = ActionWindowGeometry.defaultDriftThreshold) -> Bool {
+        maxDelta(from: other) > threshold
+    }
+}
+
+/// Pure coordinate conversion and drift checks for `laochen act --window`.
+public enum ActionWindowGeometry {
+    /// Default allowed window movement or resize (in points) between pre-approval check and execution start.
+    public static let defaultDriftThreshold: Double = 24.0
+
+    /// Validates that `coordinateSpace == .window` steps have a `targetWindow` and coordinates within `0...1`.
+    public static func validate(
+        steps: [ActionStep],
+        coordinateSpace: ActionCoordinateSpace,
+        targetWindow: String?
+    ) throws {
+        guard coordinateSpace == .window else { return }
+        let trimmed = targetWindow?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !trimmed.isEmpty else {
+            throw LaochenError(
+                .missingArgument,
+                "coordinateSpace \"window\" requires targetWindow (--window).",
+                hint: "Pass --window \"<id|title|app>\" or use coordinateSpace \"screen\"."
+            )
+        }
+        for (index, step) in steps.enumerated() {
+            if let x = step.x, let y = step.y {
+                guard (0...1).contains(x), (0...1).contains(y) else {
+                    throw LaochenError(
+                        .invalidValue,
+                        "step \(index + 1): Window-relative coordinates (x=\(x), y=\(y)) must be within 0...1.",
+                        hint: "Use normalized coordinates (0,0 top-left to 1,1 bottom-right), or switch to coordinateSpace \"screen\"."
+                    )
+                }
+            }
+            if let toX = step.toX, let toY = step.toY {
+                guard (0...1).contains(toX), (0...1).contains(toY) else {
+                    throw LaochenError(
+                        .invalidValue,
+                        "step \(index + 1): Window-relative coordinates (toX=\(toX), toY=\(toY)) must be within 0...1.",
+                        hint: "Use normalized coordinates (0,0 top-left to 1,1 bottom-right), or switch to coordinateSpace \"screen\"."
+                    )
+                }
+            }
+        }
+    }
+
+    /// Converts steps into global screen coordinates when `coordinateSpace == .window`.
+    /// Leaves steps untouched when `coordinateSpace == .screen`.
+    public static func resolve(
+        steps: [ActionStep],
+        coordinateSpace: ActionCoordinateSpace,
+        windowFrame: ActionWindowFrame?
+    ) throws -> [ActionStep] {
+        guard coordinateSpace == .window else { return steps }
+        guard let frame = windowFrame else {
+            throw LaochenError(
+                .targetNotFound,
+                "Cannot convert window-relative coordinates without a target window frame.",
+                hint: "Pass --window \"<id|title|app>\" and ensure the window is open."
+            )
+        }
+        return steps.map { step in
+            var copy = step
+            if let x = copy.x, let y = copy.y {
+                let pt = frame.toScreenPoint(nx: x, ny: y)
+                copy.x = pt.0
+                copy.y = pt.1
+            }
+            if let toX = copy.toX, let toY = copy.toY {
+                let pt = frame.toScreenPoint(nx: toX, ny: toY)
+                copy.toX = pt.0
+                copy.toY = pt.1
+            }
+            return copy
+        }
+    }
+
+    /// Fails when a target window moved or resized beyond `threshold` points while waiting for approval.
+    public static func checkDrift(
+        initial: ActionWindowFrame,
+        current: ActionWindowFrame,
+        windowLabel: String,
+        threshold: Double = defaultDriftThreshold
+    ) throws {
+        let delta = current.maxDelta(from: initial)
+        guard delta <= threshold else {
+            throw LaochenError(
+                .targetNotFound,
+                "Target window \"\(windowLabel)\" moved or resized by \(Int(delta.rounded())) pt while waiting for approval (limit \(Int(threshold.rounded())) pt). Aborting to avoid clicking the wrong spot.",
+                hint: "Keep the target window still while approving, then re-run."
+            )
+        }
+    }
+}
+
 /// A single step in a human-like UI action script executed by `laochen act`.
 public struct ActionStep: Codable, Equatable, Sendable {
     public static let supportedActions: Set<String> = [

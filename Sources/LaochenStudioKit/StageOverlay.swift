@@ -184,8 +184,25 @@ struct StageOverlay: View {
         model.committedProject.masks.first { $0.id == m.id } ?? m
     }
 
+    private func maskSourceTime(_ m: MaskSegment) -> Double {
+        min(max(model.sourceTimeAtPlayhead, m.start), m.end)
+    }
+
+    private func maskRectAtPlayhead(_ m: MaskSegment) -> [Double] {
+        let r = m.rect(atSourceTime: maskSourceTime(m))
+        return r.count == 4 ? r : [0.35, 0.35, 0.30, 0.16]
+    }
+
+    private func maskUpdateOps(_ m: MaskSegment, rect next: [Double]) -> [EditOp] {
+        if m.hasKeyframes {
+            let updated = m.upsertingKeyframe(at: maskSourceTime(m), rect: next)
+            return [.maskUpdate(MaskUpdateOp(id: m.id, keyframes: updated, source: true))]
+        }
+        return EditorOps.maskUpdate(m.id, rect: next)
+    }
+
     private func maskRectInStage(_ m: MaskSegment, layout: StageLayout) -> CGRect {
-        let r = m.rect.count == 4 ? m.rect : [0.35, 0.35, 0.30, 0.16]
+        let r = maskRectAtPlayhead(m)
         let a = layout.stagePoint(Vec2(r[0], r[1]))
         let b = layout.stagePoint(Vec2(r[0] + r[2], r[1] + r[3]))
         return CGRect(x: a.x, y: a.y, width: max(b.x - a.x, 4), height: max(b.y - a.y, 4))
@@ -215,24 +232,24 @@ struct StageOverlay: View {
                 .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .named(Self.space))
                     .onChanged { v in
                         let c = committedMask(m)
-                        if maskMoveStart == nil { maskMoveStart = c.rect.count == 4 ? c.rect : [0.35, 0.35, 0.30, 0.16] }
+                        if maskMoveStart == nil { maskMoveStart = maskRectAtPlayhead(c) }
                         let base = maskMoveStart!
                         let dx = Double(v.translation.width / max(card.width, 1))
                         let dy = Double(v.translation.height / max(card.height, 1))
                         let nx = min(max(base[0] + dx, 0), max(0, 1 - base[2]))
                         let ny = min(max(base[1] + dy, 0), max(0, 1 - base[3]))
                         let next = [nx, ny, base[2], base[3]].map { ($0 * 1000).rounded() / 1000 }
-                        model.stageEdit("隐私打码", EditorOps.maskUpdate(c.id, rect: next), ended: false)
+                        model.stageEdit("隐私打码", maskUpdateOps(c, rect: next), ended: false)
                     }
                     .onEnded { v in
                         let c = committedMask(m)
-                        let base = maskMoveStart ?? (c.rect.count == 4 ? c.rect : [0.35, 0.35, 0.30, 0.16])
+                        let base = maskMoveStart ?? maskRectAtPlayhead(c)
                         let dx = Double(v.translation.width / max(card.width, 1))
                         let dy = Double(v.translation.height / max(card.height, 1))
                         let nx = min(max(base[0] + dx, 0), max(0, 1 - base[2]))
                         let ny = min(max(base[1] + dy, 0), max(0, 1 - base[3]))
                         let next = [nx, ny, base[2], base[3]].map { ($0 * 1000).rounded() / 1000 }
-                        model.stageEdit("隐私打码", EditorOps.maskUpdate(c.id, rect: next), ended: true)
+                        model.stageEdit("隐私打码", maskUpdateOps(c, rect: next), ended: true)
                         maskMoveStart = nil
                     })
                 .accessibilityLabel("隐私打码区域")
@@ -251,15 +268,15 @@ struct StageOverlay: View {
                         .onChanged { v in
                             if activeGrip == nil { withAnimation(Motion.snap) { activeGrip = "mask\(i)" } }
                             let c = committedMask(m)
-                            if maskResizeStart == nil { maskResizeStart = c.rect.count == 4 ? c.rect : [0.35, 0.35, 0.30, 0.16] }
+                            if maskResizeStart == nil { maskResizeStart = maskRectAtPlayhead(c) }
                             let next = resizeMaskRect(maskResizeStart!, corner: i, translation: v.translation, cardSize: card.size)
-                            model.stageEdit("隐私打码", EditorOps.maskUpdate(c.id, rect: next), ended: false)
+                            model.stageEdit("隐私打码", maskUpdateOps(c, rect: next), ended: false)
                         }
                         .onEnded { v in
                             let c = committedMask(m)
-                            let base = maskResizeStart ?? (c.rect.count == 4 ? c.rect : [0.35, 0.35, 0.30, 0.16])
+                            let base = maskResizeStart ?? maskRectAtPlayhead(c)
                             let next = resizeMaskRect(base, corner: i, translation: v.translation, cardSize: card.size)
-                            model.stageEdit("隐私打码", EditorOps.maskUpdate(c.id, rect: next), ended: true)
+                            model.stageEdit("隐私打码", maskUpdateOps(c, rect: next), ended: true)
                             maskResizeStart = nil
                             withAnimation(Motion.snap) { activeGrip = nil }
                         })
@@ -267,7 +284,10 @@ struct StageOverlay: View {
             }
 
             if box.width > 76, box.height > 28 {
-                Text(m.style == .mosaic ? "马赛克" : "模糊")
+                let badge = m.hasKeyframes
+                    ? "\(m.style == .mosaic ? "马赛克" : "模糊") · \(m.keyframes?.count ?? 0)帧"
+                    : (m.style == .mosaic ? "马赛克" : "模糊")
+                Text(badge)
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 7).frame(height: 18)

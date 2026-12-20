@@ -141,4 +141,66 @@ final class MaskIPCTests: XCTestCase {
         editor.toggleAuxTrack(.camera)
         XCTAssertTrue(editor.visibleAuxTracks.isEmpty)
     }
+
+    func testMaskKeyframeIPCRoundTrip() async throws {
+        let (host, router, dir) = try makeHost()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let add = await router.handle(IPCRequest(id: "1", method: "mask.add", params: [
+            "start": 2, "end": 8,
+            "rect": [0.1, 0.1, 0.2, 0.1],
+            "endRect": [0.6, 0.7, 0.2, 0.1],
+            "style": "blur", "intensity": 0.7, "source": true
+        ]))
+        XCTAssertNil(add.error, "\(String(describing: add.error))")
+
+        let list1 = await router.handle(IPCRequest(id: "2", method: "mask.list"))
+        XCTAssertNil(list1.error)
+        let firstMask = try XCTUnwrap(list1.result?["masks"]?.arrayValue?.first)
+        XCTAssertEqual(firstMask["keyframes"]?.arrayValue?.count, 2)
+
+        let upd = await router.handle(IPCRequest(id: "3", method: "mask.update", params: [
+            "id": "m1",
+            "keyframes": [
+                ["time": 2, "rect": [0.1, 0.1, 0.2, 0.1]],
+                ["time": 5, "rect": [0.4, 0.3, 0.2, 0.1]],
+                ["time": 8, "rect": [0.7, 0.6, 0.2, 0.1]],
+            ],
+            "source": true
+        ]))
+        XCTAssertNil(upd.error, "\(String(describing: upd.error))")
+        XCTAssertEqual(try host.session(for: nil).project.masks.first?.keyframes?.count, 3)
+
+        let clear = await router.handle(IPCRequest(id: "4", method: "mask.update", params: [
+            "id": "m1", "clearKeyframes": true
+        ]))
+        XCTAssertNil(clear.error, "\(String(describing: clear.error))")
+        XCTAssertNil(try host.session(for: nil).project.masks.first?.keyframes)
+    }
+
+    func testAuxTracksAutoExpandForExistingSegmentsOnly() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("laochen-aux-auto-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        var p = Project.make(name: "Existing", size: [1920, 1080], fps: 60, duration: 20)
+        p.sources.camera = CameraSource(file: "camera.mov", size: [1280, 720], fps: 30)
+        p.tiltSegments = [TiltSegment(id: "t1", start: 1, end: 4, rotateX: 8, rotateY: -6, rotateZ: 0)]
+        p.masks = [MaskSegment(id: "m1", start: 2, end: 6, rect: [0.1, 0.1, 0.2, 0.2])]
+        // No camera segments -> camera lane stays collapsed.
+
+        let pkgURL = dir.appendingPathComponent("Existing.laochen")
+        let session = try ProjectPackage.create(at: pkgURL, project: p)
+        let host = AppModel()
+        let editor = EditorModel(session: try host.open(path: session.url.path), host: host)
+
+        XCTAssertEqual(editor.visibleAuxTracks, [.tilt, .mask])
+        XCTAssertEqual(editor.visibleAuxTrackCount, 2)
+
+        // User can still freely toggle any track off and on.
+        editor.toggleAuxTrack(.tilt)
+        XCTAssertEqual(editor.visibleAuxTracks, [.mask])
+        editor.toggleAuxTrack(.camera)
+        XCTAssertEqual(editor.visibleAuxTracks, [.mask, .camera])
+    }
 }

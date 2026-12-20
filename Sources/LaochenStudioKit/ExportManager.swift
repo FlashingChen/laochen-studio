@@ -114,16 +114,48 @@ final class ExportJob: @unchecked Sendable {
                       totalFrames: progress.totalFrames, fraction: fraction,
                       elapsed: (finishedAt ?? Date()).timeIntervalSince(started),
                       width: item.width, height: item.height, fps: plan.fps,
-                      codec: plan.codec.rawValue, result: state == .finished ? lastResult : nil, error: error, items: items)
+                      codec: plan.gif != nil ? "gif" : plan.codec.rawValue,
+                      result: state == .finished ? lastResult : nil, error: error, items: items)
     }
 }
 
 final class ExportManager: @unchecked Sendable {
-    /// Writes one file. Tests replace it; the host uses `Exporter.export`.
+    /// Writes one file. Tests replace it; the host uses `Exporter.export` (or `GifExporter.export` for GIF plans).
     typealias Runner = @Sendable (Project, URL, ExportOptions, CancellationFlag, @escaping @Sendable (ExportProgress) -> Void) async throws -> ExportResult
 
     static let defaultRunner: Runner = { project, url, options, cancel, progress in
-        try await Exporter.export(project: project, packageURL: url, options: options, cancel: cancel, progress: progress)
+        if let gif = options.gif {
+            let started = Date()
+            let r = try await GifExporter.export(
+                project: project,
+                packageURL: url,
+                out: options.output,
+                range: options.range,
+                aspect: gif.aspect,
+                width: gif.width,
+                fps: gif.fps,
+                layer: gif.layer,
+                cancel: cancel,
+                progress: progress
+            )
+            let seconds = Date().timeIntervalSince(started)
+            return ExportResult(
+                path: r.out,
+                width: r.width,
+                height: r.height,
+                fps: max(1, Int(r.fps.rounded())),
+                codec: "gif",
+                frames: r.frames,
+                duration: r.duration,
+                hasAudio: false,
+                audioNote: "GIF has no audio",
+                bytes: r.bytes,
+                seconds: seconds,
+                speedFactor: r.duration / max(seconds, 1e-6),
+                framesPerSecond: Double(r.frames) / max(seconds, 1e-6)
+            )
+        }
+        return try await Exporter.export(project: project, packageURL: url, options: options, cancel: cancel, progress: progress)
     }
 
     private let lock = NSLock()

@@ -46,13 +46,30 @@ struct Laochen: ParsableCommand {
             camera.add, camera.update, camera.remove, camera.set, cursor.set, style.set, audio.set, output.set. Field names match the command flags (camelCase: rotateX, clickEffect).
             zoom.add and zoom.update also take "origin": "auto" (replaceable by zoom regenerate) or "manual" (default).
             """,
-        version: "0.4.0-m4",
+        version: cliVersion,
         subcommands: [
             ProjectCommand.self, TimemapCommand.self, EditCommand.self, ZoomCommand.self, TiltCommand.self, MaskCommand.self,
             CameraCommand.self, CursorCommand.self, StyleCommand.self, AudioCommand.self, OutputCommand.self, Undo.self, Redo.self, History.self,
             CheckpointCommand.self, Apply.self, RecordCommand.self, ActCommand.self, Render.self, Export.self, AppCommand.self,
         ]
     )
+
+    private static let cliVersion: String = {
+        if let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String {
+            let trimmed = short.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { return trimmed }
+        }
+        if let exeURL = Bundle.main.executableURL {
+            let siblingInfo = exeURL.deletingLastPathComponent()
+                .appendingPathComponent("LaochenStudio.app/Contents/Info.plist")
+            if let dict = NSDictionary(contentsOf: siblingInfo) as? [String: Any],
+               let short = dict["CFBundleShortVersionString"] as? String {
+                let trimmed = short.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty { return trimmed }
+            }
+        }
+        return "dev"
+    }()
 
     /// `--mic` and `--camera` take an optional device id, which swift-argument-parser cannot express. A bare one
     /// (last, or followed by another option) becomes `--mic default` / `--camera default`.
@@ -77,7 +94,7 @@ struct Laochen: ParsableCommand {
     }
 
     private static func normalizeActNegativeArgs(_ args: [String], actIndex: Int) -> [String] {
-        let valueOptions: Set<String> = ["--project", "--duration", "--arc", "--dx", "--at", "--wpm", "--modifiers"]
+        let valueOptions: Set<String> = ["--project", "--duration", "--arc", "--dx", "--at", "--wpm", "--modifiers", "--window", "--coordinate-space"]
         let boolFlags: Set<String> = ["--json", "--right", "--double", "--version"]
         let head = Array(args[...(actIndex + 1)]) // up through "act" and its subcommand
         var options: [String] = []

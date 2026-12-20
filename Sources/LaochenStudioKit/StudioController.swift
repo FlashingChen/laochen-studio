@@ -431,6 +431,7 @@ final class StudioController {
                              styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
             p.appearance = NSAppearance(named: .aqua)
             p.title = "LaochenRecordHUD"
+            p.sharingType = .none
             p.level = .floating
             p.isOpaque = false
             p.backgroundColor = .clear
@@ -502,6 +503,7 @@ final class StudioController {
             let p = HUDPanel(contentRect: NSRect(x: 0, y: 0, width: size, height: size),
                              styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
             p.title = "LaochenCameraPreview"   // excluded from recordings, like the HUD
+            p.sharingType = .none
             p.level = .floating
             p.isOpaque = false
             p.backgroundColor = .clear
@@ -1033,6 +1035,11 @@ public struct LaochenStudioApp: App {
         }
         .menuBarExtraStyle(.menu)
         .commands {
+            CommandGroup(after: .appInfo) {
+                Button("安装命令行工具 (laochen)…") {
+                    CLIInstaller.presentInstaller()
+                }
+            }
             CommandGroup(replacing: .undoRedo) {
                 Button("撤销") { StudioController.shared.undo() }.keyboardShortcut("z", modifiers: .command)
                 Button("重做") { StudioController.shared.redo() }.keyboardShortcut("z", modifiers: [.command, .shift])

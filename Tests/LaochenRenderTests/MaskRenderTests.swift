@@ -180,4 +180,42 @@ final class MaskRenderTests: XCTestCase {
             XCTAssertEqual(effective.masks, p.masks, "masks must remain active on layer \(layer.rawValue)")
         }
     }
+
+    func testKeyframeMaskTracksAcrossTime() async throws {
+        try XCTSkipIf(MetalContext.shared == nil, "no Metal device")
+        let (pkg, base) = try makeProjectAndPackage(masks: [])
+        let renderer = try await ProjectRenderer.open(project: base, packageURL: pkg, cursorTrack: nil)
+        let (unmasked, _) = try renderer.renderBGRA(timelineTime: 1.0, canvas: canvas)
+
+        var p = base
+        p.masks = [MaskSegment(
+            id: "m1",
+            start: 0.0,
+            end: 2.0,
+            rect: [0.05, 0.25, 0.25, 0.5],
+            style: .mosaic,
+            intensity: 0.85,
+            keyframes: [
+                MaskKeyframe(time: 0.4, rect: [0.05, 0.25, 0.25, 0.5]),
+                MaskKeyframe(time: 1.6, rect: [0.70, 0.25, 0.25, 0.5]),
+            ]
+        )]
+        renderer.update(project: p, cursorTrack: nil)
+
+        let leftROI = (20, 50, 90, 130)
+        let rightROI = (230, 50, 300, 130)
+
+        let (earlyBytes, earlyDesc) = try renderer.renderBGRA(timelineTime: 0.4, canvas: canvas)
+        XCTAssertEqual(earlyDesc.masks.first?.rect.x ?? -1, 0.05, accuracy: 1e-4)
+        XCTAssertGreaterThan(meanAbsDiff(unmasked, earlyBytes, width: canvas.width, rect: leftROI), 25.0)
+        XCTAssertLessThan(meanAbsDiff(unmasked, earlyBytes, width: canvas.width, rect: rightROI), 1.5)
+
+        let (_, midDesc) = try renderer.renderBGRA(timelineTime: 1.0, canvas: canvas)
+        XCTAssertEqual(midDesc.masks.first?.rect.x ?? -1, 0.375, accuracy: 1e-3)
+
+        let (lateBytes, lateDesc) = try renderer.renderBGRA(timelineTime: 1.6, canvas: canvas)
+        XCTAssertEqual(lateDesc.masks.first?.rect.x ?? -1, 0.70, accuracy: 1e-4)
+        XCTAssertLessThan(meanAbsDiff(unmasked, lateBytes, width: canvas.width, rect: leftROI), 1.5)
+        XCTAssertGreaterThan(meanAbsDiff(unmasked, lateBytes, width: canvas.width, rect: rightROI), 25.0)
+    }
 }

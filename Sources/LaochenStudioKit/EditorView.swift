@@ -438,6 +438,7 @@ private struct TimelineBar: View {
 
     private var tracksButton: some View {
         let openCount = model.visibleAuxTrackCount
+        let availableHint = model.hasCamera ? "3D 倾斜、打码、摄像头" : "3D 倾斜、打码"
         return Button {
             showTracks.toggle()
         } label: {
@@ -453,11 +454,17 @@ private struct TimelineBar: View {
                         .frame(minWidth: 16, minHeight: 16)
                         .padding(.horizontal, 3)
                         .background(Capsule().fill(Palette.accent))
-                } else if hasHiddenAuxContent {
-                    Circle()
-                        .fill(Palette.accent)
-                        .frame(width: 6, height: 6)
-                        .accessibilityHidden(true)
+                } else {
+                    if hasHiddenAuxContent {
+                        Circle()
+                            .fill(Palette.accent)
+                            .frame(width: 6, height: 6)
+                            .accessibilityHidden(true)
+                    }
+                    Text(availableHint)
+                        .font(.system(size: 11, weight: .regular))
+                        .foregroundStyle(Palette.muted)
+                        .lineLimit(1)
                 }
                 Image(systemName: "chevron.down")
                     .font(.system(size: 9, weight: .semibold))
@@ -471,8 +478,8 @@ private struct TimelineBar: View {
         }
         .buttonStyle(PressScale(scale: 0.97))
         .accessibilityLabel("选择显示轨道")
-        .accessibilityValue(openCount > 0 ? "已展开 \(openCount) 条" : "全部收起")
-        .help("选择要在时间线中显示的辅助轨道（可多选）")
+        .accessibilityValue(openCount > 0 ? "已展开 \(openCount) 条" : "全部收起，包含\(availableHint)")
+        .help("展开或收起辅助轨道：\(availableHint)（可多选）")
         .popover(isPresented: $showTracks, arrowEdge: .top) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("显示轨道")

@@ -7,12 +7,20 @@ import LaochenRender
 /// Maps IPC methods to model operations. Pure plumbing: all rules live in LaochenCore.
 @MainActor
 final class Router {
-    static let version = "0.4.0-m4"
+    static let version: String = {
+        if let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String {
+            let trimmed = short.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { return trimmed }
+        }
+        return "dev"
+    }()
 
     private let model: AppModel
     private let quit: @MainActor () -> Void
     private let actionApprover: any ActionApproving
     private let actionExecutor: @Sendable ([ActionStep], ActionCancellationToken) async throws -> ActionRunReport
+    private let windowResolver: @MainActor (String) async throws -> WindowTarget
+    private let windowActivator: @MainActor (WindowTarget) -> Bool
     private let approvalTimeout: TimeInterval
     private var recording: RecordingController { model.recording }
     private var exports: ExportManager { model.exports }
@@ -24,12 +32,16 @@ final class Router {
         approvalTimeout: TimeInterval = ActApprovalHUDController.defaultApprovalTimeout,
         actionExecutor: @escaping @Sendable ([ActionStep], ActionCancellationToken) async throws -> ActionRunReport = { steps, cancellation in
             try await ActionRunner.run(steps, cancellation: cancellation)
-        }
+        },
+        windowResolver: (@MainActor (String) async throws -> WindowTarget)? = nil,
+        windowActivator: (@MainActor (WindowTarget) -> Bool)? = nil
     ) {
         self.model = model
         self.quit = quit
         self.actionApprover = actionApprover ?? ActApprovalHUDController.shared
         self.approvalTimeout = approvalTimeout
+        self.windowResolver = windowResolver ?? { query in try await CaptureTargets.findWindow(query: query) }
+        self.windowActivator = windowActivator ?? { target in CaptureTargets.activateWindow(target) }
         self.actionExecutor = actionExecutor
     }
 
@@ -85,6 +97,12 @@ final class Router {
     private struct ExportStartParams: Decodable {
         var out: String; var codec: String?; var aspect: String?; var aspects: [String]?; var resolution: String?; var fps: Double?
         var start: Double?; var end: Double?
+        /// Optional output format: `"mp4"` (default) or `"gif"`.
+        var format: String?
+        /// GIF export width in pixels (160–1920, default 900).
+        var width: Int?
+        /// GIF render layer: `composed` (default), `cursor`, or `clean`.
+        var layer: String?
         /// Also write the whole camera picture (same cuts, speed and range) to this file.
         var cameraOut: String?
     }
@@ -96,7 +114,11 @@ final class Router {
         var start: Double?; var end: Double?; var source: Bool?
         var mode: String?; var minDuration: Double?; var factor: Double?; var padding: Double?; var list: Bool?
     }
-    private struct ActRunParams: Decodable { var steps: [ActionStep] }
+    private struct ActRunParams: Decodable {
+        var steps: [ActionStep]
+        var targetWindow: String?
+        var coordinateSpace: ActionCoordinateSpace?
+    }
 
     private func params<T: Decodable>(_ request: IPCRequest, _ type: T.Type) throws -> T {
         do { return try (request.params ?? .object([:])).decoded(T.self) }
@@ -315,7 +337,27 @@ final class Router {
         case "act.run":
             let p = try params(request, ActRunParams.self)
             try ActionRunner.validate(p.steps)
-            let estimate = HumanMotion.estimate(steps: p.steps, from: ActionRunner.currentPointerLocation())
+            let space = p.coordinateSpace ?? .screen
+            let trimmedTarget = p.targetWindow?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let activeTarget = (trimmedTarget?.isEmpty == false) ? trimmedTarget : nil
+            try ActionWindowGeometry.validate(steps: p.steps, coordinateSpace: space, targetWindow: activeTarget)
+
+            var initialFrame: ActionWindowFrame?
+            if let query = activeTarget {
+                let target = try await windowResolver(query)
+                guard let frame = ActionWindowFrame(array: target.frame) else {
+                    throw LaochenError(.targetNotFound, "Target window \"\(query)\" reported an invalid frame.")
+                }
+                _ = windowActivator(target)
+                initialFrame = frame
+            }
+
+            let previewSteps = try ActionWindowGeometry.resolve(
+                steps: p.steps,
+                coordinateSpace: space,
+                windowFrame: initialFrame
+            )
+            let estimate = HumanMotion.estimate(steps: previewSteps, from: ActionRunner.currentPointerLocation())
             let decision = await actionApprover.requestApproval(estimate: estimate, timeout: approvalTimeout)
             switch decision {
             case .denied:
@@ -333,10 +375,26 @@ final class Router {
             case .approved:
                 break
             }
+
+            var executionSteps = previewSteps
+            if let query = activeTarget, let expectedFrame = initialFrame {
+                let currentTarget = try await windowResolver(query)
+                guard let currentFrame = ActionWindowFrame(array: currentTarget.frame) else {
+                    throw LaochenError(.targetNotFound, "Target window \"\(query)\" is no longer valid after approval.")
+                }
+                try ActionWindowGeometry.checkDrift(initial: expectedFrame, current: currentFrame, windowLabel: query)
+                _ = windowActivator(currentTarget)
+                executionSteps = try ActionWindowGeometry.resolve(
+                    steps: p.steps,
+                    coordinateSpace: space,
+                    windowFrame: currentFrame
+                )
+            }
+
             let cancellation = ActionCancellationToken()
             actionApprover.beginExecution(estimate: estimate, cancellation: cancellation)
             defer { actionApprover.endExecution() }
-            return try encode(try await actionExecutor(p.steps, cancellation))
+            return try encode(try await actionExecutor(executionSteps, cancellation))
 
         case "record.stop":
             let outcome = try await recording.stop()
@@ -504,17 +562,41 @@ final class Router {
                 range = s...e
             default: throw LaochenError(.missingArgument, "Give both range start and end, or neither.")
             }
-            var cameraOut: URL?
-            var cameraSize: [Int]?
-            if let path = p.cameraOut {
-                cameraOut = try outputURL(path)
-                if let source = project.sources.camera, source.size == nil {
-                    cameraSize = try await VideoProbe.probe(session.package.url.appendingPathComponent(source.file)).size
+            let format = (p.format ?? "mp4").lowercased().trimmingCharacters(in: .whitespaces)
+            let plan: ExportPlan
+            if format == "gif" {
+                if let aspects = p.aspects, aspects.count > 1 {
+                    throw LaochenError(.invalidValue, "GIF export supports a single aspect.")
                 }
+                if p.codec != nil { throw LaochenError(.invalidValue, "codec only applies to mp4 export.") }
+                if p.cameraOut != nil { throw LaochenError(.invalidValue, "cameraOut only applies to mp4 export.") }
+                if p.resolution != nil { throw LaochenError(.invalidValue, "Use width instead of resolution for GIF export.") }
+                let chosenAspect = p.aspect ?? p.aspects?.first
+                let layer = try p.layer.map(RenderLayer.parse) ?? .composed
+                plan = try ExportPlan.resolveGif(
+                    project: project,
+                    output: try outputURL(p.out),
+                    aspect: chosenAspect,
+                    width: p.width ?? 900,
+                    fps: p.fps ?? 12,
+                    layer: layer,
+                    range: range
+                )
+            } else if format == "mp4" {
+                var cameraOut: URL?
+                var cameraSize: [Int]?
+                if let path = p.cameraOut {
+                    cameraOut = try outputURL(path)
+                    if let source = project.sources.camera, source.size == nil {
+                        cameraSize = try await VideoProbe.probe(session.package.url.appendingPathComponent(source.file)).size
+                    }
+                }
+                plan = try ExportPlan.resolve(project: project, output: try outputURL(p.out), codec: p.codec, aspect: p.aspect,
+                                                  aspects: p.aspects, resolution: p.resolution, fps: p.fps, range: range,
+                                                  cameraOut: cameraOut, cameraSize: cameraSize)
+            } else {
+                throw LaochenError(.invalidValue, "Unknown format \"\(format)\".", hint: "Use mp4 or gif.")
             }
-            let plan = try ExportPlan.resolve(project: project, output: try outputURL(p.out), codec: p.codec, aspect: p.aspect,
-                                              aspects: p.aspects, resolution: p.resolution, fps: p.fps, range: range,
-                                              cameraOut: cameraOut, cameraSize: cameraSize)
             let job = try exports.start(project: project, packageURL: session.package.url, plan: plan)
             return try encode(job.status())
 

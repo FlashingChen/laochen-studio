@@ -554,27 +554,24 @@ struct Export: ParsableCommand {
                     if resolution != nil {
                         throw CLIFailure(code: "invalid_value", message: "Use --width instead of --resolution for GIF export.")
                     }
+                    params["format"] = .string("gif")
                     if aspects.count == 1 { params["aspect"] = .string(aspects[0]) }
                     if let width { params["width"] = .number(Double(width)) }
                     if let fps { params["fps"] = .number(fps) }
                     if let layer { params["layer"] = .string(layer) }
-                    try HostLauncher.ensureRunning()
-                    let result = try call("export.gif", .object(params))
-                    Output.success(result, json: global.json)
-                    return
+                } else {
+                    if width != nil || layer != nil {
+                        throw CLIFailure(code: "invalid_value", message: "--width and --layer only apply to --format gif.")
+                    }
+                    if let codec { params["codec"] = .string(codec) }
+                    if aspects.count == 1 { params["aspect"] = .string(aspects[0]) }
+                    else if aspects.count > 1 { params["aspects"] = .array(aspects.map(JSONValue.string)) }
+                    if let resolution { params["resolution"] = .string(resolution) }
+                    if let fps { params["fps"] = .number(fps) }
+                    if let cameraOut { params["cameraOut"] = .string(absolutePath(cameraOut)) }
                 }
-
-                if width != nil || layer != nil {
-                    throw CLIFailure(code: "invalid_value", message: "--width and --layer only apply to --format gif.")
-                }
-                if let codec { params["codec"] = .string(codec) }
-                if aspects.count == 1 { params["aspect"] = .string(aspects[0]) }
-                else if aspects.count > 1 { params["aspects"] = .array(aspects.map(JSONValue.string)) }
-                if let resolution { params["resolution"] = .string(resolution) }
-                if let fps { params["fps"] = .number(fps) }
-                if let cameraOut { params["cameraOut"] = .string(absolutePath(cameraOut)) }
                 try HostLauncher.ensureRunning()
-                let started = try call("export.start", .object(params))
+                let started = try call("export.start", .object(params), timeout: 300)
                 if noWait { Output.success(started, json: global.json); return }
                 let job = started["job"]?.stringValue ?? ""
                 var lastPrinted = -1
@@ -615,8 +612,8 @@ struct Export: ParsableCommand {
             }
         }
 
-        private func call(_ method: String, _ params: JSONValue) throws -> JSONValue {
-            let response = try IPCClient.send(IPCRequest(method: method, project: global.projectPath, params: params))
+        private func call(_ method: String, _ params: JSONValue, timeout: TimeInterval = 300) throws -> JSONValue {
+            let response = try IPCClient.send(IPCRequest(method: method, project: global.projectPath, params: params), timeout: timeout)
             if response.ok, let result = response.result { return result }
             throw CLIFailure(code: response.error?.code ?? "internal_error", message: response.error?.message ?? "The host returned no result.",
                              hint: response.error?.hint)
@@ -747,14 +744,23 @@ struct ActCommand: ParsableCommand {
         static let configuration = CommandConfiguration(
             commandName: "run",
             abstract: "Execute a JSON action script from a file or stdin (\"-\").",
-            discussion: "Accepts {\"steps\": [...]} or a bare array [...]. Steps run sequentially in one IPC call after user approval."
+            discussion: "Accepts {\"steps\": [...]} or a bare array [...]. Pass --window and --coordinate-space window for normalized 0...1 window-relative coordinates with pre-run activation and drift protection."
         )
         @OptionGroup var global: GlobalOptions
+        @Option(name: .long, help: "Target window id, title substring, or app name. Activates the window before running and aborts if it closes or drifts significantly during approval.") var window: String?
+        @Option(name: .long, help: "Coordinate space: screen (default, global points) or window (normalized 0...1 relative to --window).") var coordinateSpace: String?
         @Argument(help: "Path to the JSON script file, or \"-\" for stdin.") var file: String
         var timeout: TimeInterval { 300 }
 
         func request() throws -> (method: String, params: JSONValue) {
-            ("act.run", .object(try readActionScriptJSON(from: file)))
+            var params = try readActionScriptJSON(from: file)
+            if let window {
+                params["targetWindow"] = .string(window)
+            }
+            if let coordinateSpace {
+                params["coordinateSpace"] = .string(coordinateSpace)
+            }
+            return ("act.run", .object(params))
         }
     }
 

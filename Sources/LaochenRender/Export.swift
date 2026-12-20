@@ -14,6 +14,24 @@ public enum ExportCodec: String, Codable, Sendable, CaseIterable {
     }
 }
 
+public enum ExportFormat: String, Codable, Sendable, CaseIterable {
+    case mp4, gif
+}
+
+public struct GifExportSettings: Codable, Equatable, Sendable {
+    public var width: Int
+    public var fps: Double
+    public var aspect: String?
+    public var layer: RenderLayer
+
+    public init(width: Int = 900, fps: Double = 12, aspect: String? = nil, layer: RenderLayer = .composed) {
+        self.width = width
+        self.fps = fps
+        self.aspect = aspect
+        self.layer = layer
+    }
+}
+
 public struct ExportOptions: Sendable {
     public var output: URL
     public var codec: ExportCodec
@@ -25,15 +43,18 @@ public struct ExportOptions: Sendable {
     /// project's cuts and speed, instead of the composed frame. `canvas` is then only a hint: the file has the
     /// camera's own (even) size.
     public var cameraOnly: Bool
+    /// Non-nil when this export writes an animated GIF instead of an MP4.
+    public var gif: GifExportSettings?
 
     public init(output: URL, codec: ExportCodec, canvas: CanvasSize, fps: Int, range: ClosedRange<Double>? = nil,
-                cameraOnly: Bool = false) {
+                cameraOnly: Bool = false, gif: GifExportSettings? = nil) {
         self.output = output
         self.codec = codec
         self.canvas = canvas
         self.fps = fps
         self.range = range
         self.cameraOnly = cameraOnly
+        self.gif = gif
     }
 
     /// Options from the CLI-level strings, falling back to `project.export`.
@@ -74,13 +95,41 @@ public struct ExportPlan: Sendable {
     public var codec: ExportCodec
     public var fps: Int
     public var range: ClosedRange<Double>?
+    public var gif: GifExportSettings?
 
-    public init(items: [ExportItemPlan], codec: ExportCodec, fps: Int, range: ClosedRange<Double>? = nil) {
-        self.items = items; self.codec = codec; self.fps = fps; self.range = range
+    public init(items: [ExportItemPlan], codec: ExportCodec, fps: Int, range: ClosedRange<Double>? = nil,
+                gif: GifExportSettings? = nil) {
+        self.items = items; self.codec = codec; self.fps = fps; self.range = range; self.gif = gif
     }
 
     public func options(for item: ExportItemPlan) -> ExportOptions {
-        ExportOptions(output: item.output, codec: codec, canvas: item.canvas, fps: fps, range: range, cameraOnly: item.isCamera)
+        ExportOptions(output: item.output, codec: codec, canvas: item.canvas, fps: fps, range: range,
+                      cameraOnly: item.isCamera, gif: gif)
+    }
+
+    /// Resolves a single-item animated GIF export plan using the same validation rules as `GifExporter`.
+    public static func resolveGif(project: Project, output: URL, aspect: String?, width: Int = 900,
+                                  fps: Double = 12, layer: RenderLayer = .composed,
+                                  range: ClosedRange<Double>? = nil) throws -> ExportPlan {
+        guard fps.isFinite, fps >= 1, fps <= 30 else {
+            throw LaochenError(.invalidValue, "GIF fps must be between 1 and 30.", hint: "Use a rate like 10, 12, or 15.")
+        }
+        guard (160...1920).contains(width) else {
+            throw LaochenError(.invalidValue, "GIF width must be between 160 and 1920 pixels.")
+        }
+        let resolvedAspect = RenderService.effectiveAspect(aspect, layer: layer)
+        let effectiveProject = RenderService.applyLayer(layer, to: project)
+        let canvas = try OutputSizing.resolve(
+            aspect: resolvedAspect,
+            resolution: nil,
+            width: width,
+            defaults: effectiveProject.export,
+            sourceSize: effectiveProject.sources.screen.size
+        )
+        let aspectLabel = resolvedAspect ?? project.export.aspect
+        let item = ExportItemPlan(aspect: aspectLabel, output: output, canvas: canvas)
+        let settings = GifExportSettings(width: width, fps: fps, aspect: aspect, layer: layer)
+        return ExportPlan(items: [item], codec: .hevc, fps: max(1, Int(fps.rounded())), range: range, gif: settings)
     }
 
     /// `demo.mp4` -> `demo-4x3.mp4` when an export writes several aspects; unchanged for one.
@@ -170,6 +219,24 @@ public struct ExportResult: Codable, Equatable, Sendable {
     /// Seconds of video produced per second of work.
     public var speedFactor: Double
     public var framesPerSecond: Double
+
+    public init(path: String, width: Int, height: Int, fps: Int, codec: String, frames: Int, duration: Double,
+                hasAudio: Bool, audioNote: String? = nil, bytes: Int, seconds: Double,
+                speedFactor: Double, framesPerSecond: Double) {
+        self.path = path
+        self.width = width
+        self.height = height
+        self.fps = fps
+        self.codec = codec
+        self.frames = frames
+        self.duration = duration
+        self.hasAudio = hasAudio
+        self.audioNote = audioNote
+        self.bytes = bytes
+        self.seconds = seconds
+        self.speedFactor = speedFactor
+        self.framesPerSecond = framesPerSecond
+    }
 }
 
 public final class CancellationFlag: @unchecked Sendable {
@@ -251,9 +318,13 @@ public enum Exporter {
                                                   range: range.lowerBound...(range.lowerBound + rangeDuration))
 
         let url = options.output
-        try? FileManager.default.removeItem(at: url)
+        let tempURL = url.deletingLastPathComponent()
+            .appendingPathComponent(".\(url.lastPathComponent).tmp-\(UUID().uuidString).mp4")
+        var committed = false
+        defer { if !committed { Self.removeTempArtifacts(for: tempURL) } }
+
         let writer: AVAssetWriter
-        do { writer = try AVAssetWriter(outputURL: url, fileType: .mp4) } catch {
+        do { writer = try AVAssetWriter(outputURL: tempURL, fileType: .mp4) } catch {
             throw LaochenError(.exportFailed, "Cannot create \(url.path): \(error.localizedDescription)")
         }
         writer.shouldOptimizeForNetworkUse = true
@@ -378,13 +449,19 @@ public enum Exporter {
 
         if let failure {
             writer.cancelWriting()
-            try? FileManager.default.removeItem(at: url)
+            Self.removeTempArtifacts(for: tempURL)
             throw failure
         }
         await writer.finishWriting()
         guard writer.status == .completed else {
-            try? FileManager.default.removeItem(at: url)
+            Self.removeTempArtifacts(for: tempURL)
             throw LaochenError(.exportFailed, "Could not finish the file: \(writer.error?.localizedDescription ?? "unknown error")")
+        }
+        do {
+            try Self.replaceAtomically(at: url, with: tempURL)
+            committed = true
+        } catch {
+            throw LaochenError(.exportFailed, "Could not replace \(url.path): \(error.localizedDescription)")
         }
         let seconds = Date().timeIntervalSince(started)
         let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int) ?? 0
@@ -393,5 +470,27 @@ public enum Exporter {
                             frames: total, duration: videoSeconds, hasAudio: audio != nil, audioNote: audio?.note, bytes: size,
                             seconds: seconds, speedFactor: videoSeconds / max(seconds, 1e-6),
                             framesPerSecond: Double(total) / max(seconds, 1e-6))
+    }
+
+    /// Removes `tempURL` and any staging sidecar created by `AVAssetWriter` (`.sb-*`) or `ImageIO` (`..<name>-*`).
+    static func removeTempArtifacts(for tempURL: URL, fileManager: FileManager = .default) {
+        try? fileManager.removeItem(at: tempURL)
+        let dir = tempURL.deletingLastPathComponent()
+        let name = tempURL.lastPathComponent
+        guard let entries = try? fileManager.contentsOfDirectory(atPath: dir.path) else { return }
+        let sbPrefix = name + ".sb-"
+        let imageIOPrefix = "." + name + "-"
+        for entry in entries where entry.hasPrefix(sbPrefix) || entry.hasPrefix(imageIOPrefix) {
+            try? fileManager.removeItem(at: dir.appendingPathComponent(entry))
+        }
+    }
+
+    /// Replaces `destination` with `tempURL` atomically without deleting `destination` beforehand.
+    static func replaceAtomically(at destination: URL, with tempURL: URL, fileManager: FileManager = .default) throws {
+        if fileManager.fileExists(atPath: destination.path) {
+            _ = try fileManager.replaceItemAt(destination, withItemAt: tempURL)
+        } else {
+            try fileManager.moveItem(at: tempURL, to: destination)
+        }
     }
 }

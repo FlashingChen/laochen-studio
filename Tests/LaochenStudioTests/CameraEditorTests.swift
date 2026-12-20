@@ -252,8 +252,8 @@ final class CameraStageTests: XCTestCase {
 // MARK: - Lane
 
 final class CameraLaneTests: XCTestCase {
-    private func scene(_ p: Project, activeAuxTrack: AuxiliaryTrack? = .camera) -> TimelineScene {
-        TimelineScene.build(project: p, track: nil, activeAuxTrack: activeAuxTrack)
+    private func scene(_ p: Project, visibleAuxTracks: Set<AuxiliaryTrack> = [.camera]) -> TimelineScene {
+        TimelineScene.build(project: p, track: nil, visibleAuxTracks: visibleAuxTracks)
     }
     private func viewport(_ s: TimelineScene) -> TimelineViewport { TimelineViewport(width: 1296, duration: s.duration) }
     private let laneY = TimelineMetrics.cameraY + TimelineMetrics.cameraH / 2
@@ -266,7 +266,7 @@ final class CameraLaneTests: XCTestCase {
         let none = scene(try cameraProject(withCamera: false))
         XCTAssertFalse(none.hasCamera)
         XCTAssertTrue(none.cameras.isEmpty)
-        XCTAssertNil(none.visibleAuxTrack)
+        XCTAssertTrue(none.orderedVisibleAuxTracks.isEmpty)
         XCTAssertEqual(none.height, TimelineMetrics.compactHeight, "no camera means the auxiliary lane stays collapsed")
         XCTAssertLessThanOrEqual(TimelineMetrics.cameraY + TimelineMetrics.cameraH, withCam.height)
         let v = viewport(none)

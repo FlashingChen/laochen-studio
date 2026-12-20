@@ -281,7 +281,7 @@ In `laochen apply`, `zoom.add` and `zoom.update` both accept `"origin": "auto" |
 
 ### 4. Masks (隐私打码: 默认模糊 / 可选马赛克)
 
-Anchored to source time and normalized screen coordinates (`--rect x,y,w,h` in `0...1`). Defaults to smooth frosted **`blur`** (with rounded corners, soft SDF feathering, and `0.22s` smooth fade-in/out); `mosaic` is optional. Applied in the Metal scene shader **before** zoom and 3D tilt, and active across `composed`, `cursor`, and `clean` layers. Overlapping masks are allowed. In the GUI timeline, the 3D Tilt / Mask / Camera auxiliary tracks are collapsed by default and toggled mutually exclusively (collapsed tracks still render and export normally).
+Anchored to source time and normalized screen coordinates (`--rect x,y,w,h` in `0...1`). Defaults to smooth frosted **`blur`** (with rounded corners, soft SDF feathering, and `0.22s` smooth fade-in/out); `mosaic` is optional. Applied in the Metal scene shader **before** zoom and 3D tilt, and active across `composed`, `cursor`, and `clean` layers. Overlapping masks are allowed. In the GUI timeline, the 3D Tilt / Mask / Camera auxiliary tracks are collapsed by default and multi-selectable via the **轨道** popover in the timeline toolbar (collapsed tracks still render and export normally).
 
 ```sh
 laochen mask list --project "$PROJ" --json

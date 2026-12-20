@@ -3,9 +3,11 @@ import Foundation
 import LaochenCore
 import LaochenRender
 
-/// Auxiliary timeline lanes that are collapsed by default and shown one at a time (mutually exclusive).
+/// Auxiliary timeline lanes that are collapsed by default and can be toggled on in any combination.
 enum AuxiliaryTrack: String, CaseIterable, Equatable, Sendable {
     case tilt, mask, camera
+
+    static let displayOrder: [AuxiliaryTrack] = [.tilt, .mask, .camera]
 }
 
 /// Row layout of the timeline view (points, y down). Matches the design: ruler, clips (with mixed wave strip),
@@ -178,23 +180,30 @@ struct TimelineScene: Equatable {
     /// The camera lane: only when the project has a camera source (the lane is absent otherwise).
     var hasCamera = false
     var cameras: [CameraItem] = []
-    /// Which auxiliary lane (3D tilt, mask, camera) is currently expanded. Nil means all 3 are collapsed.
-    var activeAuxTrack: AuxiliaryTrack? = nil
+    /// Which auxiliary lanes (3D tilt, mask, camera) are currently expanded. Empty by default (all 3 collapsed).
+    var visibleAuxTracks: Set<AuxiliaryTrack> = []
 
-    /// Effective expanded auxiliary track (hides camera when project has no camera source).
-    var visibleAuxTrack: AuxiliaryTrack? {
-        guard let active = activeAuxTrack else { return nil }
-        if active == .camera && !hasCamera { return nil }
-        return active
+    /// Effective expanded auxiliary tracks in fixed vertical order (Video/Audio + Zoom -> [Tilt] -> [Mask] -> [Camera]).
+    var orderedVisibleAuxTracks: [AuxiliaryTrack] {
+        AuxiliaryTrack.displayOrder.filter { track in
+            visibleAuxTracks.contains(track) && (track != .camera || hasCamera)
+        }
     }
-    var rowShift: Double { visibleAuxTrack != nil ? TimelineMetrics.auxRowExtra : 0 }
+
+    /// Dynamic top Y coordinate of an auxiliary track in view points, or nil when collapsed.
+    func auxRowY(for track: AuxiliaryTrack) -> Double? {
+        guard let idx = orderedVisibleAuxTracks.firstIndex(of: track) else { return nil }
+        return TimelineMetrics.auxY + Double(idx) * TimelineMetrics.auxRowExtra
+    }
+
+    var rowShift: Double { Double(orderedVisibleAuxTracks.count) * TimelineMetrics.auxRowExtra }
     var height: Double { TimelineMetrics.compactHeight + rowShift }
     /// The wave strip at the bottom of the video row (mic and system audio mixed into one waveform).
     static var waveRect: (y: Double, h: Double) {
         (TimelineMetrics.clipY + TimelineMetrics.filmH, TimelineMetrics.clipH - TimelineMetrics.filmH)
     }
 
-    static func build(project p: Project, track: CursorTrack?, activeAuxTrack: AuxiliaryTrack? = nil) -> TimelineScene {
+    static func build(project p: Project, track: CursorTrack?, visibleAuxTracks: Set<AuxiliaryTrack> = []) -> TimelineScene {
         let map = p.timeMap
         let clips = map.segments.map {
             ClipItem(id: $0.clipId, start: $0.timelineStart, end: $0.timelineEnd,
@@ -264,7 +273,7 @@ struct TimelineScene: Equatable {
             return CameraItem(id: c.id, pieces: spans.map { $0.timelineStart...$0.timelineEnd }, mode: c.mode)
         }
         return TimelineScene(duration: map.duration, clips: clips, cuts: cuts, zooms: zooms, tilts: tilts, masks: rawMasks, clicks: clicks, keys: keys,
-                             idle: idle, hasCamera: p.sources.camera != nil, cameras: cameras, activeAuxTrack: activeAuxTrack)
+                             idle: idle, hasCamera: p.sources.camera != nil, cameras: cameras, visibleAuxTracks: visibleAuxTracks)
     }
 
     // MARK: Hit testing
@@ -286,14 +295,15 @@ struct TimelineScene: Equatable {
             let t = v.time(forX: px)
             if t >= 0, t <= duration { return .zoomLane }
         }
-        if let aux = visibleAuxTrack, y >= TimelineMetrics.auxY - 3, y <= TimelineMetrics.auxY + TimelineMetrics.auxH + 3 {
+        for aux in orderedVisibleAuxTracks {
+            guard let rowY = auxRowY(for: aux), y >= rowY - 3, y <= rowY + TimelineMetrics.auxH + 3 else { continue }
             switch aux {
             case .mask:
                 // Check from top-most / later items first so clicking an overlapping mask picks a predictable one.
                 for m in masks.reversed() {
                     if m.rowCount > 1 {
-                        let subH = TimelineMetrics.maskH / Double(m.rowCount)
-                        let rowTop = TimelineMetrics.maskY + Double(m.row) * subH
+                        let subH = TimelineMetrics.auxH / Double(m.rowCount)
+                        let rowTop = rowY + Double(m.row) * subH
                         if y < rowTop - 1 || y > rowTop + subH + 1 { continue }
                     }
                     let a = v.x(m.start), b = v.x(m.end)

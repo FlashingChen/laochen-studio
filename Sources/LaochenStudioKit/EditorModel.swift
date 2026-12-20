@@ -247,7 +247,7 @@ final class EditorModel {
         if p.sources.camera == nil {
             selectedCameraId = nil
             cameraWindowSelected = false
-            if activeAuxTrack == .camera { activeAuxTrack = nil }
+            visibleAuxTracks.remove(.camera)
         }
         if let id = selection.clipId, !scene.clips.contains(where: { $0.id == id }) { selection.clipId = nil }
         if let r = selection.range, r.upperBound > scene.duration + 1e-6 { selection.range = nil }
@@ -360,17 +360,20 @@ final class EditorModel {
         committedProject.timeMap.source(forTimeline: playback.time)?.source ?? 0
     }
 
-    /// Which auxiliary timeline lane (3D tilt, mask, camera) is expanded. Nil by default (all 3 collapsed).
-    var activeAuxTrack: AuxiliaryTrack? = nil
-    /// Whether an auxiliary lane is currently visible on the timeline.
-    var hasVisibleAuxTrack: Bool {
-        guard let active = activeAuxTrack else { return false }
-        return active != .camera || hasCamera
+    /// Which auxiliary timeline lanes (3D tilt, mask, camera) are expanded. Empty by default (all 3 collapsed).
+    var visibleAuxTracks: Set<AuxiliaryTrack> = []
+    /// Effective expanded auxiliary track count (ignores camera when project has no camera source).
+    var visibleAuxTrackCount: Int {
+        AuxiliaryTrack.displayOrder.filter { visibleAuxTracks.contains($0) && ($0 != .camera || hasCamera) }.count
     }
-    /// Toggles an auxiliary lane exclusively: opening one collapses the others; clicking the open one collapses all.
+    /// Toggles a single auxiliary lane independently (multi-select).
     func toggleAuxTrack(_ track: AuxiliaryTrack) {
         if track == .camera && !hasCamera { return }
-        activeAuxTrack = (activeAuxTrack == track) ? nil : track
+        if visibleAuxTracks.contains(track) {
+            visibleAuxTracks.remove(track)
+        } else {
+            visibleAuxTracks.insert(track)
+        }
     }
     /// Timeline magnification, 1 = the whole timeline fits (`TimelineViewport.zoom`). The slider over the timeline
     /// writes it; pinching or Command-scrolling on the timeline reports back here.
@@ -467,7 +470,7 @@ final class EditorModel {
     func selectTilt(_ id: String?) {
         selectedTiltId = id
         guard let id, let t = committedProject.tiltSegments.first(where: { $0.id == id }) else { return }
-        activeAuxTrack = .tilt
+        visibleAuxTracks.insert(.tilt)
         tab = .tilt
         selectedZoomId = nil
         selectedMaskId = nil
@@ -580,7 +583,7 @@ final class EditorModel {
     func selectMask(_ id: String?) {
         selectedMaskId = id
         guard let id, let m = committedProject.masks.first(where: { $0.id == id }) else { return }
-        activeAuxTrack = .mask
+        visibleAuxTracks.insert(.mask)
         tab = .mask
         selectedZoomId = nil
         selectedTiltId = nil
@@ -654,7 +657,7 @@ final class EditorModel {
             selectedCameraId = nil
             return
         }
-        activeAuxTrack = .camera
+        visibleAuxTracks.insert(.camera)
         tab = .camera
         dropOtherSelections()
         cameraWindowSelected = false

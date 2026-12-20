@@ -78,7 +78,7 @@ final class TimelineTests: XCTestCase {
 
     func testHitTesting() throws {
         let p = try project()
-        let scene = TimelineScene.build(project: p, track: nil, activeAuxTrack: .tilt)
+        let scene = TimelineScene.build(project: p, track: nil, visibleAuxTracks: [.tilt])
         let v = viewport(scene)
         let z = scene.zooms[0]
         let zy = CGFloat(TimelineMetrics.zoomY + 10)
@@ -94,7 +94,7 @@ final class TimelineTests: XCTestCase {
         XCTAssertEqual(scene.hit(at: CGPoint(x: v.x(0.5), y: cy), viewport: v), .clip("c1"))
         XCTAssertEqual(scene.hit(at: CGPoint(x: v.x(0.5), y: 224), viewport: v), .empty)
 
-        let maskScene = TimelineScene.build(project: p, track: nil, activeAuxTrack: .mask)
+        let maskScene = TimelineScene.build(project: p, track: nil, visibleAuxTracks: [.mask])
         XCTAssertEqual(maskScene.hit(at: CGPoint(x: v.x(0.5), y: CGFloat(TimelineMetrics.auxY + 10)), viewport: v), .maskLane)
         let collapsed = TimelineScene.build(project: p, track: nil)
         XCTAssertEqual(collapsed.hit(at: CGPoint(x: v.x(0.5), y: CGFloat(TimelineMetrics.auxY + 10)), viewport: v), .empty)
@@ -270,7 +270,7 @@ final class TimelineTests: XCTestCase {
         XCTAssertEqual(collapsed.hit(at: CGPoint(x: vc.x(7), y: CGFloat(TimelineMetrics.zoomY + 10)), viewport: vc), .zoomLane)
         XCTAssertEqual(collapsed.hit(at: CGPoint(x: vc.x(10), y: CGFloat(TimelineMetrics.tiltY + 10)), viewport: vc), .empty)
 
-        let tiltScene = TimelineScene.build(project: p, track: nil, activeAuxTrack: .tilt)
+        let tiltScene = TimelineScene.build(project: p, track: nil, visibleAuxTracks: [.tilt])
         let vt = viewport(tiltScene)
         XCTAssertEqual(tiltScene.hit(at: CGPoint(x: vt.x(10), y: CGFloat(TimelineMetrics.tiltY + 10)), viewport: vt), .tiltLane)
     }

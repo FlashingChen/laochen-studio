@@ -88,26 +88,36 @@ final class MaskIPCTests: XCTestCase {
         XCTAssertEqual(p.masks.first { $0.id == "m2" }?.end, 15)
     }
 
-    func testExclusiveAuxTrackTogglesAndDynamicHeight() throws {
+    func testMultiSelectAuxTracksAndDynamicHeight() throws {
         var p = Project.make(name: "Aux", size: [1920, 1080], fps: 60, duration: 20)
         p.sources.camera = CameraSource(file: "camera.mov", size: [1280, 720], fps: 30)
+
+        // Default: all 3 collapsed
         let collapsed = TimelineScene.build(project: p, track: nil)
-        XCTAssertNil(collapsed.visibleAuxTrack)
+        XCTAssertTrue(collapsed.orderedVisibleAuxTracks.isEmpty)
         XCTAssertEqual(collapsed.height, TimelineMetrics.compactHeight)
 
-        let withTilt = TimelineScene.build(project: p, track: nil, activeAuxTrack: .tilt)
-        XCTAssertEqual(withTilt.visibleAuxTrack, .tilt)
+        // Single track: tilt
+        let withTilt = TimelineScene.build(project: p, track: nil, visibleAuxTracks: [.tilt])
+        XCTAssertEqual(withTilt.orderedVisibleAuxTracks, [.tilt])
+        XCTAssertEqual(withTilt.auxRowY(for: .tilt), TimelineMetrics.auxY)
+        XCTAssertNil(withTilt.auxRowY(for: .mask))
         XCTAssertEqual(withTilt.height, TimelineMetrics.compactHeight + TimelineMetrics.auxRowExtra)
 
-        let withMask = TimelineScene.build(project: p, track: nil, activeAuxTrack: .mask)
-        XCTAssertEqual(withMask.visibleAuxTrack, .mask)
-        XCTAssertEqual(withMask.height, TimelineMetrics.compactHeight + TimelineMetrics.auxRowExtra)
+        // Two tracks: tilt + mask shown simultaneously in fixed order
+        let withTiltAndMask = TimelineScene.build(project: p, track: nil, visibleAuxTracks: [.mask, .tilt])
+        XCTAssertEqual(withTiltAndMask.orderedVisibleAuxTracks, [.tilt, .mask])
+        XCTAssertEqual(withTiltAndMask.auxRowY(for: .tilt), TimelineMetrics.auxY)
+        XCTAssertEqual(withTiltAndMask.auxRowY(for: .mask), TimelineMetrics.auxY + TimelineMetrics.auxRowExtra)
+        XCTAssertEqual(withTiltAndMask.height, TimelineMetrics.compactHeight + 2 * TimelineMetrics.auxRowExtra)
 
-        let withCamera = TimelineScene.build(project: p, track: nil, activeAuxTrack: .camera)
-        XCTAssertEqual(withCamera.visibleAuxTrack, .camera)
-        XCTAssertEqual(withCamera.height, TimelineMetrics.compactHeight + TimelineMetrics.auxRowExtra)
+        // All 3 tracks open simultaneously
+        let withAll = TimelineScene.build(project: p, track: nil, visibleAuxTracks: [.camera, .mask, .tilt])
+        XCTAssertEqual(withAll.orderedVisibleAuxTracks, [.tilt, .mask, .camera])
+        XCTAssertEqual(withAll.auxRowY(for: .camera), TimelineMetrics.auxY + 2 * TimelineMetrics.auxRowExtra)
+        XCTAssertEqual(withAll.height, TimelineMetrics.compactHeight + 3 * TimelineMetrics.auxRowExtra)
 
-        // EditorModel exclusivity and toggle-off
+        // EditorModel multi-select toggling and unchecking
         let host = AppModel()
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("laochen-aux-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -115,13 +125,20 @@ final class MaskIPCTests: XCTestCase {
         let pkgURL = dir.appendingPathComponent("Aux.laochen")
         let session = try ProjectPackage.create(at: pkgURL, project: p)
         let editor = EditorModel(session: try host.open(path: session.url.path), host: host)
-        XCTAssertNil(editor.activeAuxTrack)
-        XCTAssertFalse(editor.hasVisibleAuxTrack)
+        XCTAssertTrue(editor.visibleAuxTracks.isEmpty)
+        XCTAssertEqual(editor.visibleAuxTrackCount, 0)
         editor.toggleAuxTrack(.tilt)
-        XCTAssertEqual(editor.activeAuxTrack, .tilt)
+        XCTAssertEqual(editor.visibleAuxTracks, [.tilt])
         editor.toggleAuxTrack(.mask)
-        XCTAssertEqual(editor.activeAuxTrack, .mask, "opening mask must close tilt")
+        XCTAssertEqual(editor.visibleAuxTracks, [.tilt, .mask], "opening mask keeps tilt open")
+        XCTAssertEqual(editor.visibleAuxTrackCount, 2)
+        editor.toggleAuxTrack(.camera)
+        XCTAssertEqual(editor.visibleAuxTracks, [.tilt, .mask, .camera])
+        XCTAssertEqual(editor.visibleAuxTrackCount, 3)
+        editor.toggleAuxTrack(.tilt)
+        XCTAssertEqual(editor.visibleAuxTracks, [.mask, .camera], "unchecking tilt keeps others open")
         editor.toggleAuxTrack(.mask)
-        XCTAssertNil(editor.activeAuxTrack, "clicking open track collapses all")
+        editor.toggleAuxTrack(.camera)
+        XCTAssertTrue(editor.visibleAuxTracks.isEmpty)
     }
 }

@@ -163,9 +163,12 @@ final class TimelineCanvasView: NSView {
     private var snapGuide: Double? { didSet { if snapGuide != oldValue { positionGuide() } } }
     /// The segment under the pointer: a little stronger, with its grips showing.
     private var hoverSegment: String? { didSet { if hoverSegment != oldValue { setNeedsDisplay(lanesRect) } } }
-    /// The zoom lane down to the active auxiliary lane: what hover feedback redraws (not the filmstrip or the waveforms).
+    /// The zoom lane down to the last visible auxiliary lane: what hover feedback redraws (not the filmstrip or the waveforms).
     private var lanesRect: CGRect {
-        let bottom = scene.visibleAuxTrack != nil ? TimelineMetrics.auxY + TimelineMetrics.auxH + 4 : TimelineMetrics.zoomY + TimelineMetrics.zoomH + 4
+        let count = scene.orderedVisibleAuxTracks.count
+        let bottom = count > 0
+            ? TimelineMetrics.auxY + Double(count - 1) * TimelineMetrics.auxRowExtra + TimelineMetrics.auxH + 4
+            : TimelineMetrics.zoomY + TimelineMetrics.zoomH + 4
         return CGRect(x: 0, y: TimelineMetrics.zoomY - 3, width: bounds.width, height: bottom - TimelineMetrics.zoomY + 3)
     }
     /// A camera, tilt or mask edge was pressed and then dragged (a plain press must not commit anything).
@@ -388,11 +391,12 @@ final class TimelineCanvasView: NSView {
         }
         drawLanes(ctx, v)
         drawZooms(ctx, v)
-        switch scene.visibleAuxTrack {
-        case .tilt: drawTilts(ctx, v)
-        case .mask: drawMasks(ctx, v)
-        case .camera: drawCameras(ctx, v)
-        case nil: break
+        for aux in scene.orderedVisibleAuxTracks {
+            switch aux {
+            case .tilt: drawTilts(ctx, v)
+            case .mask: drawMasks(ctx, v)
+            case .camera: drawCameras(ctx, v)
+            }
         }
         drawGhosts(ctx, v)
         drawMarkers(ctx, v)
@@ -531,8 +535,9 @@ final class TimelineCanvasView: NSView {
             ("film", "视频", nil, CGFloat(TimelineMetrics.clipY + TimelineMetrics.clipH / 2)),
             ("plus.magnifyingglass", "缩放", scene.zooms.count, CGFloat(TimelineMetrics.zoomY + TimelineMetrics.zoomH / 2)),
         ]
-        if let aux = scene.visibleAuxTrack {
-            let cy = CGFloat(TimelineMetrics.auxY + TimelineMetrics.auxH / 2)
+        for aux in scene.orderedVisibleAuxTracks {
+            guard let rowY = scene.auxRowY(for: aux) else { continue }
+            let cy = CGFloat(rowY + TimelineMetrics.auxH / 2)
             switch aux {
             case .tilt: rows.append(("cube", "3D 倾斜", scene.tilts.count, cy))
             case .mask: rows.append(("eye.slash", "打码", scene.masks.count, cy))
@@ -695,7 +700,11 @@ final class TimelineCanvasView: NSView {
         guard v.duration > 0 else { return }
         let x0 = CGFloat(v.x(0)), x1 = CGFloat(v.x(v.duration))
         var lanes = [(TimelineMetrics.zoomY, TimelineMetrics.zoomH)]
-        if scene.visibleAuxTrack != nil { lanes.append((TimelineMetrics.auxY, TimelineMetrics.auxH)) }
+        for aux in scene.orderedVisibleAuxTracks {
+            if let rowY = scene.auxRowY(for: aux) {
+                lanes.append((rowY, TimelineMetrics.auxH))
+            }
+        }
         ctx.setFillColor(Self.lane.cgColor)
         for (y, h) in lanes {
             ctx.addPath(roundedPath(CGRect(x: x0, y: CGFloat(y), width: x1 - x0, height: CGFloat(h)), radius: CGFloat(h) / 2))
@@ -756,7 +765,8 @@ final class TimelineCanvasView: NSView {
     }
 
     private func drawTilts(_ ctx: CGContext, _ v: TimelineViewport) {
-        let y = CGFloat(TimelineMetrics.tiltY), h = CGFloat(TimelineMetrics.tiltH)
+        guard let rowY = scene.auxRowY(for: .tilt) else { return }
+        let y = CGFloat(rowY), h = CGFloat(TimelineMetrics.auxH)
         for t in scene.tilts {
             let selected = t.id == selectedTiltId
             let hovered = !selected && t.id == hoverSegment
@@ -792,11 +802,12 @@ final class TimelineCanvasView: NSView {
     }
 
     private func drawMasks(_ ctx: CGContext, _ v: TimelineViewport) {
+        guard let rowY = scene.auxRowY(for: .mask) else { return }
         for m in scene.masks {
             let selected = m.id == selectedMaskId
             let hovered = !selected && m.id == hoverSegment
-            let subH = TimelineMetrics.maskH / Double(max(m.rowCount, 1))
-            let y = CGFloat(TimelineMetrics.maskY + Double(m.row) * subH + (m.rowCount > 1 ? 0.5 : 0))
+            let subH = TimelineMetrics.auxH / Double(max(m.rowCount, 1))
+            let y = CGFloat(rowY + Double(m.row) * subH + (m.rowCount > 1 ? 0.5 : 0))
             let h = CGFloat(max(subH - (m.rowCount > 1 ? 1.0 : 0), 8))
             for piece in m.pieces {
                 let x0 = CGFloat(v.x(piece.lowerBound)), x1 = CGFloat(v.x(piece.upperBound))
@@ -833,7 +844,8 @@ final class TimelineCanvasView: NSView {
 
     /// The camera lane: neutral segments (the accent is for the selected one), a dashed outline for hidden.
     private func drawCameras(_ ctx: CGContext, _ v: TimelineViewport) {
-        let y = CGFloat(TimelineMetrics.cameraY), h = CGFloat(TimelineMetrics.cameraH)
+        guard let rowY = scene.auxRowY(for: .camera) else { return }
+        let y = CGFloat(rowY), h = CGFloat(TimelineMetrics.auxH)
         for c in scene.cameras {
             let selected = c.id == selectedCameraId
             let hovered = !selected && c.id == hoverSegment
@@ -900,9 +912,9 @@ final class TimelineCanvasView: NSView {
     }
 
     private func drawGhosts(_ ctx: CGContext, _ v: TimelineViewport) {
-        if let g = ghostCamera { drawDraft(ctx, v, g, y: TimelineMetrics.cameraY, h: TimelineMetrics.cameraH) }
-        if let g = ghostMask { drawDraft(ctx, v, g, y: TimelineMetrics.maskY, h: TimelineMetrics.maskH, color: Self.mask) }
-        if let g = ghostTilt { drawDraft(ctx, v, g, y: TimelineMetrics.tiltY, h: TimelineMetrics.tiltH, color: Self.tilt) }
+        if let g = ghostCamera, let rowY = scene.auxRowY(for: .camera) { drawDraft(ctx, v, g, y: rowY, h: TimelineMetrics.auxH) }
+        if let g = ghostMask, let rowY = scene.auxRowY(for: .mask) { drawDraft(ctx, v, g, y: rowY, h: TimelineMetrics.auxH, color: Self.mask) }
+        if let g = ghostTilt, let rowY = scene.auxRowY(for: .tilt) { drawDraft(ctx, v, g, y: rowY, h: TimelineMetrics.auxH, color: Self.tilt) }
         if let g = ghostZoom { drawDraft(ctx, v, g, y: TimelineMetrics.zoomY, h: TimelineMetrics.zoomH) }
         if ghostZoom == nil, ghostTilt == nil, ghostMask == nil, ghostCamera == nil, let d = hoverDot {
             let cy: Double
@@ -914,15 +926,18 @@ final class TimelineCanvasView: NSView {
                 color = Self.accent
                 if case .pendingCreate = mode { pressed = true }
             case .tilt:
-                cy = TimelineMetrics.tiltY + TimelineMetrics.tiltH / 2
+                guard let rowY = scene.auxRowY(for: .tilt) else { return }
+                cy = rowY + TimelineMetrics.auxH / 2
                 color = Self.tilt
                 if case .pendingTiltCreate = mode { pressed = true }
             case .mask:
-                cy = TimelineMetrics.maskY + TimelineMetrics.maskH / 2
+                guard let rowY = scene.auxRowY(for: .mask) else { return }
+                cy = rowY + TimelineMetrics.auxH / 2
                 color = Self.mask
                 if case .pendingMaskCreate = mode { pressed = true }
             case .camera:
-                cy = TimelineMetrics.cameraY + TimelineMetrics.cameraH / 2
+                guard let rowY = scene.auxRowY(for: .camera) else { return }
+                cy = rowY + TimelineMetrics.auxH / 2
                 color = Self.accent
                 if case .pendingCameraCreate = mode { pressed = true }
             }
@@ -1404,7 +1419,7 @@ struct TimelineRepresentable: NSViewRepresentable {
 
     func updateNSView(_ v: TimelineCanvasView, context: Context) {
         var updatedScene = model.scene
-        updatedScene.activeAuxTrack = model.activeAuxTrack
+        updatedScene.visibleAuxTracks = model.visibleAuxTracks
         v.scene = updatedScene
         v.selection = model.selection
         v.selectedZoomId = model.selectedZoomId

@@ -13,8 +13,8 @@ final class RecordModel {
     enum Phase: Equatable { case idle, countdown(Int), starting, recording, paused, stopping }
 
     struct Problem: Equatable {
-        /// `input`: key events cannot be recorded (no Input Monitoring / Accessibility), so typing makes no zooms.
-        enum Kind: Equatable { case screen, microphone, camera, input, other }
+        /// `input`: key events cannot be recorded (no Input Monitoring / Accessibility); mouse/click auto-zoom still works.
+        enum Kind: Equatable { case screen, microphone, camera, input, accessibility, other }
         var kind: Kind
         var message: String
 
@@ -25,6 +25,7 @@ final class RecordModel {
             case .microphone: URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")
             case .camera: URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Camera")
             case .input: URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent")
+            case .accessibility: URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
             case .other: nil
             }
         }
@@ -32,7 +33,7 @@ final class RecordModel {
         /// True for macOS TCC list-based permissions where users can drag the `.app` directly into System Settings.
         var supportsAppDrop: Bool {
             switch kind {
-            case .screen, .input: true
+            case .screen, .input, .accessibility: true
             case .microphone, .camera, .other: false
             }
         }
@@ -247,7 +248,7 @@ final class RecordModel {
             if let h = hoveredWindow, !windows.contains(where: { $0.id == h }) { hoveredWindow = nil }
             if case .screen? = problem?.kind { problem = nil }
             if problem == nil, !inputNoticeDismissed, !PermissionStatus.current().canTapEvents {
-                problem = Problem(kind: .input, message: "无法记录按键输入，因此不会自动生成缩放。请授予输入监控权限，然后退出并重新打开应用。")
+                problem = Problem(kind: .input, message: "未授予输入监控权限时仅无法记录按键输入，鼠标移动、点击及基于点击的自动缩放仍正常工作。如需记录按键，请授予输入监控或辅助功能权限，然后退出并重新打开应用。")
             }
             onTargetsUpdated?()
         } catch let e as LaochenError {
@@ -260,7 +261,8 @@ final class RecordModel {
     static func problem(from e: LaochenError) -> Problem {
         if e.code == .permissionDenied {
             let kind: Problem.Kind = e.message.localizedCaseInsensitiveContains("camera") ? .camera
-                : e.message.localizedCaseInsensitiveContains("microphone") ? .microphone : .screen
+                : e.message.localizedCaseInsensitiveContains("microphone") ? .microphone
+                : e.message.localizedCaseInsensitiveContains("accessibility") ? .accessibility : .screen
             return Problem(kind: kind, message: e.message)
         }
         return Problem(kind: .other, message: e.message)

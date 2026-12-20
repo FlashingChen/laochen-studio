@@ -374,6 +374,10 @@ final class PanelLogicTests: XCTestCase {
 
         let input = RecordModel.Problem(kind: .input, message: "input")
         XCTAssertTrue(input.supportsAppDrop)
+        let accessibility = RecordModel.problem(from: LaochenError(.permissionDenied, "Accessibility permission is required for `laochen act`."))
+        XCTAssertEqual(accessibility.kind, .accessibility)
+        XCTAssertTrue(accessibility.settingsURL!.absoluteString.contains("Privacy_Accessibility"))
+        XCTAssertTrue(accessibility.supportsAppDrop)
         XCTAssertFalse(RecordModel.Problem(kind: .camera, message: "cam").supportsAppDrop)
         XCTAssertFalse(RecordModel.Problem(kind: .other, message: "err").supportsAppDrop)
     }
@@ -402,6 +406,9 @@ final class PanelLogicTests: XCTestCase {
         XCTAssertGreaterThan(screenH, micH)
 
         rm.setSnapshotProblem(.init(kind: .input, message: "input denied"))
+        XCTAssertEqual(rm.hudPanelHeight(), screenH)
+
+        rm.setSnapshotProblem(.init(kind: .accessibility, message: "accessibility denied"))
         XCTAssertEqual(rm.hudPanelHeight(), screenH)
 
         rm.dismissProblem()

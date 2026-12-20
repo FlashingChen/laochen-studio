@@ -38,7 +38,7 @@ public enum ActionRunner {
             throw LaochenError(
                 .permissionDenied,
                 "Accessibility permission is required for `laochen act`.",
-                hint: "Enable LaochenStudio.app in System Settings -> Privacy & Security -> Accessibility, then retry."
+                hint: "Open \(PermissionPane.accessibility) and enable \(PermissionPane.appPath), then retry."
             )
         }
 

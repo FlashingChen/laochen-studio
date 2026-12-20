@@ -154,4 +154,112 @@ final class SessionGUITests: XCTestCase {
         XCTAssertEqual(m.tabBeforeAgent, .style)
         m.shutdown()
     }
+
+    func testSidebarDefaultsAndContextualReturn() throws {
+        let s = try makeSession(duration: 20)
+        _ = try s.apply(label: "t", ops: try ops(#"[{"op":"zoom.add","start":2,"end":5,"at":[0.5,0.5],"scale":2,"origin":"auto"},{"op":"tilt.add","time":8,"rotateX":5,"rotateY":0}]"#),
+                        dryRun: false, author: .user)
+        let m = EditorModel(session: s, host: AppModel())
+        XCTAssertEqual(m.tab, .style)
+        XCTAssertEqual(m.tabBeforeAgent, .style)
+        XCTAssertEqual(m.lastPersistentTab, .style)
+        XCTAssertEqual(SidebarTab.style.symbol, "photo.on.rectangle")
+
+        let zid = s.project.zoomSegments[0].id
+        let tid = s.project.tiltKeyframes[0].id
+
+        // Persistent tab is remembered across contextual zoom and tilt panels.
+        m.tab = .audio
+        XCTAssertEqual(m.lastPersistentTab, .audio)
+
+        m.selectZoom(zid)
+        XCTAssertEqual(m.tab, .zoom)
+        m.clearSelection()
+        XCTAssertEqual(m.tab, .audio)
+
+        m.selectTilt(tid)
+        XCTAssertEqual(m.tab, .tilt)
+        m.selectedTiltId = nil
+        XCTAssertEqual(m.tab, .audio)
+
+        m.tab = .style
+        m.selectZoom(zid)
+        XCTAssertEqual(m.tab, .zoom)
+        m.selectedZoomId = nil
+        XCTAssertEqual(m.tab, .style)
+
+        // Switching zoom origin and dragging center to manual mode.
+        XCTAssertTrue(m.commit("缩放定位", EditorOps.zoomOrigin(zid, .manual)))
+        XCTAssertEqual(s.project.zoomSegments[0].origin, .manual)
+        XCTAssertTrue(m.commit("缩放定位", EditorOps.zoomOrigin(zid, .auto)))
+        XCTAssertEqual(s.project.zoomSegments[0].origin, .auto)
+
+        m.dragChange(EditorOps.zoomCenter(zid, [0.3, 0.4], manual: true))
+        XCTAssertEqual(s.displayProject.zoomSegments[0].origin, .manual)
+        XCTAssertEqual(s.displayProject.zoomSegments[0].center, [0.3, 0.4])
+        m.dragEnd("缩放位置", EditorOps.zoomCenter(zid, [0.35, 0.45], manual: true))
+        XCTAssertEqual(s.project.zoomSegments[0].origin, .manual)
+        XCTAssertEqual(s.project.zoomSegments[0].center, [0.35, 0.45])
+
+        // Cursor position lookup for auto-follow preview.
+        let track = CursorTrack(events: [
+            CursorEvent(t: 1.0, type: .move, x: 100, y: 100, nx: 0.1, ny: 0.2),
+            CursorEvent(t: 3.0, type: .click, x: 500, y: 400, nx: 0.5, ny: 0.4, state: "down"),
+            CursorEvent(t: 4.5, type: .move, x: 800, y: 600, nx: 0.8, ny: 0.6),
+        ])
+        XCTAssertEqual(EditorOps.cursorPosition(in: track, at: 3.5, earliest: 1.5), [0.5, 0.4])
+        XCTAssertNil(EditorOps.cursorPosition(in: track, at: 0.5))
+        XCTAssertNil(EditorOps.cursorPosition(in: track, at: 3.5, earliest: 3.2))
+
+        m.shutdown()
+    }
+
+    func testTrimLeftAndRightOnEditorModel() throws {
+        let s = try makeSession(duration: 20)
+        let m = EditorModel(session: s, host: AppModel())
+        defer { m.shutdown() }
+
+        // Split into two clips at 10s (1 undo step).
+        m.seek(to: 10)
+        m.split()
+        XCTAssertEqual(s.project.timeline.clips.count, 2)
+        XCTAssertEqual(s.edit.history.undo.count, 1)
+
+        // trimLeft at 13s: deletes 10...13, duration becomes 17s, playhead lands at 10s.
+        m.seek(to: 13)
+        m.trimLeft()
+        XCTAssertEqual(s.project.timelineDuration, 17, accuracy: 1e-6)
+        XCTAssertEqual(m.playback.time, 10, accuracy: 1e-6)
+        XCTAssertEqual(s.edit.history.undo.count, 2)
+        XCTAssertEqual(s.edit.history.undo.first?.label, "切除左侧")
+
+        // Undo restores the full clip in 1 step.
+        m.undo()
+        XCTAssertEqual(s.project.timelineDuration, 20, accuracy: 1e-6)
+        XCTAssertEqual(s.edit.history.undo.count, 1)
+
+        // trimRight at 7s: deletes 7...10, duration becomes 17s, playhead stays at 7s.
+        m.seek(to: 7)
+        m.trimRight()
+        XCTAssertEqual(s.project.timelineDuration, 17, accuracy: 1e-6)
+        XCTAssertEqual(m.playback.time, 7, accuracy: 1e-6)
+        XCTAssertEqual(s.edit.history.undo.count, 2)
+        XCTAssertEqual(s.edit.history.undo.first?.label, "切除右侧")
+
+        // Undo restores the full clip in 1 step.
+        m.undo()
+        XCTAssertEqual(s.project.timelineDuration, 20, accuracy: 1e-6)
+        XCTAssertEqual(s.edit.history.undo.count, 1)
+
+        // No-op when playhead is at start / end of clip.
+        m.seek(to: 0)
+        m.trimLeft()
+        XCTAssertEqual(s.project.timelineDuration, 20, accuracy: 1e-6)
+        XCTAssertEqual(s.edit.history.undo.count, 1)
+
+        m.seek(to: 20)
+        m.trimRight()
+        XCTAssertEqual(s.project.timelineDuration, 20, accuracy: 1e-6)
+        XCTAssertEqual(s.edit.history.undo.count, 1)
+    }
 }

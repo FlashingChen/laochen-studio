@@ -27,6 +27,18 @@ public struct WindowTarget: Codable, Equatable, Sendable {
     public var frame: [Double]
     public var onScreen: Bool
     public var display: UInt32?
+
+    public init(id: UInt32, title: String? = nil, app: String? = nil, bundleId: String? = nil, pid: Int32? = nil,
+                frame: [Double], onScreen: Bool, display: UInt32? = nil) {
+        self.id = id
+        self.title = title
+        self.app = app
+        self.bundleId = bundleId
+        self.pid = pid
+        self.frame = frame
+        self.onScreen = onScreen
+        self.display = display
+    }
 }
 
 public struct MicrophoneTarget: Codable, Equatable, Sendable {
@@ -73,7 +85,7 @@ public enum CaptureTargets {
         let content = try await shareableContent()
         let displays = content.displays.map(displayTarget).sorted { $0.id < $1.id }
         let myPID = ProcessInfo.processInfo.processIdentifier
-        let windows: [WindowTarget] = content.windows.compactMap { w in
+        let rawWindows: [WindowTarget] = content.windows.compactMap { w in
             guard w.windowLayer == 0, w.frame.width >= 40, w.frame.height >= 40,
                   w.owningApplication?.processID != myPID else { return nil }
             let center = CGPoint(x: w.frame.midX, y: w.frame.midY)
@@ -81,8 +93,34 @@ public enum CaptureTargets {
             return WindowTarget(id: w.windowID, title: w.title, app: w.owningApplication?.applicationName,
                                 bundleId: w.owningApplication?.bundleIdentifier, pid: w.owningApplication?.processID,
                                 frame: rectArray(w.frame), onScreen: w.isOnScreen, display: display?.displayID)
-        }.sorted { ($0.app ?? "", $0.title ?? "", $0.id) < ($1.app ?? "", $1.title ?? "", $1.id) }
+        }
+        // Preserve front-to-back stacking order so visual window hit-testing picks the topmost window under the pointer.
+        let windows = sortFrontToBack(rawWindows, zOrder: windowZOrder())
         return TargetListing(displays: displays, windows: windows, microphones: microphones(), cameras: CameraDevices.list())
+    }
+
+    /// Sorts windows from frontmost to backmost using a `windowID -> zIndex` map (smaller index = closer to front).
+    public static func sortFrontToBack(_ windows: [WindowTarget], zOrder: [UInt32: Int]) -> [WindowTarget] {
+        windows.sorted { a, b in
+            let za = zOrder[a.id] ?? Int.max
+            let zb = zOrder[b.id] ?? Int.max
+            if za != zb { return za < zb }
+            return (a.app ?? "", a.title ?? "", a.id) < (b.app ?? "", b.title ?? "", b.id)
+        }
+    }
+
+    private static func windowZOrder() -> [UInt32: Int] {
+        guard let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
+            return [:]
+        }
+        var order: [UInt32: Int] = [:]
+        order.reserveCapacity(info.count)
+        for (index, entry) in info.enumerated() {
+            if let num = entry[kCGWindowNumber as String] as? NSNumber {
+                order[num.uint32Value] = index
+            }
+        }
+        return order
     }
 
     public static func microphones() -> [MicrophoneTarget] {

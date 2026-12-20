@@ -314,13 +314,68 @@ final class TwoAspectTests: XCTestCase {
         XCTAssertEqual(OutputSizing.canvas(aspect: .standard, shortSide: 1440), CanvasSize(width: 1920, height: 1440))
         XCTAssertEqual(OutputSizing.canvas(aspect: .portrait, shortSide: 1440), CanvasSize(width: 1440, height: 1920))
         XCTAssertEqual(OutputSizing.canvas(aspect: .standard, shortSide: 2160), CanvasSize(width: 2880, height: 2160))
-        XCTAssertEqual(AspectRatio.allCases.map(\.rawValue), ["16:9", "4:3", "1:1", "3:4", "9:16"])
+        XCTAssertEqual(AspectRatio.allCases.map(\.rawValue), ["source", "16:9", "4:3", "1:1", "3:4", "9:16"])
+        XCTAssertEqual(AspectRatio.source.displayName, "原比例")
+        XCTAssertEqual(AspectRatio.widescreen.displayName, "16:9")
+        XCTAssertEqual(AspectRatio.portrait.displayName, "3:4")
         XCTAssertEqual(try AspectRatio.parse(" 4:3 "), .standard)
+        XCTAssertEqual(try AspectRatio.parse(" source "), .source)
         XCTAssertEqual(AspectRatio.nearest(width: 1440, height: 1080), .standard)
         XCTAssertEqual(AspectRatio.nearest(width: 1080, height: 1440), .portrait)
+        XCTAssertNotEqual(AspectRatio.nearest(width: 3024, height: 1964), .source)
+        XCTAssertNotEqual(AspectRatio.nearest(width: 1662, height: 1080), .source)
         let d = ExportSettings(codec: "hevc", aspect: "16:9", resolution: [1920, 1080], fps: 60)
         XCTAssertEqual(try OutputSizing.resolve(aspect: "4:3", resolution: nil, defaults: d), CanvasSize(width: 1440, height: 1080))
         XCTAssertEqual(try OutputSizing.resolve(aspect: "3:4", resolution: "1440p", defaults: d), CanvasSize(width: 1440, height: 1920))
+    }
+
+    func testSourceAspectSizingAndPlan() throws {
+        // 3024x1964 (~1.5397) scaled to shortSide 1080 -> 1662x1080 (even).
+        let c = OutputSizing.canvas(aspect: .source, shortSide: 1080, sourceSize: [3024, 1964])
+        XCTAssertEqual(c, CanvasSize(width: 1662, height: 1080))
+        XCTAssertEqual(c.width % 2, 0)
+        XCTAssertEqual(c.height % 2, 0)
+        XCTAssertEqual(Double(c.width) / Double(c.height), 3024.0 / 1964.0, accuracy: 0.002)
+
+        // Portrait source scaled to shortSide 1080 -> 1080x1662.
+        XCTAssertEqual(OutputSizing.canvas(aspect: .source, shortSide: 1080, sourceSize: [1964, 3024]),
+                       CanvasSize(width: 1080, height: 1662))
+
+        // Nil / invalid sourceSize falls back to 16:9.
+        XCTAssertEqual(OutputSizing.canvas(aspect: .source, shortSide: 1080, sourceSize: nil),
+                       CanvasSize(width: 1920, height: 1080))
+        XCTAssertEqual(OutputSizing.canvas(aspect: .source, shortSide: 1080, sourceSize: [0, 1080]),
+                       CanvasSize(width: 1920, height: 1080))
+        XCTAssertEqual(AspectRatio.source.ratio(sourceSize: [3024, 1964]), 3024.0 / 1964.0, accuracy: 1e-9)
+        XCTAssertEqual(AspectRatio.source.ratio(sourceSize: nil), 16.0 / 9.0, accuracy: 1e-9)
+        XCTAssertEqual(AspectRatio.standard.ratio(sourceSize: [3024, 1964]), 4.0 / 3.0, accuracy: 1e-9)
+
+        // OutputSizing.resolve with sourceSize (including stale stored resolution).
+        let stale = ExportSettings(codec: "hevc", aspect: "source", resolution: [1920, 1080], fps: 60)
+        XCTAssertEqual(try OutputSizing.resolve(aspect: nil, resolution: nil, defaults: stale, sourceSize: [3024, 1964]),
+                       CanvasSize(width: 1662, height: 1080))
+        XCTAssertEqual(try OutputSizing.resolve(aspect: "source", resolution: "1440p", defaults: stale, sourceSize: [3024, 1964]),
+                       CanvasSize(width: 2218, height: 1440))
+        XCTAssertEqual(try OutputSizing.resolve(aspect: "source", resolution: nil, width: 1280, defaults: stale, sourceSize: [3024, 1964]),
+                       CanvasSize(width: 1280, height: 832))
+        XCTAssertEqual(try OutputSizing.resolve(aspect: "source", resolution: "1662x1080", defaults: stale, sourceSize: [3024, 1964]),
+                       CanvasSize(width: 1662, height: 1080))
+        XCTAssertThrowsCode(try OutputSizing.resolve(aspect: "source", resolution: "1920x1080", defaults: stale, sourceSize: [3024, 1964]), .invalidValue)
+
+        // ExportPlan.resolve uses project.sources.screen.size and sorts .source first.
+        let p = Project.make(name: "MacBook", size: [3024, 1964], fps: 60, duration: 10)
+        let out = URL(fileURLWithPath: "/tmp/x/demo.mp4")
+        let single = try ExportPlan.resolve(project: p, output: out, codec: nil, aspect: "source", aspects: nil,
+                                            resolution: nil, fps: nil, range: nil)
+        XCTAssertEqual(single.items.map(\.aspect), ["source"])
+        XCTAssertEqual(single.items.map(\.output.lastPathComponent), ["demo.mp4"])
+        XCTAssertEqual(single.items[0].canvas, CanvasSize(width: 1662, height: 1080))
+
+        let multi = try ExportPlan.resolve(project: p, output: out, codec: nil, aspect: nil, aspects: ["3:4", "source"],
+                                           resolution: nil, fps: nil, range: nil)
+        XCTAssertEqual(multi.items.map(\.aspect), ["source", "3:4"])
+        XCTAssertEqual(multi.items.map(\.output.lastPathComponent), ["demo-source.mp4", "demo-3x4.mp4"])
+        XCTAssertEqual(multi.items.map(\.canvas), [CanvasSize(width: 1662, height: 1080), CanvasSize(width: 1080, height: 1440)])
     }
 
     func testStyleUnitFollowsTheShortSide() {

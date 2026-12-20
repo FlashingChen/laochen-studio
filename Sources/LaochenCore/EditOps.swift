@@ -76,12 +76,14 @@ public struct ZoomUpdateOp: OpPayload {
     public var at: [Double]?
     public var scale: Double?
     public var ease: Ease?
+    public var origin: ZoomOrigin?
     public var source: Bool?
     static let opName = "zoom.update"
-    static let keys: Set<String> = ["id", "start", "end", "at", "scale", "ease", "source"]
+    static let keys: Set<String> = ["id", "start", "end", "at", "scale", "ease", "origin", "source"]
     public init(id: String, start: Double? = nil, end: Double? = nil, at: [Double]? = nil,
-                scale: Double? = nil, ease: Ease? = nil, source: Bool? = nil) {
-        self.id = id; self.start = start; self.end = end; self.at = at; self.scale = scale; self.ease = ease; self.source = source
+                scale: Double? = nil, ease: Ease? = nil, origin: ZoomOrigin? = nil, source: Bool? = nil) {
+        self.id = id; self.start = start; self.end = end; self.at = at; self.scale = scale; self.ease = ease
+        self.origin = origin; self.source = source
     }
 }
 
@@ -178,12 +180,16 @@ public struct CameraSetOp: OpPayload {
     public var reset: Bool?
     public var mirror: Bool?
     public var roundness: Double?
+    public var border: Bool?
+    public var shrinkOnZoom: Bool?
     static let opName = "camera.set"
-    static let keys: Set<String> = ["aspect", "center", "size", "focus", "reset", "mirror", "roundness"]
+    static let keys: Set<String> = ["aspect", "center", "size", "focus", "reset", "mirror", "roundness", "border", "shrinkOnZoom"]
     public init(aspect: String? = nil, center: [Double]? = nil, size: Double? = nil, focus: [Double]? = nil,
-                reset: Bool? = nil, mirror: Bool? = nil, roundness: Double? = nil) {
+                reset: Bool? = nil, mirror: Bool? = nil, roundness: Double? = nil, border: Bool? = nil,
+                shrinkOnZoom: Bool? = nil) {
         self.aspect = aspect; self.center = center; self.size = size; self.focus = focus
         self.reset = reset; self.mirror = mirror; self.roundness = roundness
+        self.border = border; self.shrinkOnZoom = shrinkOnZoom
     }
 }
 

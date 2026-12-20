@@ -74,3 +74,30 @@ struct RecordingDefaults: Codable, Equatable {
         RecordingDefaults.load(defaults).updated(from: project).save(defaults)
     }
 }
+
+/// Persisted user choices from the Record HUD, restored whenever the HUD reopens.
+/// Respects `RecordingDefaults.remembering` so snapshot renders never overwrite user settings.
+struct RecordHUDPrefs: Codable, Equatable {
+    var mic: Bool = false
+    var systemAudio: Bool = false
+    var camera: Bool = false
+    var cameraID: String? = nil
+    var source: Int = RecordModel.Source.display.rawValue
+
+    static let key = "RecordHUDPrefs.v1"
+
+    static func load(_ defaults: UserDefaults = .standard) -> RecordHUDPrefs {
+        guard let data = defaults.data(forKey: key),
+              let value = try? JSONDecoder().decode(RecordHUDPrefs.self, from: data) else {
+            return RecordHUDPrefs()
+        }
+        return value
+    }
+
+    func save(_ defaults: UserDefaults = .standard) {
+        guard RecordingDefaults.remembering else { return }
+        if let data = try? JSONEncoder().encode(self) {
+            defaults.set(data, forKey: Self.key)
+        }
+    }
+}

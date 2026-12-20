@@ -2,11 +2,12 @@ import AppKit
 import LaochenCapture
 import SwiftUI
 
-/// The floating record capsule: idle (source, audio, Record), countdown, and the compact recording pill.
+/// The floating record capsule: idle (close, source, audio, Record), countdown, and the compact recording pill.
 struct RecordHUD: View {
     @Bindable var model: RecordModel
+    var onClose: (() -> Void)? = nil
 
-    static let idleWidth: CGFloat = 520
+    static let idleWidth: CGFloat = 536
 
     private var size: CGSize {
         switch model.phase {
@@ -19,12 +20,11 @@ struct RecordHUD: View {
     var body: some View {
         VStack(spacing: 12) {
             if let p = model.problem { problemCapsule(p).transition(.scale(scale: 0.7).combined(with: .opacity)) }
-            if model.phase == .idle, model.source == .window { windowList.transition(.scale(scale: 0.85, anchor: .bottom).combined(with: .opacity)) }
-            if model.phase == .idle, model.camera, model.cameras.count > 1 {
-                cameraList.transition(.opacity.combined(with: .offset(y: 6)))
+            if model.phase == .idle, model.source == .window {
+                selectedWindowPill.transition(.scale(scale: 0.9, anchor: .bottom).combined(with: .opacity))
             }
-            if model.phase == .idle, model.source == .display, model.displays.count > 1 {
-                displayList.transition(.opacity.combined(with: .offset(y: 6)))
+            if model.phase == .idle, model.cameraDrawerOpen {
+                cameraDrawer.transition(.scale(scale: 0.94, anchor: .bottom).combined(with: .opacity))
             }
             ZStack {
                 idleLayer.frame(width: Self.idleWidth, height: 56).opacity(model.phase == .idle ? 1 : 0).scaleEffect(model.phase == .idle ? 1 : 0.85)
@@ -40,8 +40,11 @@ struct RecordHUD: View {
         .animation(Motion.spring, value: model.source)
         .animation(Motion.spring, value: model.problem)
         .animation(Motion.spring, value: model.camera)
+        .animation(Motion.spring, value: model.cameraLive)
+        .animation(Motion.spring, value: model.cameraDrawerOpen)
+        .animation(Motion.spring, value: model.cameras.count)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-        .padding(.bottom, 30)
+        .padding(.bottom, 16)
     }
 
     private var isCount: Bool { if case .countdown = model.phase { true } else { model.phase == .starting } }
@@ -50,7 +53,10 @@ struct RecordHUD: View {
     // MARK: Idle
 
     private var idleLayer: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
+            IconButton(symbol: "xmark", label: "关闭", size: 28, tint: Palette.muted) {
+                onClose?()
+            }
             CapsuleSegmented(items: [
                 SegItem(id: RecordModel.Source.display, title: nil, symbol: "display", accessibility: "显示器"),
                 SegItem(id: RecordModel.Source.window, title: nil, symbol: "macwindow", accessibility: "窗口"),
@@ -60,7 +66,7 @@ struct RecordHUD: View {
             HStack(spacing: 8) {
                 audioToggle(symbol: "mic", label: "麦克风", on: model.mic, level: model.micLevel) { model.mic.toggle() }
                 audioToggle(symbol: "speaker.wave.2", label: "系统声音", on: model.systemAudio, level: nil) { model.systemAudio.toggle() }
-                audioToggle(symbol: model.camera ? "video.fill" : "video", label: "摄像头", on: model.camera, level: nil, bars: false) { model.camera.toggle() }
+                cameraToggle
             }
             Button { model.record() } label: {
                 HStack(spacing: 8) {
@@ -75,7 +81,7 @@ struct RecordHUD: View {
             .disabled(!model.canRecord)
             .accessibilityLabel("录制")
         }
-        .padding(.horizontal, 14)
+        .padding(.leading, 10).padding(.trailing, 12)
     }
 
     private func audioToggle(symbol: String, label: String, on: Bool, level: Double?, bars: Bool = true,
@@ -102,6 +108,196 @@ struct RecordHUD: View {
         .accessibilityLabel(label)
         .accessibilityValue(on ? "开启" : "关闭")
         .accessibilityAddTraits(.isButton)
+    }
+
+    private var activeCameraID: String? {
+        model.cameraID ?? model.cameras.first(where: \.isDefault)?.id
+    }
+
+    /// Split camera pill: left toggles the camera on/off; right chevron always opens/closes the full-frame preview drawer.
+    private var cameraToggle: some View {
+        let filled = model.camera || model.cameraDrawerOpen
+        return HStack(spacing: 0) {
+            Button { model.camera.toggle() } label: {
+                Image(systemName: model.camera ? "video.fill" : "video")
+                    .font(.system(size: 14))
+                    .foregroundStyle(model.camera ? Palette.ink : Palette.muted)
+                    .frame(width: 40, height: 36)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(PressScale(scale: 0.96))
+            .accessibilityLabel("摄像头")
+            .accessibilityValue(model.camera ? "开启" : "关闭")
+            .accessibilityAddTraits(.isButton)
+
+            Rectangle()
+                .fill(Palette.ink.opacity(filled ? 0.14 : 0.08))
+                .frame(width: 1, height: 18)
+
+            Button {
+                withAnimation(Motion.spring) {
+                    model.toggleCameraDrawer()
+                }
+            } label: {
+                Image(systemName: "chevron.up")
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundStyle(model.cameraDrawerOpen ? Palette.accent : (model.camera ? Palette.ink : Palette.muted))
+                    .rotationEffect(.degrees(model.cameraDrawerOpen ? 180 : 0))
+                    .frame(width: 20, height: 36)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(PressScale(scale: 0.94))
+            .accessibilityLabel(model.cameraDrawerOpen ? "收起摄像头预览" : "展开摄像头预览")
+        }
+        .frame(width: 61, height: 36)
+        .background(RoundedRectangle(cornerRadius: Radius.control + 1, style: .continuous).fill(filled ? Palette.ink.opacity(0.1) : Palette.ink.opacity(0.04)))
+        .clipShape(RoundedRectangle(cornerRadius: Radius.control + 1, style: .continuous))
+    }
+
+    // MARK: Full-frame camera preview drawer
+
+    private var cameraDrawer: some View {
+        let showLiveBadge = model.cameraLive || (model.isCameraSnapshot && model.camera)
+        let activeCamera = model.cameras.first(where: { $0.id == activeCameraID })
+        let listRows = min(max(model.cameras.count, 0), 3)
+        let listHeight = CGFloat(listRows) * 30 + CGFloat(max(0, listRows - 1)) * 2
+
+        return VStack(spacing: 0) {
+            HStack(spacing: 6) {
+                if showLiveBadge {
+                    Circle()
+                        .fill(Palette.ok)
+                        .frame(width: 7, height: 7)
+                }
+                Text("摄像头预览")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(Palette.ink)
+                Spacer()
+                if model.camera, let fmt = activeCamera?.format, !fmt.isEmpty {
+                    Text(verbatim: fmt)
+                        .font(.system(size: 10.5, weight: .medium))
+                        .monospacedDigit()
+                        .foregroundStyle(Palette.muted)
+                }
+                IconButton(symbol: "xmark", label: "收起摄像头预览", size: 24, tint: Palette.muted) {
+                    withAnimation(Motion.spring) {
+                        model.cameraDrawerOpen = false
+                    }
+                }
+            }
+            .frame(height: 24)
+
+            Spacer().frame(height: 10)
+
+            ZStack {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Color(hex: 0x141416))
+
+                if model.isCameraSnapshot && model.camera {
+                    CameraPreviewBubble.placeholderView
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .clipped()
+                } else if model.camera && model.cameraLive {
+                    LiveCameraView(
+                        isLive: model.cameraLive,
+                        deviceID: activeCameraID,
+                        videoGravity: .resizeAspect,
+                        backgroundColor: NSColor(white: 0.08, alpha: 1)
+                    )
+                } else if model.camera {
+                    VStack(spacing: 8) {
+                        ProgressView()
+                            .controlSize(.small)
+                            .colorScheme(.dark)
+                        Text("正在开启摄像头…")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.75))
+                    }
+                } else {
+                    VStack(spacing: 10) {
+                        Image(systemName: "video.slash")
+                            .font(.system(size: 20, weight: .regular))
+                            .foregroundStyle(.white.opacity(0.55))
+                        Text(model.cameras.isEmpty ? "未检测到摄像头" : "摄像头已关闭")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.75))
+                        if !model.cameras.isEmpty {
+                            PillButton(title: "开启摄像头", symbol: "video.fill", prominent: true) {
+                                model.camera = true
+                            }
+                        }
+                    }
+                }
+
+                if showLiveBadge {
+                    VStack {
+                        Spacer()
+                        HStack {
+                            Text("完整画面")
+                                .font(.system(size: 10.5, weight: .medium))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 8)
+                                .frame(height: 20)
+                                .background(Capsule().fill(.black.opacity(0.5)))
+                            Spacer()
+                        }
+                        .padding(8)
+                    }
+                    .allowsHitTesting(false)
+                }
+            }
+            .frame(width: 316, height: 178)
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Palette.ink.opacity(0.08), lineWidth: 1))
+
+            if !model.cameras.isEmpty {
+                Spacer().frame(height: 8)
+                ScrollView {
+                    VStack(spacing: 2) {
+                        ForEach(model.cameras, id: \.id) { c in
+                            let isActive = c.id == activeCameraID
+                            Button {
+                                model.cameraID = c.id
+                                if !model.camera { model.camera = true }
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Image(systemName: isActive && model.camera ? "video.fill" : "video")
+                                        .font(.system(size: 12))
+                                        .foregroundStyle(isActive ? Palette.accent : Palette.muted)
+                                        .frame(width: 16)
+                                    Text(c.name)
+                                        .font(.system(size: 12.5, weight: isActive ? .semibold : .medium))
+                                        .foregroundStyle(isActive ? Palette.ink : Palette.muted)
+                                        .lineLimit(1)
+                                    Spacer(minLength: 6)
+                                    if isActive {
+                                        Image(systemName: "checkmark")
+                                            .font(.system(size: 11, weight: .semibold))
+                                            .foregroundStyle(Palette.accent)
+                                    }
+                                }
+                                .padding(.horizontal, 10)
+                                .frame(height: 30)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                        .fill(isActive ? Palette.accent.opacity(0.08) : Color.clear)
+                                )
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(c.name)
+                            .accessibilityValue(isActive ? "已选择" : "")
+                        }
+                    }
+                }
+                .frame(height: listHeight)
+                .scrollIndicators(.automatic)
+            }
+        }
+        .padding(12)
+        .frame(width: 340)
+        .glass(radius: Radius.card)
     }
 
     private func meterHeight(_ i: Int, _ on: Bool, _ level: Double?) -> CGFloat {
@@ -145,83 +341,56 @@ struct RecordHUD: View {
         return String(format: "%d:%02d", s / 60, s % 60)
     }
 
-    // MARK: Display picker, window picker and problems
+    // MARK: Window picker and problems
 
-    /// One chip per display; the recorded one is filled. Choosing one moves the HUD there and outlines it.
-    private var displayList: some View {
-        HStack(spacing: 4) {
-            ForEach(model.displays, id: \.id) { d in
-                let on = d.id == model.selectedDisplay
-                Button { model.selectedDisplay = d.id } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: d.isMain ? "laptopcomputer" : "display").font(.system(size: 12))
-                        Text(d.name ?? "显示器 \(d.id)").font(.system(size: 12, weight: on ? .semibold : .medium)).lineLimit(1)
-                        Text(verbatim: "\(d.pixelSize.first ?? 0)×\(d.pixelSize.last ?? 0)").font(.system(size: 11)).monospacedDigit()
-                            .foregroundStyle(Palette.muted)
-                    }
-                    .foregroundStyle(on ? Palette.ink : Palette.muted)
-                    .padding(.horizontal, 10).frame(height: 30)
-                    .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).fill(on ? Palette.ink.opacity(0.08) : .clear))
-                    .contentShape(Rectangle())
+    private var selectedWindowPill: some View {
+        HStack(spacing: 8) {
+            if let w = model.windows.first(where: { $0.id == model.selectedWindow }) {
+                if let icon = WindowIconCache.icon(for: w.pid) {
+                    Image(nsImage: icon)
+                        .resizable()
+                        .interpolation(.high)
+                        .frame(width: 20, height: 20)
+                } else {
+                    Image(systemName: "macwindow")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(Palette.accent)
+                        .frame(width: 20, height: 20)
                 }
-                .buttonStyle(PressScale(scale: 0.97))
-                .accessibilityLabel(d.name ?? "显示器 \(d.id)")
-                .accessibilityAddTraits(on ? .isSelected : [])
+                Text(w.app ?? "窗口")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(Palette.ink)
+                    .lineLimit(1)
+                if let title = w.title, !title.isEmpty {
+                    Text(title)
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(Palette.muted)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+                if let r = WindowPickerGeometry.windowRect(w) {
+                    Text(verbatim: "\(Int(r.width.rounded())) × \(Int(r.height.rounded()))")
+                        .font(.system(size: 11, weight: .medium))
+                        .monospacedDigit()
+                        .foregroundStyle(Palette.muted)
+                        .padding(.horizontal, 7)
+                        .frame(height: 20)
+                        .background(Capsule().fill(Palette.ink.opacity(0.06)))
+                }
+            } else {
+                Image(systemName: "cursorarrow.click.2")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Palette.accent)
+                Text("请将鼠标移到目标窗口并点击选择")
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(Palette.muted)
+                    .lineLimit(1)
             }
         }
-        .padding(5)
+        .padding(.horizontal, 12)
+        .frame(height: 38)
+        .frame(maxWidth: 480)
         .glass(radius: Radius.card)
-    }
-
-    /// One chip per camera; shown only when the Mac has more than one.
-    private var cameraList: some View {
-        HStack(spacing: 4) {
-            ForEach(model.cameras, id: \.id) { c in
-                let on = c.id == (model.cameraID ?? model.cameras.first(where: \.isDefault)?.id)
-                Button { model.cameraID = c.id } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "video").font(.system(size: 12))
-                        Text(c.name).font(.system(size: 12, weight: on ? .semibold : .medium)).lineLimit(1)
-                    }
-                    .foregroundStyle(on ? Palette.ink : Palette.muted)
-                    .padding(.horizontal, 10).frame(height: 30)
-                    .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).fill(on ? Palette.ink.opacity(0.08) : .clear))
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(PressScale(scale: 0.97))
-                .accessibilityLabel(c.name)
-                .accessibilityAddTraits(on ? .isSelected : [])
-            }
-        }
-        .padding(5)
-        .glass(radius: Radius.card)
-    }
-
-    private var windowList: some View {
-        ScrollView(.vertical, showsIndicators: false) {
-            VStack(spacing: 4) {
-                ForEach(model.windows, id: \.id) { w in
-                    let on = w.id == model.selectedWindow
-                    Button { model.selectedWindow = w.id } label: {
-                        HStack(spacing: 8) {
-                            Text(w.app ?? "").font(.system(size: 13, weight: .semibold))
-                            Text(w.title ?? "").font(.system(size: 13)).foregroundStyle(Palette.muted).lineLimit(1)
-                            Spacer()
-                        }
-                        .foregroundStyle(on ? Palette.accent : Palette.ink)
-                        .padding(.horizontal, 16).frame(height: 36)
-                        .background(Capsule().fill(on ? Palette.control : .clear))
-                        .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("\(w.app ?? "") \(w.title ?? "")")
-                    .accessibilityAddTraits(on ? .isSelected : [])
-                }
-            }
-            .padding(8)
-        }
-        .frame(width: 420, height: min(280, CGFloat(max(model.windows.count, 1)) * 40 + 16))
-        .glass(radius: 28)
     }
 
     private func icon(_ k: RecordModel.Problem.Kind) -> String {
@@ -248,68 +417,652 @@ struct RecordHUD: View {
     }
 }
 
-/// The dim overlay with the dashed rounded capture rectangle, covering one screen.
-struct AreaOverlayView: View {
-    @Bindable var model: RecordModel
-    var onDone: () -> Void
+/// Caches real running-app icons on the main actor so hover redraws stay instantaneous.
+@MainActor
+enum WindowIconCache {
+    private static var cache: [Int32: NSImage] = [:]
 
-    @State private var dragStart: CGPoint?
-    @State private var dragMode: DragMode?
-    private enum DragMode { case create, move(CGPoint, CGRect), resize(AreaGeometry.Handle) }
-
-    var body: some View {
-        GeometryReader { g in
-            let bounds = CGRect(origin: .zero, size: g.size)
-            ZStack(alignment: .topLeading) {
-                if let r = model.areaRect {
-                    Path { p in p.addRect(bounds); p.addRoundedRect(in: r, cornerSize: CGSize(width: 24, height: 24)) }
-                        .fill(Color(red: 235 / 255, green: 237 / 255, blue: 248 / 255, opacity: 0.55), style: FillStyle(eoFill: true))
-                    RoundedRectangle(cornerRadius: 24, style: .continuous)
-                        .strokeBorder(Palette.accent, style: StrokeStyle(lineWidth: 2.5, dash: [10, 7]))
-                        .frame(width: r.width, height: r.height).offset(x: r.minX, y: r.minY)
-                    ForEach(AreaGeometry.Handle.allCases, id: \.self) { h in
-                        Circle().fill(.white).overlay(Circle().stroke(Palette.accent, lineWidth: 3)).frame(width: 18, height: 18)
-                            .position(point(of: h, in: r))
-                    }
-                    Text("\(Int(r.width)) × \(Int(r.height))").font(.system(size: 13, weight: .semibold)).monospacedDigit()
-                        .padding(.horizontal, 14).frame(height: 32).glass(radius: 16)
-                        .position(x: r.midX, y: max(24, r.minY - 18))
-                } else {
-                    Color(red: 235 / 255, green: 237 / 255, blue: 248 / 255, opacity: 0.4)
-                }
-            }
-            .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0)
-                .onChanged { v in
-                    if dragMode == nil {
-                        if let r = model.areaRect, let h = AreaGeometry.handle(at: v.startLocation, in: r) { dragMode = .resize(h) }
-                        else if let r = model.areaRect, r.contains(v.startLocation) { dragMode = .move(v.startLocation, r) }
-                        else { dragMode = .create; dragStart = v.startLocation }
-                    }
-                    switch dragMode {
-                    case .create?:
-                        model.areaRect = AreaGeometry.clamp(AreaGeometry.rect(from: dragStart ?? v.startLocation, to: v.location), in: bounds)
-                    case .move(let origin, let rect)?:
-                        let moved = rect.offsetBy(dx: v.location.x - origin.x, dy: v.location.y - origin.y)
-                        model.areaRect = AreaGeometry.clamp(moved, in: bounds)
-                    case .resize(let h)?:
-                        if let r = model.areaRect { model.areaRect = AreaGeometry.resize(r, handle: h, to: v.location, in: bounds) }
-                    case nil: break
-                    }
-                }
-                .onEnded { _ in dragMode = nil; dragStart = nil })
-            .animation(Motion.spring, value: model.areaRect == nil)
-        }
-        .ignoresSafeArea()
-        .accessibilityLabel("录制区域")
+    static func icon(for pid: Int32?) -> NSImage? {
+        guard let pid else { return nil }
+        if let hit = cache[pid] { return hit }
+        guard let img = NSRunningApplication(processIdentifier: pid)?.icon else { return nil }
+        cache[pid] = img
+        return img
     }
 
-    private func point(of h: AreaGeometry.Handle, in r: CGRect) -> CGPoint {
-        switch h {
-        case .topLeft: CGPoint(x: r.minX, y: r.minY)
-        case .topRight: CGPoint(x: r.maxX, y: r.minY)
-        case .bottomLeft: CGPoint(x: r.minX, y: r.maxY)
-        case .bottomRight: CGPoint(x: r.maxX, y: r.maxY)
+    static func clear() { cache.removeAll() }
+}
+
+/// Shared overlay drawing helpers (glass pills, accent colors) matching `Design.swift`.
+private enum OverlayStyle {
+    static let accent = NSColor(srgbRed: 0, green: 122.0 / 255.0, blue: 1, alpha: 1)
+    static let ink = NSColor(srgbRed: 29.0 / 255.0, green: 29.0 / 255.0, blue: 31.0 / 255.0, alpha: 1)
+    static let muted = NSColor(srgbRed: 94.0 / 255.0, green: 94.0 / 255.0, blue: 99.0 / 255.0, alpha: 1)
+    static let hairline = NSColor(srgbRed: 225.0 / 255.0, green: 227.0 / 255.0, blue: 225.0 / 255.0, alpha: 1)
+    static let dimVeil = NSColor(srgbRed: 20.0 / 255.0, green: 24.0 / 255.0, blue: 34.0 / 255.0, alpha: 0.28)
+
+    static func drawGlassCard(in rect: CGRect, radius: CGFloat) {
+        NSGraphicsContext.saveGraphicsState()
+        let shadow = NSShadow()
+        shadow.shadowColor = NSColor.black.withAlphaComponent(0.14)
+        shadow.shadowBlurRadius = 18
+        shadow.shadowOffset = NSSize(width: 0, height: -6)
+        shadow.set()
+        let path = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
+        NSColor.white.withAlphaComponent(0.96).setFill()
+        path.fill()
+        NSGraphicsContext.restoreGraphicsState()
+
+        let strokePath = NSBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), xRadius: max(0, radius - 0.5), yRadius: max(0, radius - 0.5))
+        hairline.setStroke()
+        strokePath.lineWidth = 1
+        strokePath.stroke()
+    }
+}
+
+/// Interactive AppKit view for selecting/moving/resizing a capture region.
+/// Uses flipped (top-left origin) display-local coordinates and `acceptsFirstMouse` so the very first drag always works.
+@MainActor
+final class AreaOverlayNSView: NSView {
+    private let model: RecordModel
+    private let onCancel: () -> Void
+
+    private enum DragMode {
+        case create(start: CGPoint, previousRect: CGRect?)
+        case move(start: CGPoint, initialRect: CGRect)
+        case resize(handle: AreaGeometry.Handle, initialRect: CGRect)
+    }
+
+    private var dragMode: DragMode?
+    private var trackingArea: NSTrackingArea?
+    private var hoveredCursor: NSCursor = .crosshair
+
+    init(frame: NSRect, model: RecordModel, onCancel: @escaping () -> Void) {
+        self.model = model
+        self.onCancel = onCancel
+        super.init(frame: frame)
+        wantsLayer = true
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) not supported") }
+
+    override var isFlipped: Bool { true }
+    override var acceptsFirstResponder: Bool { true }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let ta = trackingArea { removeTrackingArea(ta) }
+        let ta = NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .cursorUpdate, .activeAlways, .inVisibleRect], owner: self, userInfo: nil)
+        addTrackingArea(ta)
+        trackingArea = ta
+    }
+
+    override func resetCursorRects() {
+        addCursorRect(bounds, cursor: hoveredCursor)
+    }
+
+    override func cursorUpdate(with event: NSEvent) {
+        let p = convert(event.locationInWindow, from: nil)
+        hoveredCursor = cursor(at: p)
+        hoveredCursor.set()
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        let p = convert(event.locationInWindow, from: nil)
+        let c = cursor(at: p)
+        if c !== hoveredCursor {
+            hoveredCursor = c
+            c.set()
         }
+    }
+
+    private func cursor(at p: CGPoint) -> NSCursor {
+        guard let r = model.areaRect else { return .crosshair }
+        if AreaGeometry.handle(at: p, in: r, radius: 16) != nil { return .crosshair }
+        if r.contains(p) { return dragMode == nil ? .openHand : .closedHand }
+        return .crosshair
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(self)
+        let p = convert(event.locationInWindow, from: nil)
+        if let r = model.areaRect, let h = AreaGeometry.handle(at: p, in: r, radius: 16) {
+            dragMode = .resize(handle: h, initialRect: r)
+            NSCursor.crosshair.set()
+        } else if let r = model.areaRect, r.contains(p) {
+            dragMode = .move(start: p, initialRect: r)
+            NSCursor.closedHand.set()
+        } else {
+            dragMode = .create(start: p, previousRect: model.areaRect)
+            NSCursor.crosshair.set()
+        }
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let mode = dragMode else { return }
+        let p = convert(event.locationInWindow, from: nil)
+        switch mode {
+        case .create(let start, _):
+            guard hypot(p.x - start.x, p.y - start.y) >= 4 else { return }
+            model.areaRect = AreaGeometry.clamp(AreaGeometry.rect(from: start, to: p), in: bounds)
+        case .move(let start, let initial):
+            let moved = initial.offsetBy(dx: p.x - start.x, dy: p.y - start.y)
+            model.areaRect = AreaGeometry.clamp(moved, in: bounds)
+        case .resize(let handle, _):
+            if let r = model.areaRect {
+                model.areaRect = AreaGeometry.resize(r, handle: handle, to: p, in: bounds)
+            }
+        }
+        needsDisplay = true
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        dragMode = nil
+        let p = convert(event.locationInWindow, from: nil)
+        hoveredCursor = cursor(at: p)
+        hoveredCursor.set()
+        needsDisplay = true
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53 { // Esc
+            cancelDragOrDismiss()
+            return
+        }
+        super.keyDown(with: event)
+    }
+
+    override func cancelOperation(_ sender: Any?) {
+        cancelDragOrDismiss()
+    }
+
+    func cancelDragOrDismiss() {
+        if let mode = dragMode {
+            switch mode {
+            case .create(_, let previous): model.areaRect = previous
+            case .move(_, let initial): model.areaRect = initial
+            case .resize(_, let initial): model.areaRect = initial
+            }
+            dragMode = nil
+            needsDisplay = true
+            return
+        }
+        onCancel()
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let r = model.areaRect else {
+            OverlayStyle.dimVeil.setFill()
+            bounds.fill()
+            drawHintPill()
+            return
+        }
+
+        let cornerRadius: CGFloat = 16
+        let veil = NSBezierPath(rect: bounds)
+        veil.append(NSBezierPath(roundedRect: r, xRadius: cornerRadius, yRadius: cornerRadius))
+        veil.windingRule = .evenOdd
+        OverlayStyle.dimVeil.setFill()
+        veil.fill()
+
+        // Dashed #007AFF border
+        let border = NSBezierPath(roundedRect: r, xRadius: cornerRadius, yRadius: cornerRadius)
+        border.lineWidth = 2.5
+        border.setLineDash([8, 6], count: 2, phase: 0)
+        OverlayStyle.accent.setStroke()
+        border.stroke()
+
+        // Four corner resize handles
+        for handle in AreaGeometry.Handle.allCases {
+            let center = AreaGeometry.point(of: handle, in: r)
+            let hr = CGRect(x: center.x - 8, y: center.y - 8, width: 16, height: 16)
+            NSGraphicsContext.saveGraphicsState()
+            let shadow = NSShadow()
+            shadow.shadowColor = NSColor.black.withAlphaComponent(0.22)
+            shadow.shadowBlurRadius = 4
+            shadow.shadowOffset = NSSize(width: 0, height: -1)
+            shadow.set()
+            let circle = NSBezierPath(ovalIn: hr)
+            NSColor.white.setFill()
+            circle.fill()
+            NSGraphicsContext.restoreGraphicsState()
+
+            let ring = NSBezierPath(ovalIn: hr)
+            ring.lineWidth = 2.5
+            OverlayStyle.accent.setStroke()
+            ring.stroke()
+        }
+
+        // Live W × H size pill
+        let text = "\(Int(r.width.rounded())) × \(Int(r.height.rounded()))"
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .semibold),
+            .foregroundColor: OverlayStyle.ink,
+        ]
+        let size = (text as NSString).size(withAttributes: attrs)
+        let pillSize = CGSize(width: size.width + 26, height: 30)
+        let pillRect = AreaGeometry.sizePillFrame(for: r, in: bounds, pillSize: pillSize)
+        OverlayStyle.drawGlassCard(in: pillRect, radius: 15)
+        (text as NSString).draw(at: CGPoint(x: pillRect.minX + 13, y: pillRect.midY - size.height / 2), withAttributes: attrs)
+    }
+
+    private func drawHintPill() {
+        let text = "拖动框选录制区域 · 按 Esc 取消"
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 14, weight: .medium),
+            .foregroundColor: OverlayStyle.ink,
+        ]
+        let textSize = (text as NSString).size(withAttributes: attrs)
+        let pillW = textSize.width + 52
+        let pillH: CGFloat = 44
+        let pillRect = CGRect(x: bounds.midX - pillW / 2, y: bounds.midY - pillH / 2, width: pillW, height: pillH)
+        OverlayStyle.drawGlassCard(in: pillRect, radius: 22)
+
+        if let sym = NSImage(systemSymbolName: "viewfinder", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 14, weight: .medium)) {
+            sym.isTemplate = true
+            let iconRect = CGRect(x: pillRect.minX + 16, y: pillRect.midY - 8, width: 16, height: 16)
+            OverlayStyle.accent.set()
+            sym.draw(in: iconRect)
+        }
+        (text as NSString).draw(at: CGPoint(x: pillRect.minX + 38, y: pillRect.midY - textSize.height / 2), withAttributes: attrs)
+    }
+}
+
+/// Interactive AppKit overlay for visually hovering and picking any on-screen window.
+/// Converts macOS global top-left window frames into flipped display-local coordinates accurately.
+@MainActor
+final class WindowPickerNSView: NSView {
+    private let model: RecordModel
+    let screenCGFrame: CGRect
+    private let onHover: (UInt32?) -> Void
+    private let onSelect: (UInt32) -> Void
+    private let onCancel: () -> Void
+
+    private var trackingArea: NSTrackingArea?
+
+    init(frame: NSRect, screenCGFrame: CGRect, model: RecordModel,
+         onHover: @escaping (UInt32?) -> Void,
+         onSelect: @escaping (UInt32) -> Void,
+         onCancel: @escaping () -> Void) {
+        self.screenCGFrame = screenCGFrame
+        self.model = model
+        self.onHover = onHover
+        self.onSelect = onSelect
+        self.onCancel = onCancel
+        super.init(frame: frame)
+        wantsLayer = true
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) not supported") }
+
+    override var isFlipped: Bool { true }
+    override var acceptsFirstResponder: Bool { true }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let ta = trackingArea { removeTrackingArea(ta) }
+        let ta = NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self, userInfo: nil)
+        addTrackingArea(ta)
+        trackingArea = ta
+    }
+
+    private func window(at event: NSEvent) -> WindowTarget? {
+        let local = convert(event.locationInWindow, from: nil)
+        let global = WindowPickerGeometry.globalCGPoint(fromLocalFlippedPoint: local, onScreenCGFrame: screenCGFrame)
+        return WindowPickerGeometry.hitTest(globalPoint: global, windows: model.windows)
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        let hit = window(at: event)
+        if hit != nil { NSCursor.pointingHand.set() } else { NSCursor.arrow.set() }
+        if model.hoveredWindow != hit?.id {
+            onHover(hit?.id)
+        }
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        NSCursor.arrow.set()
+        // Only clear hover if the hovered window belongs to this screen, so leaving screen 1 never clears screen 2's hover.
+        if let hid = model.hoveredWindow,
+           let w = model.windows.first(where: { $0.id == hid }),
+           let rect = WindowPickerGeometry.windowRect(w),
+           screenCGFrame.contains(CGPoint(x: rect.midX, y: rect.midY)) {
+            onHover(nil)
+        }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(self)
+        if let hit = window(at: event) {
+            onSelect(hit.id)
+        }
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53 { // Esc
+            onCancel()
+            return
+        }
+        super.keyDown(with: event)
+    }
+
+    override func cancelOperation(_ sender: Any?) {
+        onCancel()
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let hoveredTarget = model.hoveredWindow.flatMap { id in model.windows.first(where: { $0.id == id }) }
+        let selectedTarget = model.selectedWindow.flatMap { id in model.windows.first(where: { $0.id == id }) }
+
+        let hoveredLocal = hoveredTarget.flatMap { WindowPickerGeometry.windowRect($0) }
+            .map { WindowPickerGeometry.localRect(forGlobalCGRect: $0, onScreenCGFrame: screenCGFrame).intersection(bounds) }
+            .flatMap { $0.isNull || $0.isEmpty ? nil : $0 }
+
+        // Subtle veil across the screen; cut out the hovered window so it stays crisp and unmistakable.
+        let veil = NSBezierPath(rect: bounds)
+        if let hr = hoveredLocal {
+            veil.append(NSBezierPath(roundedRect: hr, xRadius: 12, yRadius: 12))
+            veil.windingRule = .evenOdd
+        }
+        NSColor.black.withAlphaComponent(hoveredLocal != nil ? 0.14 : 0.10).setFill()
+        veil.fill()
+
+        // Persistent subtle outline on the currently selected window (when not the hovered one).
+        if let st = selectedTarget, st.id != hoveredTarget?.id, let sRect = WindowPickerGeometry.windowRect(st) {
+            let local = WindowPickerGeometry.localRect(forGlobalCGRect: sRect, onScreenCGFrame: screenCGFrame).intersection(bounds)
+            if !local.isNull && !local.isEmpty {
+                let path = NSBezierPath(roundedRect: local.insetBy(dx: 1, dy: 1), xRadius: 12, yRadius: 12)
+                OverlayStyle.accent.withAlphaComponent(0.05).setFill()
+                path.fill()
+                OverlayStyle.accent.withAlphaComponent(0.65).setStroke()
+                path.lineWidth = 2.0
+                path.stroke()
+            }
+        }
+
+        // Crisp highlight + centered floating glass badge on the hovered window.
+        if let ht = hoveredTarget, let hr = hoveredLocal, let fullRect = WindowPickerGeometry.windowRect(ht) {
+            let path = NSBezierPath(roundedRect: hr.insetBy(dx: 1.25, dy: 1.25), xRadius: 12, yRadius: 12)
+            OverlayStyle.accent.withAlphaComponent(0.14).setFill()
+            path.fill()
+            OverlayStyle.accent.setStroke()
+            path.lineWidth = 2.5
+            path.stroke()
+
+            drawWindowBadge(for: ht, windowSize: fullRect.size, isSelected: ht.id == model.selectedWindow, in: hr)
+        }
+    }
+
+    private func drawWindowBadge(for target: WindowTarget, windowSize: CGSize, isSelected: Bool, in visibleRect: CGRect) {
+        let appName = target.app ?? "窗口"
+        let winTitle = target.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let dimText = "\(Int(windowSize.width.rounded())) × \(Int(windowSize.height.rounded()))"
+        let promptText = isSelected ? "已选择 · 点击录制" : "点击选择此窗口"
+
+        let appAttrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 14, weight: .semibold),
+            .foregroundColor: OverlayStyle.ink,
+        ]
+        let titleStyle = NSMutableParagraphStyle()
+        titleStyle.lineBreakMode = .byTruncatingTail
+        let titleAttrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 12.5, weight: .regular),
+            .foregroundColor: OverlayStyle.muted,
+            .paragraphStyle: titleStyle,
+        ]
+        let metaAttrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .medium),
+            .foregroundColor: OverlayStyle.muted,
+        ]
+        let promptAttrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 11.5, weight: .medium),
+            .foregroundColor: isSelected ? OverlayStyle.accent : OverlayStyle.muted,
+        ]
+
+        let maxTextW: CGFloat = 240
+        let appSize = (appName as NSString).size(withAttributes: appAttrs)
+        let titleSize = winTitle.isEmpty ? .zero : (winTitle as NSString).size(withAttributes: titleAttrs)
+        let dimSize = (dimText as NSString).size(withAttributes: metaAttrs)
+        let promptSize = (promptText as NSString).size(withAttributes: promptAttrs)
+        let metaW = dimSize.width + 12 + promptSize.width
+        let contentTextW = min(maxTextW, max(appSize.width, max(titleSize.width, metaW)))
+
+        let hasTitle = !winTitle.isEmpty
+        let badgeW = max(210, 16 + 42 + 12 + contentTextW + 18)
+        let badgeH: CGFloat = hasTitle ? 78 : 62
+        let badgeRect = WindowPickerGeometry.badgeFrame(in: visibleRect, bounds: bounds, preferredSize: CGSize(width: badgeW, height: badgeH))
+
+        OverlayStyle.drawGlassCard(in: badgeRect, radius: 16)
+
+        // Real app icon (or fallback symbol).
+        let iconSize: CGFloat = 40
+        let iconRect = CGRect(x: badgeRect.minX + 16, y: badgeRect.midY - iconSize / 2, width: iconSize, height: iconSize)
+        if let icon = WindowIconCache.icon(for: target.pid) {
+            icon.draw(in: iconRect)
+        } else {
+            let bg = NSBezierPath(roundedRect: iconRect, xRadius: 10, yRadius: 10)
+            OverlayStyle.accent.withAlphaComponent(0.12).setFill()
+            bg.fill()
+            if let sym = NSImage(systemSymbolName: "macwindow", accessibilityDescription: nil)?
+                .withSymbolConfiguration(.init(pointSize: 18, weight: .medium)) {
+                sym.isTemplate = true
+                OverlayStyle.accent.set()
+                sym.draw(in: iconRect.insetBy(dx: 10, dy: 10))
+            }
+        }
+
+        let textX = iconRect.maxX + 12
+        let textW = max(40, badgeRect.maxX - textX - 16)
+        let totalTextH: CGFloat = hasTitle ? (18 + 2 + 16 + 4 + 15) : (18 + 4 + 15)
+        var y = badgeRect.midY - totalTextH / 2
+
+        (appName as NSString).draw(in: CGRect(x: textX, y: y, width: textW, height: 18), withAttributes: appAttrs)
+        y += 20
+        if hasTitle {
+            (winTitle as NSString).draw(in: CGRect(x: textX, y: y, width: textW, height: 16), withAttributes: titleAttrs)
+            y += 20
+        } else {
+            y += 2
+        }
+        (dimText as NSString).draw(at: CGPoint(x: textX, y: y), withAttributes: metaAttrs)
+        let dotX = textX + dimSize.width + 6
+        let dotText = "·"
+        (dotText as NSString).draw(at: CGPoint(x: dotX - 2, y: y), withAttributes: metaAttrs)
+        (promptText as NSString).draw(at: CGPoint(x: textX + dimSize.width + 12, y: y), withAttributes: promptAttrs)
+    }
+}
+
+/// Interactive AppKit overlay for visually picking which display to record on multi-display Macs.
+/// Selected display stays completely clear with a crisp `#007AFF` border; others are gently dimmed until clicked.
+@MainActor
+final class DisplayPickerNSView: NSView {
+    let displayID: UInt32
+    var displayTarget: DisplayTarget?
+    private let fallbackName: String
+    private let fallbackPixelSize: [Int]
+    private let isMainScreen: Bool
+    private let model: RecordModel
+    private let onSelect: (UInt32) -> Void
+    private let onCancel: () -> Void
+
+    private var isHovered = false
+    private var trackingArea: NSTrackingArea?
+
+    init(frame: NSRect,
+         displayID: UInt32,
+         displayTarget: DisplayTarget?,
+         fallbackName: String,
+         fallbackPixelSize: [Int],
+         isMainScreen: Bool,
+         initialHover: Bool = false,
+         model: RecordModel,
+         onSelect: @escaping (UInt32) -> Void,
+         onCancel: @escaping () -> Void) {
+        self.displayID = displayID
+        self.displayTarget = displayTarget
+        self.fallbackName = fallbackName
+        self.fallbackPixelSize = fallbackPixelSize
+        self.isMainScreen = isMainScreen
+        self.isHovered = initialHover
+        self.model = model
+        self.onSelect = onSelect
+        self.onCancel = onCancel
+        super.init(frame: frame)
+        wantsLayer = true
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) not supported") }
+
+    override var isFlipped: Bool { true }
+    override var acceptsFirstResponder: Bool { true }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    private var isSelected: Bool { model.selectedDisplay == displayID }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let ta = trackingArea { removeTrackingArea(ta) }
+        let ta = NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self, userInfo: nil)
+        addTrackingArea(ta)
+        trackingArea = ta
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        isHovered = true
+        (isSelected ? NSCursor.arrow : NSCursor.pointingHand).set()
+        needsDisplay = true
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        if !isHovered {
+            isHovered = true
+            needsDisplay = true
+        }
+        (isSelected ? NSCursor.arrow : NSCursor.pointingHand).set()
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        isHovered = false
+        NSCursor.arrow.set()
+        needsDisplay = true
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(self)
+        onSelect(displayID)
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53 { // Esc
+            onCancel()
+            return
+        }
+        super.keyDown(with: event)
+    }
+
+    override func cancelOperation(_ sender: Any?) {
+        onCancel()
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let selected = isSelected
+
+        // Selected display stays clear; unselected displays are gently dimmed and lighten on hover.
+        if !selected {
+            let dimAlpha: CGFloat = isHovered ? 0.10 : 0.22
+            NSColor.black.withAlphaComponent(dimAlpha).setFill()
+            bounds.fill()
+        }
+
+        // Crisp 3 pt #007AFF border inset by 3 pt on the active display (and previewed on hover).
+        if selected || isHovered {
+            let borderRect = bounds.insetBy(dx: 3, dy: 3)
+            let border = NSBezierPath(roundedRect: borderRect, xRadius: 10, yRadius: 10)
+            border.lineWidth = 3
+            OverlayStyle.accent.withAlphaComponent(selected ? 1.0 : 0.85).setStroke()
+            border.stroke()
+        }
+
+        drawDisplayBadge(selected: selected)
+    }
+
+    private func drawDisplayBadge(selected: Bool) {
+        let name = displayTarget?.name ?? fallbackName
+        let px = displayTarget?.pixelSize ?? fallbackPixelSize
+        let w = px.first ?? 0
+        let h = px.last ?? 0
+        let resText = "\(w) × \(h)"
+        let statusText = selected ? "当前录制屏幕" : "点击切换到此屏幕"
+        let main = displayTarget?.isMain ?? isMainScreen
+
+        let nameAttrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 15, weight: .semibold),
+            .foregroundColor: OverlayStyle.ink,
+        ]
+        let metaAttrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium),
+            .foregroundColor: OverlayStyle.muted,
+        ]
+        let statusAttrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 12, weight: .medium),
+            .foregroundColor: (selected || isHovered) ? OverlayStyle.accent : OverlayStyle.muted,
+        ]
+
+        let nameSize = (name as NSString).size(withAttributes: nameAttrs)
+        let resSize = (resText as NSString).size(withAttributes: metaAttrs)
+        let statusSize = (statusText as NSString).size(withAttributes: statusAttrs)
+        let metaW = resSize.width + 14 + statusSize.width
+        let textW = min(320, max(nameSize.width, metaW))
+
+        let badgeW = max(240, 18 + 42 + 14 + textW + 20)
+        let badgeH: CGFloat = 76
+        let badgeRect = CGRect(
+            x: bounds.midX - badgeW / 2,
+            y: bounds.midY - badgeH / 2,
+            width: badgeW,
+            height: badgeH
+        )
+        OverlayStyle.drawGlassCard(in: badgeRect, radius: 18)
+
+        let iconSize: CGFloat = 42
+        let iconRect = CGRect(x: badgeRect.minX + 18, y: badgeRect.midY - iconSize / 2, width: iconSize, height: iconSize)
+        let iconBg = NSBezierPath(roundedRect: iconRect, xRadius: 11, yRadius: 11)
+        let highlighted = selected || isHovered
+        (highlighted ? OverlayStyle.accent : OverlayStyle.ink).withAlphaComponent(highlighted ? 0.12 : 0.06).setFill()
+        iconBg.fill()
+
+        let symbolName = main ? "laptopcomputer" : "display"
+        if let sym = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 19, weight: .medium)) {
+            sym.isTemplate = true
+            (highlighted ? OverlayStyle.accent : OverlayStyle.muted).set()
+            let symSize = sym.size
+            let drawRect = CGRect(
+                x: iconRect.midX - symSize.width / 2,
+                y: iconRect.midY - symSize.height / 2,
+                width: symSize.width,
+                height: symSize.height
+            )
+            sym.draw(in: drawRect)
+        }
+
+        let textX = iconRect.maxX + 14
+        let availW = max(80, badgeRect.maxX - textX - 20)
+        let totalTextH: CGFloat = 20 + 5 + 16
+        let topY = badgeRect.midY - totalTextH / 2
+
+        let nameStyle = NSMutableParagraphStyle()
+        nameStyle.lineBreakMode = .byTruncatingTail
+        var drawNameAttrs = nameAttrs
+        drawNameAttrs[.paragraphStyle] = nameStyle
+        (name as NSString).draw(in: CGRect(x: textX, y: topY, width: availW, height: 20), withAttributes: drawNameAttrs)
+
+        let metaY = topY + 25
+        (resText as NSString).draw(at: CGPoint(x: textX, y: metaY), withAttributes: metaAttrs)
+        ("·" as NSString).draw(at: CGPoint(x: textX + resSize.width + 5, y: metaY), withAttributes: metaAttrs)
+        (statusText as NSString).draw(at: CGPoint(x: textX + resSize.width + 14, y: metaY), withAttributes: statusAttrs)
     }
 }

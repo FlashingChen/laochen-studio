@@ -278,6 +278,63 @@ final class CameraOverlayTests: XCTestCase {
         XCTAssertEqual(landscape43.styleUnit, 1)
     }
 
+    func testShrinkOnZoomAndBorderOpacity() {
+        let p = Project.make(name: "T", size: [1920, 1080], fps: 30, duration: 20)
+        let c = card(wide)
+
+        // Default: shrinkOnZoom = true, border = true.
+        let on = CameraOverlay(settings: CameraSettings(border: true, shrinkOnZoom: true), timeMap: p.timeMap)
+        let unzoomed = on.pose(.window, canvas: wide, cardSize: c, cameraAspect: cameraAspect, cardRadius: 16, zoomScale: 1.0)
+        let midZoom = on.pose(.window, canvas: wide, cardSize: c, cameraAspect: cameraAspect, cardRadius: 16, zoomScale: 1.5)
+        let fullZoom = on.pose(.window, canvas: wide, cardSize: c, cameraAspect: cameraAspect, cardRadius: 16, zoomScale: 2.0)
+        let extraZoom = on.pose(.window, canvas: wide, cardSize: c, cameraAspect: cameraAspect, cardRadius: 16, zoomScale: 3.0)
+
+        XCTAssertEqual(fullZoom.rect.width, unzoomed.rect.width * CameraOverlay.zoomShrinkScale, accuracy: 1e-9)
+        XCTAssertEqual(fullZoom.rect.height, unzoomed.rect.height * CameraOverlay.zoomShrinkScale, accuracy: 1e-9)
+        XCTAssertEqual(fullZoom.cornerRadius, unzoomed.cornerRadius * CameraOverlay.zoomShrinkScale, accuracy: 1e-9)
+        XCTAssertEqual(extraZoom.rect.width, fullZoom.rect.width, accuracy: 1e-9, "clamped after zoom 2.0")
+        XCTAssertLessThan(midZoom.rect.width, unzoomed.rect.width)
+        XCTAssertGreaterThan(midZoom.rect.width, fullZoom.rect.width)
+        XCTAssertEqual(midZoom.rect.width, unzoomed.rect.width * (1 - (1 - CameraOverlay.zoomShrinkScale) * 0.5), accuracy: 1e-9)
+        XCTAssertEqual(fullZoom.rect.center.x, unzoomed.rect.center.x, accuracy: 1e-9)
+        XCTAssertEqual(fullZoom.rect.center.y, unzoomed.rect.center.y, accuracy: 1e-9)
+        XCTAssertEqual(unzoomed.borderOpacity, 1.0, accuracy: 1e-9)
+
+        // Full mode is unaffected by zoom shrink, and fades the border out.
+        let fullState = WebcamState(full: 1, hidden: 0)
+        let fullNormal = on.pose(fullState, canvas: wide, cardSize: c, cameraAspect: cameraAspect, cardRadius: 16, zoomScale: 1.0)
+        let fullWhileZoomed = on.pose(fullState, canvas: wide, cardSize: c, cameraAspect: cameraAspect, cardRadius: 16, zoomScale: 2.5)
+        XCTAssertEqual(fullWhileZoomed.rect, fullNormal.rect)
+        XCTAssertEqual(fullWhileZoomed.borderOpacity, 0, accuracy: 1e-9)
+
+        // With shrinkOnZoom = false and border = false.
+        let off = CameraOverlay(settings: CameraSettings(border: false, shrinkOnZoom: false), timeMap: p.timeMap)
+        let noShrink = off.pose(.window, canvas: wide, cardSize: c, cameraAspect: cameraAspect, cardRadius: 16, zoomScale: 2.5)
+        XCTAssertEqual(noShrink.rect, unzoomed.rect)
+        XCTAssertEqual(noShrink.cornerRadius, unzoomed.cornerRadius)
+        XCTAssertEqual(noShrink.borderOpacity, 0, accuracy: 1e-9)
+    }
+
+    func testFrameComposerSyncsWebcamShrinkAndBorderFlag() throws {
+        var p = Project.make(name: "T", size: [1920, 1080], fps: 60, duration: 10)
+        p.sources.camera = CameraSource(file: "camera.mov", size: [1760, 1328], fps: 30)
+        p.camera = CameraSettings(border: false, shrinkOnZoom: true)
+        p.zoomSegments = [ZoomSegment(id: "z1", start: 2, end: 8, center: [0.5, 0.5], scale: 2.2)]
+        let composer = FrameComposer(project: p, cursor: nil)
+        let src = CGSize(width: 1920, height: 1080), cam = CGSize(width: 1760, height: 1328)
+        let before = try XCTUnwrap(try composer.compose(timelineTime: 0.5, canvas: wide, sourceSize: src, cameraSize: cam, shutter: 0).webcam)
+        let zoomed = try XCTUnwrap(try composer.compose(timelineTime: 5.0, canvas: wide, sourceSize: src, cameraSize: cam, shutter: 0).webcam)
+        XCTAssertFalse(before.border)
+        XCTAssertFalse(zoomed.border)
+        XCTAssertEqual(zoomed.pose.rect.width, before.pose.rect.width * CameraOverlay.zoomShrinkScale, accuracy: 1e-2)
+
+        p.camera.border = true
+        let withBorder = try XCTUnwrap(try FrameComposer(project: p, cursor: nil)
+            .compose(timelineTime: 0.5, canvas: wide, sourceSize: src, cameraSize: cam, shutter: 0).webcam)
+        XCTAssertTrue(withBorder.border)
+        XCTAssertEqual(withBorder.pose.borderOpacity, 1.0, accuracy: 1e-9)
+    }
+
     /// The card moves smoothly into a zoom on a 3:4 canvas with the vertical offset: no jump or kink in its edges.
     func testPortraitCardMovesSmoothlyThroughAZoom() throws {
         var p = Project.make(name: "T", size: [3022, 1726], fps: 60, duration: 20)

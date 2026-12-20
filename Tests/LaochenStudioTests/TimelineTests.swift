@@ -322,4 +322,58 @@ final class TimelineTests: XCTestCase {
         XCTAssertEqual(back.idle.count, 2)
         XCTAssertEqual(p.timelineDuration, 20, accuracy: 1e-9)
     }
+
+    func testTrimLeftAndRightOps() throws {
+        var p = Project.make(name: "Trim", size: [1920, 1080], fps: 60, duration: 20)
+        // Split into two clips: 0...10 and 10...20.
+        try p.apply(.split(SplitOp(time: 10)))
+        let scene = TimelineScene.build(project: p, track: nil)
+        XCTAssertEqual(scene.clips.count, 2)
+
+        // Edge cases: at or near start of clip -> trimLeft is nil.
+        XCTAssertNil(scene.trimLeftOps(at: 0))
+        XCTAssertNil(scene.trimLeftOps(at: 0.005))
+        XCTAssertNil(scene.trimLeftOps(at: 10))
+        XCTAssertNil(scene.trimLeftOps(at: 10.008))
+
+        // Edge cases: at or near end of clip -> trimRight is nil.
+        XCTAssertNil(scene.trimRightOps(at: 20))
+        XCTAssertNil(scene.trimRightOps(at: 19.995))
+
+        // Middle of first clip (t = 3): trimLeft deletes 0...3, seeks to 0.
+        let left1 = try XCTUnwrap(scene.trimLeftOps(at: 3))
+        XCTAssertEqual(left1.seekTo, 0, accuracy: 1e-9)
+        guard case .deleteRange(let l1)? = left1.ops.first else { return XCTFail("expected deleteRange") }
+        XCTAssertEqual(l1.start, 0, accuracy: 1e-9)
+        XCTAssertEqual(l1.end, 3, accuracy: 1e-9)
+        XCTAssertEqual(l1.source, false)
+        XCTAssertEqual(l1.ripple, true)
+
+        // Middle of second clip (t = 14): trimLeft deletes 10...14, seeks to 10.
+        let left2 = try XCTUnwrap(scene.trimLeftOps(at: 14))
+        XCTAssertEqual(left2.seekTo, 10, accuracy: 1e-9)
+        guard case .deleteRange(let l2)? = left2.ops.first else { return XCTFail("expected deleteRange") }
+        XCTAssertEqual(l2.start, 10, accuracy: 1e-9)
+        XCTAssertEqual(l2.end, 14, accuracy: 1e-9)
+        XCTAssertEqual(l2.source, false)
+        XCTAssertEqual(l2.ripple, true)
+
+        // Middle of first clip (t = 7): trimRight deletes 7...10, seeks to 7.
+        let right1 = try XCTUnwrap(scene.trimRightOps(at: 7))
+        XCTAssertEqual(right1.seekTo, 7, accuracy: 1e-9)
+        guard case .deleteRange(let r1)? = right1.ops.first else { return XCTFail("expected deleteRange") }
+        XCTAssertEqual(r1.start, 7, accuracy: 1e-9)
+        XCTAssertEqual(r1.end, 10, accuracy: 1e-9)
+        XCTAssertEqual(r1.source, false)
+        XCTAssertEqual(r1.ripple, true)
+
+        // Middle of second clip (t = 16): trimRight deletes 16...20, seeks to 16.
+        let right2 = try XCTUnwrap(scene.trimRightOps(at: 16))
+        XCTAssertEqual(right2.seekTo, 16, accuracy: 1e-9)
+        guard case .deleteRange(let r2)? = right2.ops.first else { return XCTFail("expected deleteRange") }
+        XCTAssertEqual(r2.start, 16, accuracy: 1e-9)
+        XCTAssertEqual(r2.end, 20, accuracy: 1e-9)
+        XCTAssertEqual(r2.source, false)
+        XCTAssertEqual(r2.ripple, true)
+    }
 }

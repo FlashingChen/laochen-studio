@@ -253,11 +253,12 @@ public final class ProjectRenderer {
         u.shadowOpacity = Float(sprite.shadowOpacity)
         u.shadowOffsetY = Float(sprite.shadowOffsetY)
         u.edgeWidth = Float(max(1, 1.2 * f.canvas.styleUnit))
+        u.borderWidth = sprite.border ? Float(max(1.0, 2.5 * f.canvas.styleUnit)) : 0
         var samples = (sprite.samples.isEmpty ? [sprite.pose] : sprite.samples).map { p in
             WebcamSampleData(
                 rect: SIMD4(Float(p.rect.center.x), Float(p.rect.center.y), Float(p.rect.width / 2), Float(p.rect.height / 2)),
                 crop: SIMD4(Float(p.crop.x), Float(p.crop.y), Float(p.crop.width), Float(p.crop.height)),
-                params: SIMD4(Float(p.cornerRadius), Float(p.opacity), Float(p.shadowScale), 0))
+                params: SIMD4(Float(p.cornerRadius), Float(p.opacity), Float(p.shadowScale), Float(p.borderOpacity)))
         }
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = target

@@ -44,13 +44,13 @@ extension Project {
 
     private func validateOutput() throws {
         guard ExportSettings.aspects[export.aspect] != nil else {
-            throw LaochenError(.invalidValue, "Unknown aspect \"\(export.aspect)\".", hint: "Use 16:9, 4:3, 1:1, 3:4 or 9:16.")
+            throw LaochenError(.invalidValue, "Unknown aspect \"\(export.aspect)\".", hint: "Use source, 16:9, 4:3, 1:1, 3:4 or 9:16.")
         }
         guard !export.exportAspects.isEmpty else {
-            throw LaochenError(.invalidValue, "exportAspects must list at least one aspect.", hint: "Use 16:9, 4:3, 1:1, 3:4 or 9:16.")
+            throw LaochenError(.invalidValue, "exportAspects must list at least one aspect.", hint: "Use source, 16:9, 4:3, 1:1, 3:4 or 9:16.")
         }
         for a in export.exportAspects where ExportSettings.aspects[a] == nil {
-            throw LaochenError(.invalidValue, "Unknown aspect \"\(a)\" in exportAspects.", hint: "Use 16:9, 4:3, 1:1, 3:4 or 9:16.")
+            throw LaochenError(.invalidValue, "Unknown aspect \"\(a)\" in exportAspects.", hint: "Use source, 16:9, 4:3, 1:1, 3:4 or 9:16.")
         }
         guard Set(export.exportAspects).count == export.exportAspects.count else {
             throw LaochenError(.invalidValue, "exportAspects lists an aspect twice.", hint: "List each aspect once, such as 4:3,3:4.")
@@ -160,7 +160,7 @@ extension Project {
         }
         for (key, layout) in cam.layouts {
             guard ExportSettings.aspects[key] != nil else {
-                throw LaochenError(.invalidValue, "Camera layout for unknown aspect \"\(key)\".", hint: "Use 16:9, 4:3, 1:1, 3:4 or 9:16.")
+                throw LaochenError(.invalidValue, "Camera layout for unknown aspect \"\(key)\".", hint: "Use source, 16:9, 4:3, 1:1, 3:4 or 9:16.")
             }
             for (label, point) in [("center", layout.center), ("focus", layout.focus)] {
                 guard let point else { continue }
@@ -195,7 +195,7 @@ extension Project {
         }
         for (key, v) in style.paddings {
             guard ExportSettings.aspects[key] != nil else {
-                throw LaochenError(.invalidValue, "Padding for unknown aspect \"\(key)\".", hint: "Use 16:9, 4:3, 1:1, 3:4 or 9:16.")
+                throw LaochenError(.invalidValue, "Padding for unknown aspect \"\(key)\".", hint: "Use source, 16:9, 4:3, 1:1, 3:4 or 9:16.")
             }
             guard v.isFinite, v >= 0, v <= Limits.maxPadding else {
                 throw LaochenError(.invalidValue, "Padding for \(key) must be between 0 and \(Limits.maxPadding) (fraction of the frame).")

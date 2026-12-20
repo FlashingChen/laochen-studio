@@ -1,4 +1,5 @@
 import XCTest
+import LaochenCapture
 import LaochenCore
 @testable import LaochenStudioKit
 
@@ -74,5 +75,264 @@ final class RecordingDefaultsTests: XCTestCase {
         stored.aspect = "5:7"
         stored.exportAspects = ["5:7"]
         XCTAssertTrue(stored.ops(for: project(camera: false)).isEmpty)
+    }
+
+    // MARK: - Record HUD Preferences & Multi-Display Picker
+
+    @MainActor
+    private func makeHost() -> AppModel {
+        AppModel(recentsURL: FileManager.default.temporaryDirectory.appendingPathComponent("recents-\(UUID().uuidString).json"))
+    }
+
+    private func sampleDisplays() throws -> [DisplayTarget] {
+        try JSONDecoder().decode([DisplayTarget].self, from: Data(#"""
+        [{"id":1,"name":"Built-in Retina Display","frame":[0,0,1512,982],"pixelSize":[3024,1964],"scale":2,"isMain":true},
+         {"id":5,"name":"External Display","frame":[-273,-1080,1920,1080],"pixelSize":[3840,2160],"scale":2,"isMain":false}]
+        """#.utf8))
+    }
+
+    @MainActor
+    func testRecordHUDPreferencesPersistAndRestore() {
+        let host = makeHost()
+        let first = RecordModel(host: host, defaults: suite)
+        // With camera == false, changing mic, systemAudio, cameraID, and source persists via didSet without touching hardware.
+        first.mic = true
+        first.systemAudio = true
+        first.cameraID = "cam-b"
+        first.source = .area
+
+        let raw = suite.data(forKey: RecordHUDPrefs.key)
+        XCTAssertNotNil(raw)
+        XCTAssertEqual(RecordHUDPrefs.key, "RecordHUDPrefs.v1")
+
+        let restored = RecordModel(host: host, defaults: suite)
+        XCTAssertTrue(restored.mic)
+        XCTAssertTrue(restored.systemAudio)
+        XCTAssertFalse(restored.camera)
+        XCTAssertEqual(restored.cameraID, "cam-b")
+        XCTAssertEqual(restored.source, .area)
+        XCTAssertFalse(restored.cameraLive, "restoring preferences must not start hardware in init")
+
+        // Verify camera == true restores as well (written directly to avoid starting a real camera in tests).
+        RecordHUDPrefs(mic: true, systemAudio: true, camera: true, cameraID: "cam-b", source: RecordModel.Source.area.rawValue)
+            .save(suite)
+        let restoredWithCamera = RecordModel(host: host, defaults: suite)
+        XCTAssertTrue(restoredWithCamera.camera)
+        XCTAssertEqual(restoredWithCamera.cameraID, "cam-b")
+        XCTAssertFalse(restoredWithCamera.cameraLive, "restoring camera preference must not start hardware in init")
+    }
+
+    @MainActor
+    func testRecordHUDPreferencesRespectRememberingFlag() {
+        let host = makeHost()
+        let rm = RecordModel(host: host, defaults: suite)
+        rm.mic = true
+        rm.systemAudio = false
+        rm.source = .window
+
+        RecordingDefaults.remembering = false
+        rm.mic = false
+        rm.systemAudio = true
+        rm.source = .area
+        RecordingDefaults.remembering = true
+
+        let loaded = RecordHUDPrefs.load(suite)
+        XCTAssertTrue(loaded.mic)
+        XCTAssertFalse(loaded.systemAudio)
+        XCTAssertEqual(loaded.source, RecordModel.Source.window.rawValue)
+    }
+
+    @MainActor
+    func testRecordHUDPreferencesFallbackForUnknownSource() {
+        RecordHUDPrefs(mic: true, systemAudio: true, camera: false, cameraID: nil, source: 999).save(suite)
+        let restored = RecordModel(host: makeHost(), defaults: suite)
+        XCTAssertEqual(restored.source, .display)
+        XCTAssertTrue(restored.mic)
+        XCTAssertTrue(restored.systemAudio)
+    }
+
+    @MainActor
+    func testSuspendCameraPreviewPreservesCameraPreference() {
+        RecordHUDPrefs(mic: true, systemAudio: false, camera: true, cameraID: "cam-1", source: RecordModel.Source.display.rawValue)
+            .save(suite)
+        let rm = RecordModel(host: makeHost(), defaults: suite)
+        XCTAssertTrue(rm.camera)
+        XCTAssertFalse(rm.cameraPreviewSuspended)
+
+        // cameraLive is false, so suspending never touches real camera hardware.
+        rm.suspendCameraPreview()
+        XCTAssertTrue(rm.cameraPreviewSuspended)
+        XCTAssertTrue(rm.camera, "suspendCameraPreview must preserve the user's camera preference")
+        XCTAssertTrue(RecordHUDPrefs.load(suite).camera, "stored camera preference must stay true after hiding HUD")
+
+        // Guard resume with snapshot flag so tests never open a real camera.
+        rm.setSnapshotCamera(true, cameras: [])
+        rm.resumeCameraPreviewIfNeeded()
+        XCTAssertFalse(rm.cameraPreviewSuspended)
+        XCTAssertTrue(rm.camera)
+
+        // A fresh model still restores camera == true.
+        let next = RecordModel(host: makeHost(), defaults: suite)
+        XCTAssertTrue(next.camera)
+        XCTAssertEqual(next.cameraID, "cam-1")
+    }
+
+    @MainActor
+    func testHUDPanelHeightDoesNotExpandForMultipleCamerasOrDisplays() throws {
+        let rm = RecordModel(host: makeHost(), defaults: suite)
+        rm.source = .display
+        let baseIdleH = rm.hudPanelHeight()
+
+        rm.displays = try sampleDisplays()
+        rm.setSnapshotCamera(true, cameras: [
+            CameraTarget(id: "a", name: "Cam A", isDefault: true, format: "1280x720 @ 30"),
+            CameraTarget(id: "b", name: "Cam B", isDefault: false, format: "1920x1080 @ 30"),
+        ])
+        XCTAssertEqual(rm.hudPanelHeight(), baseIdleH,
+                       "removed cameraList and displayList bars must not inflate hudPanelHeight()")
+
+        rm.source = .window
+        XCTAssertGreaterThan(rm.hudPanelHeight(), baseIdleH,
+                             "selectedWindowPill still needs room in .window mode")
+
+        rm.setSnapshotPhase(.countdown(2))
+        let countdownH = rm.hudPanelHeight()
+        XCTAssertLessThan(countdownH, baseIdleH + 52)
+    }
+
+    @MainActor
+    func testShouldShowDisplayPickers() throws {
+        let rm = RecordModel(host: makeHost(), defaults: suite)
+        let twoDisplays = try sampleDisplays()
+
+        XCTAssertFalse(rm.shouldShowDisplayPickers, "0 displays should not show picker")
+        rm.displays = [twoDisplays[0]]
+        XCTAssertFalse(rm.shouldShowDisplayPickers, "1 display should not show picker")
+
+        rm.displays = twoDisplays
+        XCTAssertTrue(rm.shouldShowDisplayPickers, "2 displays in idle .display mode should show picker")
+
+        rm.source = .window
+        XCTAssertFalse(rm.shouldShowDisplayPickers)
+        rm.source = .area
+        XCTAssertFalse(rm.shouldShowDisplayPickers)
+        rm.source = .display
+        XCTAssertTrue(rm.shouldShowDisplayPickers)
+
+        rm.setSnapshotPhase(.countdown(3))
+        XCTAssertFalse(rm.shouldShowDisplayPickers)
+        rm.setSnapshotPhase(.recording, elapsed: 2)
+        XCTAssertFalse(rm.shouldShowDisplayPickers)
+        rm.setSnapshotPhase(.paused, elapsed: 2)
+        XCTAssertFalse(rm.shouldShowDisplayPickers)
+        rm.setSnapshotPhase(.idle)
+        XCTAssertTrue(rm.shouldShowDisplayPickers)
+    }
+
+    @MainActor
+    func testCameraDrawerExpandsAndCollapsesHUDPanelHeight() {
+        let rm = RecordModel(host: makeHost(), defaults: suite)
+        rm.source = .display
+        let baseIdleH = rm.hudPanelHeight()
+        XCTAssertFalse(rm.cameraDrawerOpen)
+
+        var layoutChanges = 0
+        rm.onLayoutChanged = { layoutChanges += 1 }
+
+        // Drawer open with 0 cameras expands height by drawer height + VStack spacing (12).
+        rm.setSnapshotCamera(false, cameras: [])
+        rm.cameraDrawerOpen = true
+        XCTAssertEqual(rm.hudPanelHeight(), baseIdleH + RecordModel.cameraDrawerHeight(cameraCount: 0) + 12)
+        XCTAssertGreaterThan(layoutChanges, 0)
+
+        // Height grows for 1 and 2 cameras, and caps the visible list at 3 rows for 4+ cameras.
+        let oneCam = [CameraTarget(id: "a", name: "Cam A", isDefault: true, format: "1280x720 @ 30")]
+        let twoCams = oneCam + [CameraTarget(id: "b", name: "Cam B", isDefault: false, format: "1920x1080 @ 30")]
+        let fourCams = twoCams + [
+            CameraTarget(id: "c", name: "Cam C", isDefault: false, format: "1920x1080 @ 30"),
+            CameraTarget(id: "d", name: "Cam D", isDefault: false, format: "1920x1080 @ 30"),
+        ]
+
+        rm.setSnapshotCamera(false, cameras: oneCam)
+        let h1 = rm.hudPanelHeight()
+        XCTAssertEqual(h1, baseIdleH + RecordModel.cameraDrawerHeight(cameraCount: 1) + 12)
+
+        rm.setSnapshotCamera(false, cameras: twoCams)
+        let h2 = rm.hudPanelHeight()
+        XCTAssertGreaterThan(h2, h1)
+        XCTAssertEqual(h2, baseIdleH + RecordModel.cameraDrawerHeight(cameraCount: 2) + 12)
+
+        rm.setSnapshotCamera(false, cameras: fourCams)
+        let h4 = rm.hudPanelHeight()
+        XCTAssertEqual(h4, baseIdleH + RecordModel.cameraDrawerHeight(cameraCount: 3) + 12,
+                       "device picker list height should cap at 3 visible rows")
+
+        // Window mode includes both selectedWindowPill and the camera drawer.
+        rm.source = .window
+        XCTAssertEqual(rm.hudPanelHeight(), h4 + 52)
+        rm.source = .display
+
+        // Closing collapses right back to base idle height.
+        rm.cameraDrawerOpen = false
+        XCTAssertEqual(rm.hudPanelHeight(), baseIdleH)
+    }
+
+    @MainActor
+    func testCameraDrawerClosesAutomaticallyWhenPhaseLeavesIdle() {
+        let rm = RecordModel(host: makeHost(), defaults: suite)
+        rm.source = .display
+        let baseIdleH = rm.hudPanelHeight()
+        rm.setSnapshotCamera(false, cameras: [
+            CameraTarget(id: "a", name: "Cam A", isDefault: true, format: "1280x720 @ 30"),
+        ])
+
+        for nonIdle: RecordModel.Phase in [.countdown(3), .starting, .recording, .paused, .stopping] {
+            rm.setSnapshotPhase(.idle)
+            rm.cameraDrawerOpen = true
+            XCTAssertTrue(rm.cameraDrawerOpen)
+            XCTAssertGreaterThan(rm.hudPanelHeight(), baseIdleH)
+
+            rm.setSnapshotPhase(nonIdle, elapsed: 1)
+            XCTAssertFalse(rm.cameraDrawerOpen, "cameraDrawerOpen must close when entering \(nonIdle)")
+            XCTAssertLessThan(rm.hudPanelHeight(), baseIdleH + 20, "hudPanelHeight must collapse when leaving .idle")
+        }
+    }
+
+    @MainActor
+    func testToggleCameraDrawerAutoEnablesCameraAndGuardsNonIdle() {
+        let rm = RecordModel(host: makeHost(), defaults: suite)
+        let cam = CameraTarget(id: "a", name: "Cam A", isDefault: true, format: "1280x720 @ 30")
+
+        // With 0 cameras, opening the drawer leaves camera off.
+        rm.setSnapshotCamera(false, cameras: [])
+        rm.toggleCameraDrawer()
+        XCTAssertTrue(rm.cameraDrawerOpen)
+        XCTAssertFalse(rm.camera)
+        rm.toggleCameraDrawer()
+        XCTAssertFalse(rm.cameraDrawerOpen)
+
+        // With cameras available, opening the drawer turns camera on (safe in snapshot mode).
+        rm.setSnapshotCamera(false, cameras: [cam])
+        rm.toggleCameraDrawer()
+        XCTAssertTrue(rm.cameraDrawerOpen)
+        XCTAssertTrue(rm.camera)
+        rm.toggleCameraDrawer()
+        XCTAssertFalse(rm.cameraDrawerOpen)
+        XCTAssertTrue(rm.camera, "closing the drawer keeps the camera on for the bubble")
+
+        // Cannot open the drawer while recording.
+        rm.setSnapshotPhase(.recording, elapsed: 2)
+        rm.toggleCameraDrawer()
+        XCTAssertFalse(rm.cameraDrawerOpen)
+    }
+
+    @MainActor
+    func testHUDBarFrameGeometry() {
+        let screenFrame = NSRect(x: 100, y: 50, width: 1440, height: 900)
+        let bar = StudioController.hudBarFrame(on: screenFrame)
+        XCTAssertEqual(bar.width, RecordHUD.idleWidth)
+        XCTAssertEqual(bar.height, 56)
+        XCTAssertEqual(bar.midX, screenFrame.midX, accuracy: 0.001)
+        XCTAssertEqual(bar.minY, screenFrame.minY + 60 + 16, accuracy: 0.001)
     }
 }

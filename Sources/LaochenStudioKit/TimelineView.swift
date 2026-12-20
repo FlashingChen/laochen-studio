@@ -25,6 +25,8 @@ struct TimelineActions {
     var removeTilt: (String) -> Void = { _ in }
     var deleteSelection: () -> Void = {}
     var split: () -> Void = {}
+    var trimLeft: () -> Void = {}
+    var trimRight: () -> Void = {}
     var togglePlay: () -> Void = {}
     /// Dragging a keyframe diamond along its row: it should sit at this timeline time.
     var tiltMoveChanged: (String, Double) -> Void = { _, _ in }
@@ -1189,10 +1191,13 @@ final class TimelineCanvasView: NSView {
 
     override func keyDown(with event: NSEvent) {
         if event.keyCode == 53, cancelDraft() { return }
+        let noMods = event.modifierFlags.intersection([.command, .control, .option]).isEmpty
         switch event.keyCode {
         case 51, 117: actions.deleteSelection()
         case 49: actions.togglePlay()
-        case 1 where event.modifierFlags.intersection([.command, .control, .option]).isEmpty: actions.split()
+        case 1 where noMods: actions.split()
+        case 12 where noMods: actions.trimLeft()
+        case 13 where noMods: actions.trimRight()
         case 123: actions.seek(max(0, playhead - (event.modifierFlags.contains(.shift) ? 1 : 1.0 / 30)))
         case 124: actions.seek(min(scene.duration, playhead + (event.modifierFlags.contains(.shift) ? 1 : 1.0 / 30)))
         default: super.keyDown(with: event)
@@ -1250,6 +1255,8 @@ struct TimelineRepresentable: NSViewRepresentable {
             removeTilt: { m.removeTilt($0) },
             deleteSelection: { m.deleteSelection() },
             split: { m.split() },
+            trimLeft: { m.trimLeft() },
+            trimRight: { m.trimRight() },
             togglePlay: { m.playback.togglePlay() },
             tiltMoveChanged: { m.tiltMoveChanged(id: $0, to: $1) },
             tiltMoveEnded: { m.tiltMoveEnded(id: $0, to: $1) },

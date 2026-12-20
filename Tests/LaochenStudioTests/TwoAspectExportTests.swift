@@ -227,4 +227,158 @@ final class ExportSelectionTests: XCTestCase {
         let two = ExportModel.estimateBytes(canvas: model.canvas(for: .portrait), fps: 60, codec: .hevc, duration: 10)
         XCTAssertEqual(model.estimatedBytes, one + two, accuracy: 1, "the estimate is the sum")
     }
+
+    func testSourceAspectUsesScreenSizeInExportModel() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("laochen-src-asp-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
+        let project = Project.make(name: "MacBook", size: [3024, 1964], fps: 60, duration: 10)
+        let pkg = try ProjectPackage.create(at: dir.appendingPathComponent("MacBook.laochen"), project: project)
+        let (p, loaded) = try ProjectPackage.open(at: pkg.url)
+        let session = ProjectSession(package: p, project: loaded)
+        let model = ExportModel(session: session, host: AppModel(), time: 0, cursorTrack: nil)
+        defer { model.shutdown() }
+        XCTAssertEqual(model.sourceSize, [3024, 1964])
+        XCTAssertEqual(model.canvas(for: .source), CanvasSize(width: 1662, height: 1080))
+        model.select([.portrait, .source])
+        XCTAssertEqual(model.aspects, [.source, .portrait])
+        XCTAssertEqual(session.project.export.exportAspects, ["source", "3:4"])
+    }
+
+    func testSanitizeFileNameAndUniqueURLs() {
+        let dir = URL(fileURLWithPath: "/tmp/laochen-test", isDirectory: true)
+        XCTAssertEqual(ExportModel.sanitizeFileName("  Demo / A:B  "), "Demo - A-B")
+        XCTAssertEqual(ExportModel.sanitizeFileName("   "), "Export")
+        XCTAssertEqual(ExportModel.sanitizeFileName(""), "Export")
+
+        let urls = ExportModel.uniqueURLs(directory: dir, name: "A/B:C", aspects: [.standard, .portrait]) { _ in false }
+        XCTAssertEqual(urls.map(\.lastPathComponent), ["A-B-C 4x3.mp4", "A-B-C 3x4.mp4"])
+
+        let bumped = ExportModel.uniqueURLs(directory: dir, name: "A/B:C", aspects: [.standard, .portrait]) {
+            $0.lastPathComponent == "A-B-C 4x3.mp4"
+        }
+        XCTAssertEqual(bumped.map(\.lastPathComponent), ["A-B-C 4x3 2.mp4", "A-B-C 3x4 2.mp4"])
+
+        let fallback = ExportModel.uniqueURLs(directory: dir, name: "   ", aspects: [.widescreen]) { _ in false }
+        XCTAssertEqual(fallback.map(\.lastPathComponent), ["Export 16x9.mp4"])
+    }
+
+    func testCustomOutputDirectoryIsUsedAndResetsDonePhase() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("laochen-outdir-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+
+        let customDir = root.appendingPathComponent("Custom Exports", isDirectory: true)
+        let project = Project.make(name: "Demo", size: [1920, 1080], fps: 60, duration: 10)
+        let pkg = try ProjectPackage.create(at: root.appendingPathComponent("Demo.laochen"), project: project)
+        let (p, loaded) = try ProjectPackage.open(at: pkg.url)
+        let session = ProjectSession(package: p, project: loaded)
+        let model = ExportModel(session: session, host: AppModel(), time: 0, cursorTrack: nil, outputDirectory: customDir)
+        defer { model.shutdown() }
+
+        XCTAssertEqual(model.outputDirectory, customDir)
+        XCTAssertEqual(model.outputDirectoryLabel, "Custom Exports")
+
+        let gate = Gate()
+        model.start { _, _, o, _, _ in
+            gate.markStarted(o.output.path)
+            try Data("x".utf8).write(to: o.output)
+            return result(o)
+        }
+        for _ in 0..<300 where model.phase == .running { try await Task.sleep(for: .milliseconds(10)) }
+
+        XCTAssertEqual(model.phase, .done)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: customDir.path))
+        let expectedURL = customDir.appendingPathComponent("Demo 16x9.mp4")
+        XCTAssertEqual(model.outputURLs, [expectedURL])
+        XCTAssertEqual(gate.startedNames, [expectedURL.path])
+
+        let otherDir = root.appendingPathComponent("Other Exports", isDirectory: true)
+        model.outputDirectory = otherDir
+        XCTAssertEqual(model.phase, .idle)
+        XCTAssertEqual(model.progress, 0)
+    }
+
+    func testOutputDirectoryPersistenceAndFallback() throws {
+        let suiteName = "laochen.export.test.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suiteName) }
+
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("laochen-persist-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+
+        let project = Project.make(name: "P", size: [1920, 1080], fps: 60, duration: 10)
+        let pkg = try ProjectPackage.create(at: root.appendingPathComponent("P.laochen"), project: project)
+        let (p, loaded) = try ProjectPackage.open(at: pkg.url)
+        let session = ProjectSession(package: p, project: loaded)
+
+        // Default when unset
+        let first = ExportModel(session: session, host: AppModel(), time: 0, cursorTrack: nil, defaults: defaults)
+        defer { first.shutdown() }
+        XCTAssertEqual(first.outputDirectory, ExportModel.defaultOutputDirectory)
+
+        // Persists user choice
+        let chosen = root.appendingPathComponent("Saved", isDirectory: true)
+        try FileManager.default.createDirectory(at: chosen, withIntermediateDirectories: true)
+        first.outputDirectory = chosen
+        XCTAssertEqual(defaults.string(forKey: ExportModel.outputDirectoryKey), chosen.path)
+
+        let second = ExportModel(session: session, host: AppModel(), time: 0, cursorTrack: nil, defaults: defaults)
+        defer { second.shutdown() }
+        XCTAssertEqual(second.outputDirectory, chosen)
+
+        // Falls back when saved path is a regular file
+        let file = root.appendingPathComponent("not-a-dir.txt")
+        try Data("x".utf8).write(to: file)
+        defaults.set(file.path, forKey: ExportModel.outputDirectoryKey)
+        XCTAssertEqual(ExportModel.savedOutputDirectory(defaults: defaults), ExportModel.defaultOutputDirectory)
+    }
+
+    func testCustomOutputNameExportsWithoutDuplicateExtensionAndResetsDonePhase() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("laochen-outname-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+
+        let customDir = root.appendingPathComponent("Exports", isDirectory: true)
+        let project = Project.make(name: "Original", size: [1920, 1080], fps: 60, duration: 10)
+        let pkg = try ProjectPackage.create(at: root.appendingPathComponent("Original.laochen"), project: project)
+        let (p, loaded) = try ProjectPackage.open(at: pkg.url)
+        let session = ProjectSession(package: p, project: loaded)
+        let model = ExportModel(session: session, host: AppModel(), time: 0, cursorTrack: nil, outputDirectory: customDir)
+        defer { model.shutdown() }
+
+        XCTAssertEqual(model.outputName, "Original")
+        XCTAssertEqual(ExportModel.sanitizeFileName("demo.mp4"), "demo")
+        XCTAssertEqual(ExportModel.sanitizeFileName("  demo.MP4  "), "demo")
+        XCTAssertEqual(ExportModel.sanitizeFileName(".mp4"), "Export")
+
+        let gate = Gate()
+        model.outputName = "我的新视频"
+        model.start { _, _, o, _, _ in
+            gate.markStarted(o.output.lastPathComponent)
+            try Data("x".utf8).write(to: o.output)
+            return result(o)
+        }
+        for _ in 0..<300 where model.phase == .running { try await Task.sleep(for: .milliseconds(10)) }
+
+        XCTAssertEqual(model.phase, .done)
+        XCTAssertEqual(model.outputURLs, [customDir.appendingPathComponent("我的新视频 16x9.mp4")])
+        XCTAssertEqual(gate.startedNames, ["我的新视频 16x9.mp4"])
+
+        model.outputName = "demo.mp4"
+        XCTAssertEqual(model.phase, .idle)
+        XCTAssertEqual(model.progress, 0)
+
+        model.start { _, _, o, _, _ in
+            gate.markStarted(o.output.lastPathComponent)
+            try Data("x".utf8).write(to: o.output)
+            return result(o)
+        }
+        for _ in 0..<300 where model.phase == .running { try await Task.sleep(for: .milliseconds(10)) }
+
+        XCTAssertEqual(model.phase, .done)
+        XCTAssertEqual(model.outputURLs, [customDir.appendingPathComponent("demo 16x9.mp4")])
+        XCTAssertEqual(gate.startedNames, ["我的新视频 16x9.mp4", "demo 16x9.mp4"])
+    }
 }

@@ -4,14 +4,15 @@ import SwiftUI
 struct ExportSheet: View {
     @Bindable var export: ExportModel
     var onClose: () -> Void
+    @FocusState private var isFilenameFocused: Bool
 
     private static let captionWidth: CGFloat = 80
 
     /// Preview heights: all selected aspects share one height, fitted into the stage area (captions included).
-    private static func previewHeight(aspects: [AspectRatio], in area: CGSize, gap: CGFloat, caption: CGFloat) -> CGFloat {
+    private static func previewHeight(aspects: [AspectRatio], sourceSize: [Int]?, in area: CGSize, gap: CGFloat, caption: CGFloat) -> CGFloat {
         var h = min(area.height - caption, 360)
         func total(_ h: CGFloat) -> CGFloat {
-            aspects.reduce(0) { $0 + max(h * CGFloat($1.ratio), captionWidth) } + gap * CGFloat(aspects.count - 1)
+            aspects.reduce(0) { $0 + max(h * CGFloat($1.ratio(sourceSize: sourceSize)), captionWidth) } + gap * CGFloat(aspects.count - 1)
         }
         while h > 40, total(h) > area.width { h -= 2 }
         return max(40, h)
@@ -35,7 +36,7 @@ struct ExportSheet: View {
                 .fill(ExportStyle.stageFill)
             GeometryReader { g in
                 let area = CGSize(width: g.size.width - 40, height: g.size.height - 40)
-                let h = Self.previewHeight(aspects: export.aspects, in: area, gap: 10, caption: 26)
+                let h = Self.previewHeight(aspects: export.aspects, sourceSize: export.sourceSize, in: area, gap: 10, caption: 26)
                 HStack(alignment: .top, spacing: 10) {
                     ForEach(export.aspects, id: \.self) { a in preview(a, height: h) }
                 }
@@ -46,7 +47,7 @@ struct ExportSheet: View {
     }
 
     private func preview(_ a: AspectRatio, height h: CGFloat) -> some View {
-        let w = h * CGFloat(a.ratio)
+        let w = h * CGFloat(a.ratio(sourceSize: export.sourceSize))
         let c = export.canvas(for: a)
         return VStack(spacing: 10) {
             Group {
@@ -64,7 +65,7 @@ struct ExportSheet: View {
                 .font(.system(size: 11)).monospacedDigit().foregroundStyle(Palette.muted)
                 .lineLimit(1).minimumScaleFactor(0.7)
                 .frame(width: max(w, Self.captionWidth))
-                .accessibilityLabel("\(a.rawValue)，\(c.width) × \(c.height)")
+                .accessibilityLabel("\(a.displayName)，\(c.width) × \(c.height)")
         }
         .frame(width: max(w, Self.captionWidth), height: h + 26, alignment: .top)
         .transition(.opacity)
@@ -92,12 +93,25 @@ struct ExportSheet: View {
                     SegItem(id: 30, title: "30", symbol: nil, accessibility: "30 帧/秒"),
                     SegItem(id: 60, title: "60", symbol: nil, accessibility: "60 帧/秒"),
                 ], selection: export.fps, height: 28) { export.fps = $0 }.frame(width: 2 * 80 + 4))
+                row("doc.text", filenameField)
+                row("folder", outputDirectoryButton)
             }
             .disabled(export.isBusy)
             .opacity(export.isBusy ? 0.5 : 1)
             Spacer(minLength: 0)
             sizeBlock
             Spacer(minLength: 0).frame(height: 18)
+            if case .failed(let message) = export.phase {
+                Text(message)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(Palette.record)
+                    .lineLimit(3)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 4)
+                    .padding(.bottom, 10)
+                    .transition(.opacity)
+            }
             exportButton
         }
         .frame(width: 340)
@@ -109,7 +123,7 @@ struct ExportSheet: View {
             ForEach(AspectRatio.allCases, id: \.self) { a in
                 let on = export.isSelected(a)
                 Button { export.toggle(a) } label: {
-                    Text(a.rawValue).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                    Text(a.displayName).font(.system(size: 11.5, weight: .medium)).lineLimit(1).minimumScaleFactor(0.85)
                         .foregroundStyle(on ? Palette.ink : Palette.muted)
                         .frame(maxWidth: .infinity).frame(height: 28)
                         .background {
@@ -122,14 +136,59 @@ struct ExportSheet: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(PressScale(scale: 0.97))
-                .accessibilityLabel("导出 \(a.rawValue)")
+                .accessibilityLabel("导出 \(a.displayName)")
                 .accessibilityAddTraits(on ? .isSelected : [])
-                .help(a.rawValue)
+                .help(a.displayName)
             }
         }
         .padding(2)
         .background(RoundedRectangle(cornerRadius: Radius.control + 1, style: .continuous).fill(Palette.track))
-        .frame(width: 5 * 48 + 4)
+        .frame(maxWidth: .infinity)
+    }
+
+    private var filenameField: some View {
+        HStack(spacing: 4) {
+            TextField("文件名", text: $export.outputName)
+                .textFieldStyle(.plain)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(Palette.ink)
+                .focused($isFilenameFocused)
+                .accessibilityLabel("导出文件名")
+                .help("修改导出文件名")
+            Text(".mp4")
+                .font(.system(size: 11.5))
+                .foregroundStyle(Palette.faint)
+        }
+        .padding(.horizontal, 10)
+        .frame(width: 244, height: 28)
+        .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).fill(Palette.control))
+        .overlay(
+            RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
+                .strokeBorder(isFilenameFocused ? Palette.accent.opacity(0.6) : .clear, lineWidth: 1)
+        )
+    }
+
+    private var outputDirectoryButton: some View {
+        Button { export.chooseOutputDirectory() } label: {
+            HStack(spacing: 6) {
+                Text(export.outputDirectoryLabel)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Palette.ink)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(Palette.muted)
+            }
+            .padding(.horizontal, 12)
+            .frame(width: 244, height: 28, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).fill(Palette.control))
+            .contentShape(RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
+        }
+        .buttonStyle(PressScale(scale: 0.97))
+        .help(export.outputDirectory.path)
+        .accessibilityLabel("导出位置 \(export.outputDirectoryLabel)")
     }
 
     private func row<C: View>(_ symbol: String, _ content: C) -> some View {
@@ -162,32 +221,36 @@ struct ExportSheet: View {
 
     private var exportButton: some View {
         HStack(spacing: 10) {
-            ZStack {
-                RoundedRectangle(cornerRadius: Radius.control + 1, style: .continuous).fill(background)
-                if export.phase == .running {
-                    GeometryReader { g in
-                        ZStack(alignment: .leading) {
-                            Rectangle().fill(Palette.primary).frame(width: max(0, g.size.width * export.progress))
-                                .animation(Motion.snap, value: export.progress)
-                            Text("\(Int(export.progress * 100))%").font(.system(size: 12.5, weight: .medium)).monospacedDigit()
-                                .foregroundStyle(.white).blendMode(.difference)
-                                .frame(maxWidth: .infinity)
+            Button {
+                if export.phase != .running, export.phase != .done { export.start() }
+            } label: {
+                ZStack {
+                    RoundedRectangle(cornerRadius: Radius.control + 1, style: .continuous).fill(background)
+                    if export.phase == .running {
+                        GeometryReader { g in
+                            ZStack(alignment: .leading) {
+                                Rectangle().fill(Palette.primary).frame(width: max(0, g.size.width * export.progress))
+                                    .animation(Motion.snap, value: export.progress)
+                                Text("\(Int(export.progress * 100))%").font(.system(size: 12.5, weight: .medium)).monospacedDigit()
+                                    .foregroundStyle(.white).blendMode(.difference)
+                                    .frame(maxWidth: .infinity)
+                            }
                         }
+                        .clipShape(RoundedRectangle(cornerRadius: Radius.control + 1, style: .continuous))
+                    } else if export.phase == .done {
+                        Image(systemName: "checkmark").font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
+                            .transition(.opacity)
+                    } else {
+                        Text(isFailed ? "重试" : "导出").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
                     }
-                    .clipShape(RoundedRectangle(cornerRadius: Radius.control + 1, style: .continuous))
-                } else if export.phase == .done {
-                    Image(systemName: "checkmark").font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
-                        .transition(.opacity)
-                } else {
-                    Text(isFailed ? "重试" : "导出").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
                 }
+                .frame(width: export.phase == .done ? 40 : nil, height: 36)
+                .frame(maxWidth: export.phase == .done ? 40 : .infinity)
+                .contentShape(RoundedRectangle(cornerRadius: Radius.control + 1, style: .continuous))
             }
-            .frame(width: export.phase == .done ? 40 : nil, height: 36)
-            .contentShape(Rectangle())
-            .onTapGesture { if export.phase != .running, export.phase != .done { export.start() } }
-            .accessibilityElement()
-            .accessibilityLabel(export.phase == .running ? "正在导出" : "导出")
-            .accessibilityAddTraits(.isButton)
+            .buttonStyle(PressScale(scale: 0.97))
+            .disabled(export.phase == .running || export.phase == .done)
+            .accessibilityLabel(export.phase == .running ? "正在导出" : (export.phase == .done ? "导出完成" : (isFailed ? "重试" : "导出")))
             if export.phase == .running {
                 IconButton(symbol: "xmark", label: "取消导出", size: 36, background: Palette.control) { export.cancel() }
             }

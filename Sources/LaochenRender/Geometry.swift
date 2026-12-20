@@ -73,14 +73,20 @@ public struct Matrix3: Equatable, Sendable {
 // MARK: - Canvas and aspect
 
 public enum AspectRatio: String, CaseIterable, Sendable {
+    case source = "source"
     case widescreen = "16:9"
     case standard = "4:3"
     case square = "1:1"
     case portrait = "3:4"
     case vertical = "9:16"
 
+    public var displayName: String {
+        self == .source ? "原比例" : rawValue
+    }
+
     public var ratio: Double {
         switch self {
+        case .source: 16.0 / 9.0
         case .widescreen: 16.0 / 9.0
         case .standard: 4.0 / 3.0
         case .square: 1
@@ -89,17 +95,27 @@ public enum AspectRatio: String, CaseIterable, Sendable {
         }
     }
 
+    public func ratio(sourceSize: [Int]?) -> Double {
+        if self == .source {
+            if let s = sourceSize, s.count == 2, s[0] > 0, s[1] > 0 {
+                return Double(s[0]) / Double(s[1])
+            }
+            return 16.0 / 9.0
+        }
+        return self.ratio
+    }
+
     public static func parse(_ text: String) throws -> AspectRatio {
         guard let a = AspectRatio(rawValue: text.trimmingCharacters(in: .whitespaces)) else {
-            throw LaochenError(.invalidValue, "Unknown aspect \"\(text)\".", hint: "Use 16:9, 4:3, 1:1, 3:4 or 9:16.")
+            throw LaochenError(.invalidValue, "Unknown aspect \"\(text)\".", hint: "Use source, 16:9, 4:3, 1:1, 3:4 or 9:16.")
         }
         return a
     }
 
-    /// The nearest named aspect for a size.
+    /// The nearest named fixed aspect for a size (never `.source`).
     public static func nearest(width: Int, height: Int) -> AspectRatio {
         let r = Double(width) / Double(max(height, 1))
-        return allCases.min { abs($0.ratio - r) < abs($1.ratio - r) }!
+        return allCases.filter { $0 != .source }.min { abs($0.ratio - r) < abs($1.ratio - r) }!
     }
 }
 
@@ -141,32 +157,41 @@ public enum OutputSizing {
 
     public static func even(_ v: Double) -> Int { max(2, Int((v / 2).rounded()) * 2) }
 
-    public static func canvas(aspect: AspectRatio, shortSide: Int) -> CanvasSize {
+    public static func canvas(aspect: AspectRatio, shortSide: Int, sourceSize: [Int]? = nil) -> CanvasSize {
         switch aspect {
-        case .widescreen: CanvasSize(width: even(Double(shortSide) * 16 / 9), height: even(Double(shortSide)))
-        case .standard: CanvasSize(width: even(Double(shortSide) * 4 / 3), height: even(Double(shortSide)))
-        case .square: CanvasSize(width: even(Double(shortSide)), height: even(Double(shortSide)))
-        case .portrait: CanvasSize(width: even(Double(shortSide)), height: even(Double(shortSide) * 4 / 3))
-        case .vertical: CanvasSize(width: even(Double(shortSide)), height: even(Double(shortSide) * 16 / 9))
+        case .source:
+            let r = aspect.ratio(sourceSize: sourceSize)
+            if r >= 1 {
+                return CanvasSize(width: even(Double(shortSide) * r), height: even(Double(shortSide)))
+            } else {
+                return CanvasSize(width: even(Double(shortSide)), height: even(Double(shortSide) / r))
+            }
+        case .widescreen: return CanvasSize(width: even(Double(shortSide) * 16 / 9), height: even(Double(shortSide)))
+        case .standard: return CanvasSize(width: even(Double(shortSide) * 4 / 3), height: even(Double(shortSide)))
+        case .square: return CanvasSize(width: even(Double(shortSide)), height: even(Double(shortSide)))
+        case .portrait: return CanvasSize(width: even(Double(shortSide)), height: even(Double(shortSide) * 4 / 3))
+        case .vertical: return CanvasSize(width: even(Double(shortSide)), height: even(Double(shortSide) * 16 / 9))
         }
     }
 
     /// Resolves the canvas for an export or a render.
     /// - `aspect` and `resolution` are what the user asked for (nil = use the project's export settings).
     /// - `width` is the `render --width` override: the height follows from the aspect.
-    public static func resolve(aspect: String?, resolution: String?, width: Int? = nil, defaults: ExportSettings) throws -> CanvasSize {
+    public static func resolve(aspect: String?, resolution: String?, width: Int? = nil, defaults: ExportSettings,
+                               sourceSize: [Int]? = nil) throws -> CanvasSize {
         let explicitAspect = try aspect.map(AspectRatio.parse)
         let defaultAspect = AspectRatio(rawValue: defaults.aspect) ?? .widescreen
         let chosen = explicitAspect ?? defaultAspect
+        let chosenRatio = chosen.ratio(sourceSize: sourceSize)
         if let width {
             guard width >= 16, width <= 8192 else { throw LaochenError(.invalidValue, "Width must be between 16 and 8192.") }
-            return CanvasSize(width: even(Double(width)), height: even(Double(width) / chosen.ratio))
+            return CanvasSize(width: even(Double(width)), height: even(Double(width) / chosenRatio))
         }
         if let resolution {
             switch try parseResolution(resolution) {
-            case .shortSide(let s): return canvas(aspect: chosen, shortSide: s)
+            case .shortSide(let s): return canvas(aspect: chosen, shortSide: s, sourceSize: sourceSize)
             case .exact(let w, let h):
-                if let explicitAspect, abs(Double(w) / Double(h) - explicitAspect.ratio) / explicitAspect.ratio > 0.02 {
+                if let explicitAspect, abs(Double(w) / Double(h) - chosenRatio) / chosenRatio > 0.02 {
                     throw LaochenError(.invalidValue, "Resolution \(w)x\(h) does not match aspect \(explicitAspect.rawValue).",
                                        hint: "Drop --aspect, or use a size with that aspect, or a named size such as 1080p.")
                 }
@@ -176,10 +201,10 @@ public enum OutputSizing {
         let base = defaults.resolution.count == 2 ? defaults.resolution : [1920, 1080]
         // The stored size wins only when it has the chosen aspect (a stored 9:16 aspect with a stale 1920x1080 size
         // must still export 9:16).
-        if abs(Double(base[0]) / Double(base[1]) - chosen.ratio) / chosen.ratio < 0.02 {
+        if abs(Double(base[0]) / Double(base[1]) - chosenRatio) / chosenRatio < 0.02 {
             return CanvasSize(width: even(Double(base[0])), height: even(Double(base[1])))
         }
-        return canvas(aspect: chosen, shortSide: min(base[0], base[1]))
+        return canvas(aspect: chosen, shortSide: min(base[0], base[1]), sourceSize: sourceSize)
     }
 }
 

@@ -20,7 +20,7 @@ struct EditorView: View {
 
     /// One window on a light #F8FAFD ground: the toolbar on top (traffic lights live in it), the stage with the
     /// inspector card on its right, the timeline card across the bottom (its own tool row, then the tracks).
-    static let toolbarH: CGFloat = 52
+    static let toolbarH: CGFloat = 46
     static let inspectorW: CGFloat = 300
     static let timelineBarH: CGFloat = 40
     static let transportH: CGFloat = 56
@@ -76,7 +76,7 @@ struct EditorView: View {
             GeometryReader { g in
                 let pad: CGFloat = 32, bottom: CGFloat = 4
                 let region = CGSize(width: max(60, g.size.width - 2 * pad), height: max(60, g.size.height - pad - bottom))
-                let aspect = (try? AspectRatio.parse(model.stageAspect).ratio) ?? 16.0 / 9.0
+                let aspect = (try? AspectRatio.parse(model.stageAspect).ratio(sourceSize: model.committedProject.sources.screen.size)) ?? 16.0 / 9.0
                 let w = min(region.width, region.height * aspect), h = w / aspect
                 ZStack {
                     preview
@@ -157,13 +157,13 @@ struct EditorView: View {
                 Button {
                     withAnimation(Motion.spring) { model.commit("画面比例", [.outputSet(OutputSetOp(aspect: a.rawValue))]) }
                 } label: {
-                    if a == current { Label(a.rawValue, systemImage: "checkmark") } else { Text(a.rawValue) }
+                    if a == current { Label(a.displayName, systemImage: "checkmark") } else { Text(a.displayName) }
                 }
             }
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: "aspectratio").font(.system(size: 12, weight: .medium))
-                Text(current.rawValue).font(.system(size: 12.5, weight: .medium))
+                Text(current.displayName).font(.system(size: 12.5, weight: .medium))
                 Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(Palette.muted)
             }
             .foregroundStyle(Palette.ink)
@@ -176,7 +176,7 @@ struct EditorView: View {
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
-        .accessibilityLabel("画面比例 \(current.rawValue)")
+        .accessibilityLabel("画面比例 \(current.displayName)")
         .help("画面比例")
     }
 
@@ -185,7 +185,19 @@ struct EditorView: View {
     private var toolbar: some View {
         HStack(spacing: 6) {
             Color.clear.frame(width: 76)   // traffic lights
-            IconButton(symbol: "square.grid.2x2", label: "项目") { StudioController.shared.showLibrary() }
+            Button { StudioController.shared.showLibrary() } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "chevron.left").font(.system(size: 11, weight: .semibold))
+                    Text("项目").font(.system(size: 12.5, weight: .medium))
+                }
+                .foregroundStyle(Palette.ink)
+                .padding(.leading, 9).padding(.trailing, 11).frame(height: 30)
+                .background(Capsule().fill(Palette.control))
+                .contentShape(Capsule())
+            }
+            .buttonStyle(PressScale(scale: 0.97))
+            .accessibilityLabel("返回项目与录制主页")
+            .help("返回项目与录制主页")
             ProjectTitle(name: model.projectName) { name in
                 StudioController.shared.rename(path: AppModel.key(model.session.package.url), to: name)
             }
@@ -197,20 +209,37 @@ struct EditorView: View {
                 model.refreshCheckpoints(); model.overlay = model.overlay == .history ? .none : .history
             }
             Spacer(minLength: 12)
+            recordButton
             agentButton
             Button { model.openExport() } label: {
                 Label("导出", systemImage: "square.and.arrow.up").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(.white)
                     .padding(.horizontal, 14).frame(height: 30)
                     .background(Capsule().fill(Palette.primary))
+                    .contentShape(Capsule())
             }
             .buttonStyle(PressScale(scale: 0.97))
-            .keyboardShortcut("e", modifiers: .command)
             .accessibilityLabel("导出")
+            .help("导出 (⌘E)")
         }
         .padding(.leading, 8).padding(.trailing, 14)
         .frame(height: Self.toolbarH)
         .frame(maxWidth: .infinity)
         .background(Palette.chrome)
+    }
+
+    private var recordButton: some View {
+        Button { StudioController.shared.showRecord() } label: {
+            HStack(spacing: 6) {
+                Circle().fill(Palette.record).frame(width: 8, height: 8)
+                Text("录制").font(.system(size: 12.5, weight: .medium)).foregroundStyle(Palette.ink)
+            }
+            .padding(.leading, 10).padding(.trailing, 12).frame(height: 30)
+            .background(Capsule().fill(Palette.control))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(PressScale(scale: 0.97))
+        .accessibilityLabel("录制")
+        .help("录制 (⌘R)")
     }
 
     private var agentButton: some View {
@@ -227,6 +256,7 @@ struct EditorView: View {
             }
             .padding(.leading, 10).padding(.trailing, 12).frame(height: 30)
             .background(Capsule().fill(on ? Palette.accent.opacity(0.16) : Palette.control))
+            .contentShape(Capsule())
         }
         .buttonStyle(PressScale(scale: 0.97))
         .accessibilityLabel("助手")
@@ -277,8 +307,8 @@ struct EditorView: View {
         ZStack {
             Color.black.opacity(0.18)
                 .ignoresSafeArea()
-                .onTapGesture { if !export.isBusy { model.exportModel = nil } }
-            ExportSheet(export: export, onClose: { model.exportModel = nil })
+                .onTapGesture { model.closeExport() }
+            ExportSheet(export: export, onClose: { model.closeExport() })
                 .transition(.opacity.combined(with: .scale(scale: 0.98)))
         }
     }
@@ -352,6 +382,7 @@ private struct BobDot: View {
 /// The row over the timeline: split at the playhead on the left, the timeline's magnification on the right.
 private struct TimelineBar: View {
     @Bindable var model: EditorModel
+    @State private var spin = 0.0
 
     var body: some View {
         HStack(spacing: 8) {
@@ -368,6 +399,26 @@ private struct TimelineBar: View {
             .buttonStyle(PressScale(scale: 0.97))
             .accessibilityLabel("在播放头处分割")
             .help("在播放头处分割 (S)")
+
+            Button {
+                withAnimation(Motion.spring) { spin += 360 }
+                model.regenerateZooms()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "arrow.triangle.2.circlepath").font(.system(size: 11.5, weight: .medium))
+                        .rotationEffect(.degrees(spin))
+                    Text("重新生成缩放").font(.system(size: 12.5, weight: .medium))
+                }
+                .foregroundStyle(Palette.ink)
+                .padding(.horizontal, 12).frame(height: 28)
+                .background(Capsule().fill(Palette.control))
+                .contentShape(Capsule())
+            }
+            .buttonStyle(PressScale(scale: 0.97))
+            .disabled(model.cursorTrack == nil)
+            .opacity(model.cursorTrack == nil ? 0.4 : 1)
+            .accessibilityLabel("重新生成自动缩放")
+            .help("根据光标轨迹重新生成自动缩放")
             Spacer()
             IconButton(symbol: "minus.magnifyingglass", label: "缩小时间轴", size: 28, tint: Palette.muted) {
                 model.timelineZoom = max(1, model.timelineZoom / 1.5)

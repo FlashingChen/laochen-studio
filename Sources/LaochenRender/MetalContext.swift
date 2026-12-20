@@ -51,9 +51,11 @@ struct WebcamUniforms {
     var shadowOpacity: Float = 0
     var shadowOffsetY: Float = 0
     var edgeWidth: Float = 1
+    var borderWidth: Float = 0
+    var pad3: Float = 0, pad4: Float = 0, pad5: Float = 0
 }
 
-/// One webcam exposure for the shader: rect (center xy, half size zw), crop (xywh), params (radius, opacity, shadow scale).
+/// One webcam exposure for the shader: rect (center xy, half size zw), crop (xywh), params (radius, opacity, shadow scale, border opacity).
 struct WebcamSampleData {
     var rect = SIMD4<Float>(), crop = SIMD4<Float>(), params = SIMD4<Float>()
 }

@@ -1,4 +1,5 @@
 import XCTest
+import LaochenCapture
 import LaochenCore
 import LaochenRender
 @testable import LaochenStudioKit
@@ -176,7 +177,100 @@ final class PanelLogicTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(tiny.width, AreaGeometry.minSize)
         XCTAssertEqual(AreaGeometry.handle(at: CGPoint(x: 101, y: 52), in: r), .topLeft)
         XCTAssertNil(AreaGeometry.handle(at: CGPoint(x: 200, y: 100), in: r))
+        XCTAssertEqual(AreaGeometry.point(of: .topRight, in: r), CGPoint(x: 300, y: 50))
+        XCTAssertEqual(AreaGeometry.point(of: .bottomLeft, in: r), CGPoint(x: 100, y: 200))
         XCTAssertEqual(AreaGeometry.captureArea(CGRect(x: 10.4, y: 20.6, width: 300.2, height: 200.7)), [10, 21, 300, 201])
+
+        // Size pill sits above when room exists, below near top edge, and stays clamped horizontally.
+        let pill = CGSize(width: 90, height: 30)
+        let above = AreaGeometry.sizePillFrame(for: CGRect(x: 200, y: 120, width: 200, height: 100), in: bounds, pillSize: pill)
+        XCTAssertEqual(above.maxY, 110)
+        XCTAssertEqual(above.midX, 300)
+        let below = AreaGeometry.sizePillFrame(for: CGRect(x: 2, y: 10, width: 60, height: 80), in: bounds, pillSize: pill)
+        XCTAssertEqual(below.minY, 100)
+        XCTAssertEqual(below.minX, 8)
+    }
+
+    func testWindowPickerGeometryCoordinatesAndHitTest() {
+        let mainHeight: CGFloat = 982
+        let mainAppKit = CGRect(x: 0, y: 0, width: 1512, height: 982)
+        let mainCG = WindowPickerGeometry.cgFrame(for: mainAppKit, mainDisplayHeight: mainHeight)
+        XCTAssertEqual(mainCG, CGRect(x: 0, y: 0, width: 1512, height: 982))
+
+        // Secondary display stacked above main display.
+        let topAppKit = CGRect(x: -273, y: 982, width: 1920, height: 1080)
+        let topCG = WindowPickerGeometry.cgFrame(for: topAppKit, mainDisplayHeight: mainHeight)
+        XCTAssertEqual(topCG, CGRect(x: -273, y: -1080, width: 1920, height: 1080))
+
+        let mouseOnTop = WindowPickerGeometry.cgPoint(fromAppKit: CGPoint(x: 100, y: 1500), mainDisplayHeight: mainHeight)
+        XCTAssertEqual(mouseOnTop, CGPoint(x: 100, y: -518))
+
+        let winRect = CGRect(x: -200, y: -900, width: 800, height: 600)
+        let local = WindowPickerGeometry.localRect(forGlobalCGRect: winRect, onScreenCGFrame: topCG)
+        XCTAssertEqual(local, CGRect(x: 73, y: 180, width: 800, height: 600))
+        let back = WindowPickerGeometry.globalCGPoint(fromLocalFlippedPoint: CGPoint(x: 73, y: 180), onScreenCGFrame: topCG)
+        XCTAssertEqual(back, CGPoint(x: -200, y: -900))
+
+        // Front-to-back hit testing: off-screen and zero-size skipped, frontmost overlapping window wins.
+        let offscreen = WindowTarget(id: 1, title: "Hidden", app: "App", bundleId: nil, pid: nil,
+                                     frame: [100, 100, 500, 500], onScreen: false, display: 1)
+        let front = WindowTarget(id: 2, title: "Front", app: "Xcode", bundleId: nil, pid: nil,
+                                 frame: [150, 150, 300, 300], onScreen: true, display: 1)
+        let backWin = WindowTarget(id: 3, title: "Back", app: "Safari", bundleId: nil, pid: nil,
+                                   frame: [100, 100, 600, 600], onScreen: true, display: 1)
+        let zero = WindowTarget(id: 4, title: "Zero", app: "Bad", bundleId: nil, pid: nil,
+                                frame: [0, 0, 0, 100], onScreen: true, display: 1)
+        let ordered = [offscreen, zero, front, backWin]
+
+        XCTAssertEqual(WindowPickerGeometry.hitTest(globalPoint: CGPoint(x: 200, y: 200), windows: ordered)?.id, 2)
+        XCTAssertEqual(WindowPickerGeometry.hitTest(globalPoint: CGPoint(x: 120, y: 120), windows: ordered)?.id, 3)
+        XCTAssertNil(WindowPickerGeometry.hitTest(globalPoint: CGPoint(x: 50, y: 50), windows: ordered))
+
+        // Badge frame stays clamped inside bounds even for edge-clipped windows.
+        let screenBounds = CGRect(x: 0, y: 0, width: 1000, height: 600)
+        let badge = WindowPickerGeometry.badgeFrame(in: CGRect(x: 0, y: 0, width: 80, height: 40),
+                                                    bounds: screenBounds,
+                                                    preferredSize: CGSize(width: 260, height: 78))
+        XCTAssertEqual(badge.minX, 12)
+        XCTAssertEqual(badge.minY, 12)
+        XCTAssertEqual(badge.width, 260)
+        XCTAssertEqual(badge.height, 78)
+    }
+
+    @MainActor
+    func testRecordModelFilteringPhaseCallbackAndPanelHeight() {
+        let onTitled = WindowTarget(id: 1, title: "Doc", app: nil, bundleId: nil, pid: nil,
+                                    frame: [0, 0, 400, 300], onScreen: true, display: 1)
+        let onApp = WindowTarget(id: 2, title: "", app: "Finder", bundleId: nil, pid: nil,
+                                 frame: [0, 0, 400, 300], onScreen: true, display: 1)
+        let onEmpty = WindowTarget(id: 3, title: "", app: nil, bundleId: nil, pid: nil,
+                                   frame: [0, 0, 400, 300], onScreen: true, display: 1)
+        let offWithApp = WindowTarget(id: 4, title: "Bg", app: "Safari", bundleId: nil, pid: nil,
+                                      frame: [0, 0, 400, 300], onScreen: false, display: 1)
+
+        let filtered = RecordModel.filterOnScreenWindows([onTitled, onApp, onEmpty, offWithApp])
+        XCTAssertEqual(filtered.map(\.id), [1, 2])
+
+        let suiteName = "laochen-panel-\(UUID().uuidString)"
+        let suite = UserDefaults(suiteName: suiteName)!
+        defer { suite.removePersistentDomain(forName: suiteName) }
+
+        let host = AppModel(recentsURL: FileManager.default.temporaryDirectory.appendingPathComponent("recents-\(UUID().uuidString).json"))
+        let rm = RecordModel(host: host, defaults: suite)
+        var phases: [RecordModel.Phase] = []
+        rm.onPhaseChanged = { phases.append($0) }
+
+        let idleDisplayH = rm.hudPanelHeight()
+        rm.source = .window
+        let idleWindowH = rm.hudPanelHeight()
+        XCTAssertGreaterThan(idleWindowH, idleDisplayH)
+
+        rm.setSnapshotPhase(.countdown(3))
+        let countdownH = rm.hudPanelHeight()
+        XCTAssertLessThan(countdownH, idleWindowH)
+
+        rm.setSnapshotPhase(.idle)
+        XCTAssertEqual(phases, [.countdown(3), .idle])
     }
 
     func testRecordProblemMapsToSettingsPane() {

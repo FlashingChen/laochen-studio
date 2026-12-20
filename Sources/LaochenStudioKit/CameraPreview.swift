@@ -18,8 +18,8 @@ struct CameraPreviewBubble: View {
     var body: some View {
         ZStack {
             switch content {
-            case .live: LiveCameraView()
-            case .placeholder: placeholder
+            case .live: LiveCameraView(isLive: true, videoGravity: .resizeAspectFill, backgroundColor: NSColor(white: 0.9, alpha: 1))
+            case .placeholder: Self.placeholderView
             }
         }
         .frame(width: Self.side, height: Self.side)
@@ -31,7 +31,7 @@ struct CameraPreviewBubble: View {
     }
 
     /// A stand-in picture for snapshots, where no camera runs.
-    private var placeholder: some View {
+    static var placeholderView: some View {
         ZStack {
             LinearGradient(colors: [Color(red: 0.74, green: 0.80, blue: 0.88), Color(red: 0.52, green: 0.60, blue: 0.74)],
                            startPoint: .top, endPoint: .bottom)
@@ -45,25 +45,84 @@ struct CameraPreviewBubble: View {
 }
 
 /// The running camera session's preview layer, mirrored.
-private struct LiveCameraView: NSViewRepresentable {
-    func makeNSView(context: Context) -> LayerHostView { LayerHostView() }
-    func updateNSView(_ view: LayerHostView, context: Context) { view.attach() }
+/// Multiple instances can safely coexist on the same `AVCaptureSession`.
+struct LiveCameraView: NSViewRepresentable {
+    var isLive: Bool = true
+    var deviceID: String? = nil
+    var videoGravity: AVLayerVideoGravity = .resizeAspectFill
+    var backgroundColor: NSColor = NSColor(white: 0.08, alpha: 1)
+
+    func makeNSView(context: Context) -> LayerHostView {
+        let view = LayerHostView()
+        view.videoGravity = videoGravity
+        view.layer?.backgroundColor = backgroundColor.cgColor
+        return view
+    }
+
+    func updateNSView(_ view: LayerHostView, context: Context) {
+        view.videoGravity = videoGravity
+        view.layer?.backgroundColor = backgroundColor.cgColor
+        view.sync(isLive: isLive, deviceID: deviceID)
+    }
 
     final class LayerHostView: NSView {
+        var videoGravity: AVLayerVideoGravity = .resizeAspectFill {
+            didSet { preview?.videoGravity = videoGravity }
+        }
         private var preview: AVCaptureVideoPreviewLayer?
+        private var attachedDeviceID: String?
+        private var desiredDeviceID: String?
+        private var lastIsLive = false
+
         override init(frame: NSRect) {
             super.init(frame: frame)
             wantsLayer = true
-            layer?.backgroundColor = NSColor(white: 0.9, alpha: 1).cgColor
+            layer?.backgroundColor = NSColor(white: 0.08, alpha: 1).cgColor
         }
+
         required init?(coder: NSCoder) { fatalError() }
-        func attach() {
+
+        func sync(isLive: Bool, deviceID: String?) {
+            lastIsLive = isLive
+            desiredDeviceID = deviceID
+            guard isLive else {
+                detach()
+                return
+            }
+            if preview != nil, attachedDeviceID != deviceID {
+                detach()
+            }
+            attach(deviceID: deviceID)
+        }
+
+        private func attach(deviceID: String?) {
             guard preview == nil, let l = CameraCapture.shared.makePreviewLayer() else { return }
-            preview = l
+            l.videoGravity = videoGravity
             l.frame = bounds
+            preview = l
+            attachedDeviceID = deviceID
             layer?.addSublayer(l)
         }
-        override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); attach() }
-        override func layout() { super.layout(); preview?.frame = bounds }
+
+        private func detach() {
+            preview?.removeFromSuperlayer()
+            preview = nil
+            attachedDeviceID = nil
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window != nil, lastIsLive {
+                attach(deviceID: desiredDeviceID)
+            }
+        }
+
+        override func layout() {
+            super.layout()
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            preview?.frame = bounds
+            CATransaction.commit()
+        }
     }
 }

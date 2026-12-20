@@ -77,4 +77,51 @@ final class WallpaperTests: XCTestCase {
         let op = try EditOp.decodeList(from: Data(#"{"ops":[{"op":"style.set","background":{"type":"image","path":"/nope/missing.png"}}]}"#.utf8))
         XCTAssertThrowsError(try s.apply(label: nil, ops: op, dryRun: false))
     }
+
+    func testBundledWallpapersAreDiscoveredBeforeSystemAndImported() throws {
+        let bundled = dir.appendingPathComponent("BundledWallpapers", isDirectory: true)
+        try FileManager.default.createDirectory(at: bundled, withIntermediateDirectories: true)
+
+        func writeBundled(_ name: String, width: Int, height: Int, type: UTType) throws -> URL {
+            let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            ctx.setFillColor(CGColor(red: 0.1, green: 0.5, blue: 0.9, alpha: 1))
+            ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+            let url = bundled.appendingPathComponent(name)
+            let dest = CGImageDestinationCreateWithURL(url as CFURL, type.identifier as CFString, 1, nil)!
+            CGImageDestinationAddImage(dest, ctx.makeImage()!, nil)
+            XCTAssertTrue(CGImageDestinationFinalize(dest))
+            return url
+        }
+
+        let validPNG = try writeBundled("Alpha Wave.png", width: 1280, height: 720, type: .png)
+        let validJPG = try writeBundled("Beta Wave.jpg", width: 1600, height: 900, type: .jpeg)
+        _ = try writeBundled("Too Small.png", width: 640, height: 480, type: .png)
+        try Data("not an image".utf8).write(to: bundled.appendingPathComponent("README.txt"))
+
+        let items = Wallpapers.list(bundledFolders: [bundled, bundled])
+        let alphaIdx = try XCTUnwrap(items.firstIndex(where: { $0.path == validPNG.standardizedFileURL.path }))
+        let betaIdx = try XCTUnwrap(items.firstIndex(where: { $0.path == validJPG.standardizedFileURL.path }))
+        XCTAssertEqual(items[alphaIdx].name, "Alpha Wave")
+        XCTAssertFalse(items[alphaIdx].current)
+        XCTAssertEqual(items[betaIdx].name, "Beta Wave")
+        XCTAssertFalse(items[betaIdx].current)
+        XCTAssertLessThan(alphaIdx, betaIdx)
+        XCTAssertEqual(items.filter { $0.path == validPNG.standardizedFileURL.path }.count, 1, "deduplicated across folders")
+        XCTAssertFalse(items.contains(where: { $0.name == "Too Small" }))
+        XCTAssertFalse(items.contains(where: { $0.name == "README" }))
+
+        if let lastCurrentIdx = items.lastIndex(where: \.current) {
+            XCTAssertLessThan(lastCurrentIdx, alphaIdx, "bundled wallpapers appear after current desktop pictures")
+        }
+        if let firstSystemIdx = items.firstIndex(where: { $0.path.hasPrefix(Wallpapers.systemFolder.path + "/") }) {
+            XCTAssertLessThan(betaIdx, firstSystemIdx, "bundled wallpapers appear before system wallpapers")
+        }
+
+        let pkg = dir.appendingPathComponent("BundledPkg", isDirectory: true)
+        let importedPNG = try Wallpapers.importImage(URL(fileURLWithPath: items[alphaIdx].path), into: pkg)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: pkg.appendingPathComponent(importedPNG).path))
+        let importedJPG = try Wallpapers.importImage(URL(fileURLWithPath: items[betaIdx].path), into: pkg)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: pkg.appendingPathComponent(importedJPG).path))
+    }
 }

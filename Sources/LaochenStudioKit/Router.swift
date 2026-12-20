@@ -228,9 +228,10 @@ final class Router {
             let p = try params(request, RenderFrameParams.self)
             let session = try model.session(for: request.project)
             let project = session.project, url = session.package.url
-            let base = try OutputSizing.resolve(aspect: p.aspect, resolution: nil, defaults: project.export)
+            let sourceSize = project.sources.screen.size
+            let base = try OutputSizing.resolve(aspect: p.aspect, resolution: nil, defaults: project.export, sourceSize: sourceSize)
             let canvas = try OutputSizing.resolve(aspect: p.aspect, resolution: nil, width: p.width ?? (base.width > base.height ? 1280 : 720),
-                                                  defaults: project.export)
+                                                  defaults: project.export, sourceSize: sourceSize)
             let out = try outputURL(p.out)
             return try encode(try await RenderService.renderFrame(project: project, packageURL: url, time: p.time, canvas: canvas, output: out))
 

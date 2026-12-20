@@ -20,6 +20,11 @@ enum ExportResolution: Int, CaseIterable, Identifiable {
 final class ExportModel {
     enum Phase: Equatable { case idle, running, done, failed(String) }
 
+    static let outputDirectoryKey = "laochen.export.outputDirectory"
+    static var defaultOutputDirectory: URL {
+        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Movies/Laochen Studio", isDirectory: true)
+    }
+
     // The aspects to export, codec and fps are the project's output format: a choice here is saved (one undo step).
     // The stage aspect (`export.aspect`) is not touched. Any change puts a finished export back to "Export".
     /// Selected aspects in `AspectRatio` order; never empty.
@@ -29,7 +34,18 @@ final class ExportModel {
     var codec: ExportCodec = .hevc { didSet { if codec != oldValue { save(OutputSetOp(codec: codec.rawValue)) } } }
     var resolution: ExportResolution = .p1080 { didSet { if resolution != oldValue { settingsChanged() } } }
     var fps = 60 { didSet { if fps != oldValue { save(OutputSetOp(fps: Double(fps))) } } }
+    var outputName: String = "" { didSet { if outputName != oldValue { settingsChanged() } } }
+    var outputDirectory: URL = defaultOutputDirectory {
+        didSet {
+            guard outputDirectory != oldValue else { return }
+            settingsChanged()
+            guard !loading, persistsOutputDirectory else { return }
+            defaults.set(outputDirectory.path, forKey: Self.outputDirectoryKey)
+        }
+    }
     @ObservationIgnored private var loading = true
+    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let persistsOutputDirectory: Bool
     private(set) var phase: Phase = .idle
     private(set) var progress = 0.0
     private(set) var previewImages: [AspectRatio: CGImage] = [:]
@@ -44,16 +60,68 @@ final class ExportModel {
     @ObservationIgnored private var pollTask: Task<Void, Never>?
     @ObservationIgnored private var job: ExportJob?
 
-    init(session: ProjectSession, host: AppModel, time: Double, cursorTrack: CursorTrack?) {
+    init(
+        session: ProjectSession,
+        host: AppModel,
+        time: Double,
+        cursorTrack: CursorTrack?,
+        outputDirectory: URL? = nil,
+        defaults: UserDefaults = .standard
+    ) {
         self.session = session
         self.host = host
         self.time = time
         self.cursorTrack = cursorTrack
+        self.defaults = defaults
+        self.persistsOutputDirectory = (outputDirectory == nil)
+        self.outputName = session.project.name
+        self.outputDirectory = outputDirectory ?? Self.savedOutputDirectory(defaults: defaults)
         aspects = Self.selection(session.project.export)
         codec = ExportCodec(rawValue: session.project.export.codec) ?? .hevc
         fps = session.project.export.fps >= 45 ? 60 : 30
         loading = false
         renderPreview()
+    }
+
+    static func savedOutputDirectory(defaults: UserDefaults = .standard, fileManager: FileManager = .default) -> URL {
+        if let path = defaults.string(forKey: outputDirectoryKey), !path.isEmpty {
+            let url = URL(fileURLWithPath: path, isDirectory: true)
+            var isDir: ObjCBool = false
+            if fileManager.fileExists(atPath: url.path, isDirectory: &isDir) {
+                if isDir.boolValue && fileManager.isWritableFile(atPath: url.path) {
+                    return url
+                }
+            } else {
+                var ancestor = url.deletingLastPathComponent()
+                while !fileManager.fileExists(atPath: ancestor.path) && ancestor.path != "/" {
+                    ancestor.deleteLastPathComponent()
+                }
+                if fileManager.isWritableFile(atPath: ancestor.path) {
+                    return url
+                }
+            }
+        }
+        return defaultOutputDirectory
+    }
+
+    var outputDirectoryLabel: String {
+        let name = outputDirectory.lastPathComponent
+        return name.isEmpty ? outputDirectory.path : name
+    }
+
+    func chooseOutputDirectory() {
+        guard phase != .running else { return }
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.directoryURL = outputDirectory
+        panel.prompt = "选择"
+        panel.message = "选择导出位置"
+        if panel.runModal() == .OK, let url = panel.url {
+            outputDirectory = url
+        }
     }
 
     private func save(_ op: OutputSetOp) {
@@ -67,7 +135,11 @@ final class ExportModel {
         if phase != .idle { phase = .idle; progress = 0 }
     }
 
-    func canvas(for aspect: AspectRatio) -> CanvasSize { OutputSizing.canvas(aspect: aspect, shortSide: resolution.rawValue) }
+    var sourceSize: [Int]? { session.project.sources.screen.size }
+
+    func canvas(for aspect: AspectRatio) -> CanvasSize {
+        OutputSizing.canvas(aspect: aspect, shortSide: resolution.rawValue, sourceSize: sourceSize)
+    }
 
     /// The saved export aspects as a valid, ordered selection (falls back to the stage aspect).
     static func selection(_ export: ExportSettings) -> [AspectRatio] {
@@ -122,14 +194,27 @@ final class ExportModel {
 
     // MARK: Output path
 
+    /// Replaces path-separator characters, strips a trailing `.mp4` (case-insensitive), and trims whitespace so `AVAssetWriter` always gets a valid filename.
+    static func sanitizeFileName(_ name: String) -> String {
+        var cleaned = name
+            .replacingOccurrences(of: "/", with: "-")
+            .replacingOccurrences(of: ":", with: "-")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if cleaned.lowercased().hasSuffix(".mp4") {
+            cleaned = String(cleaned.dropLast(4)).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return cleaned.isEmpty ? "Export" : cleaned
+    }
+
     /// One file per aspect: `<name> 4x3.mp4`, `<name> 3x4.mp4`. When any of them exists all get the same number
     /// (`<name> 4x3 2.mp4`), so a pair stays a pair.
     static func uniqueURLs(directory: URL, name: String, aspects: [AspectRatio], exists: (URL) -> Bool) -> [URL] {
+        let safeName = sanitizeFileName(name)
         var n = 1
         while true {
             let urls = aspects.map { a -> URL in
                 let tag = a.rawValue.replacingOccurrences(of: ":", with: "x")
-                return directory.appendingPathComponent(n == 1 ? "\(name) \(tag).mp4" : "\(name) \(tag) \(n).mp4")
+                return directory.appendingPathComponent(n == 1 ? "\(safeName) \(tag).mp4" : "\(safeName) \(tag) \(n).mp4")
             }
             if !urls.contains(where: exists) { return urls }
             n += 1
@@ -148,7 +233,7 @@ final class ExportModel {
         previewTask = Task { [weak self] in
             guard let self else { return }
             for a in wanted {
-                let size = OutputSizing.canvas(aspect: a, shortSide: 540)
+                let size = OutputSizing.canvas(aspect: a, shortSide: 540, sourceSize: project.sources.screen.size)
                 let image = try? await self.still.image(project: project, packageURL: url, cursorTrack: track, time: t, canvas: size)
                 if Task.isCancelled { return }
                 if let image { self.previewImages[a] = image }
@@ -158,16 +243,17 @@ final class ExportModel {
 
     // MARK: Export
 
-    func start() {
+    func start(run: @escaping ExportManager.Runner = ExportManager.defaultRunner) {
         guard phase != .running else { return }
         let project = session.project
-        let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Movies/Laochen Studio", isDirectory: true)
+        let folder = outputDirectory
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let urls = Self.uniqueURLs(directory: folder, name: project.name, aspects: aspects) { FileManager.default.fileExists(atPath: $0.path) }
+            let baseName = outputName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? project.name : outputName
+            let urls = Self.uniqueURLs(directory: folder, name: baseName, aspects: aspects) { FileManager.default.fileExists(atPath: $0.path) }
             let items = zip(aspects, urls).map { ExportItemPlan(aspect: $0.rawValue, output: $1, canvas: canvas(for: $0)) }
             let plan = ExportPlan(items: items, codec: codec, fps: fps)
-            let job = try host.exports.start(project: project, packageURL: session.package.url, plan: plan)
+            let job = try host.exports.start(project: project, packageURL: session.package.url, plan: plan, run: run)
             self.job = job
             outputURLs = urls
             progress = 0

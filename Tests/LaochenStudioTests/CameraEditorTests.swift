@@ -550,4 +550,20 @@ final class CameraEditorModelTests: XCTestCase {
         XCTAssertEqual(s.edit.history.undo.count, 1)
         m.shutdown()
     }
+
+    func testEditorOpsBorderShrinkOnZoomAndFocus() throws {
+        let (m, s) = try model(try cameraProject(aspect: "3:4"))
+        m.commit("Camera", EditorOps.camera(border: false, shrinkOnZoom: false))
+        XCTAssertFalse(s.project.camera.border)
+        XCTAssertFalse(s.project.camera.shrinkOnZoom)
+        XCTAssertEqual(s.edit.history.undo.count, 1)
+
+        m.dragChange(EditorOps.cameraFocus(aspect: "3:4", [0.25, 0.4]))
+        XCTAssertNil(s.project.camera.layouts["3:4"]?.focus, "draft does not commit")
+        XCTAssertEqual(s.displayProject.camera.layouts["3:4"]?.focus, [0.25, 0.4])
+        m.dragEnd("Camera focus", EditorOps.cameraFocus(aspect: "3:4", [0.3, 0.4]))
+        XCTAssertEqual(s.project.camera.layouts["3:4"]?.focus, [0.3, 0.4])
+        XCTAssertEqual(s.edit.history.undo.count, 2)
+        m.shutdown()
+    }
 }

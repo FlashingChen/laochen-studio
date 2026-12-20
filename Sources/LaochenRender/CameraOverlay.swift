@@ -43,6 +43,8 @@ public struct WebcamPose: Equatable, Sendable {
     public var opacity: Double
     /// Multiplies the style shadow (radius and offset): the window casts a smaller shadow than the card.
     public var shadowScale: Double
+    /// 0...1 opacity of the webcam window border (fades out smoothly in full mode or when border is disabled).
+    public var borderOpacity: Double = 1
 }
 
 /// What the Metal side draws for the webcam: the pose, its motion-blur exposures and the style shadow.
@@ -51,6 +53,7 @@ public struct WebcamSprite: Equatable, Sendable {
     /// Exposures across the shutter (the frame's own pose when the webcam is still).
     public var samples: [WebcamPose]
     public var mirror: Bool
+    public var border: Bool = true
     public var shadowRadius: Double
     public var shadowOpacity: Double
     public var shadowOffsetY: Double
@@ -93,6 +96,8 @@ public struct CameraOverlay: Sendable {
     public static let hiddenRamp = 0.3
     /// The hidden window shrinks to this scale while it fades.
     public static let hiddenScale = 0.9
+    /// When fully zoomed in with `shrinkOnZoom`, the small window shrinks to this scale.
+    public static let zoomShrinkScale = 0.72
     /// The card is gone when the window has covered this part of its (eased) move.
     public static let cardFadeEnd = 0.6
 
@@ -101,12 +106,16 @@ public struct CameraOverlay: Sendable {
     public let layouts: [String: CameraLayout]
     public let mirror: Bool
     public let roundness: Double
+    public let border: Bool
+    public let shrinkOnZoom: Bool
 
     public init(settings: CameraSettings, timeMap: TimeMap) {
         timelineDuration = timeMap.duration
         layouts = settings.layouts
         mirror = settings.mirror
         roundness = settings.roundness
+        border = settings.border
+        shrinkOnZoom = settings.shrinkOnZoom
         var mapped: [Entry] = settings.segments.compactMap { s in
             let spans = timeMap.spans(forSource: s.start, s.end)
             guard let first = spans.first, let last = spans.last, last.timelineEnd - first.timelineStart > 1e-6 else { return nil }
@@ -226,7 +235,8 @@ public struct CameraOverlay: Sendable {
     }
 
     /// The webcam at one state on a canvas.
-    public func pose(_ s: WebcamState, canvas: CanvasSize, cardSize: Vec2, cameraAspect: Double, cardRadius: Double) -> WebcamPose {
+    public func pose(_ s: WebcamState, canvas: CanvasSize, cardSize: Vec2, cameraAspect: Double, cardRadius: Double,
+                     zoomScale: Double = 1.0) -> WebcamPose {
         let layout = layouts[Self.aspectKey(for: canvas)]
         let window = Self.windowRect(canvas: canvas, cardSize: cardSize, layout: layout)
         let (full, fullRadius) = Self.fullRect(canvas: canvas, cameraAspect: cameraAspect, cardRadius: cardRadius,
@@ -235,13 +245,17 @@ public struct CameraOverlay: Sendable {
         var rect = WebcamRect.lerp(window, full, e)
         let windowRadius = roundness * window.width
         let radius = windowRadius + (fullRadius - windowRadius) * e
-        if s.hidden > 0 {
-            let k = 1 - (1 - Self.hiddenScale) * s.hidden
+        let zt = (shrinkOnZoom && zoomScale > 1.0) ? Self.smoothstep(1.0, 2.0, zoomScale) : 0.0
+        let zoomFactor = 1 - (1 - Self.zoomShrinkScale) * zt * (1 - e)
+        let hiddenFactor = s.hidden > 0 ? (1 - (1 - Self.hiddenScale) * s.hidden) : 1.0
+        let k = zoomFactor * hiddenFactor
+        if k != 1.0 {
             rect = WebcamRect(center: rect.center, width: rect.width * k, height: rect.height * k)
         }
         let shadowWindow = window.height / max(cardSize.y, 1)
-        return WebcamPose(rect: rect, cornerRadius: radius * (s.hidden > 0 ? 1 - (1 - Self.hiddenScale) * s.hidden : 1),
+        return WebcamPose(rect: rect, cornerRadius: radius * k,
                           crop: Self.crop(cameraAspect: cameraAspect, rectAspect: rect.aspect, focus: layout?.focus),
-                          opacity: 1 - s.hidden, shadowScale: shadowWindow + (1 - shadowWindow) * e)
+                          opacity: 1 - s.hidden, shadowScale: (shadowWindow + (1 - shadowWindow) * e) * zoomFactor,
+                          borderOpacity: border ? (1 - e) : 0)
     }
 }

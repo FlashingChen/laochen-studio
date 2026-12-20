@@ -129,7 +129,7 @@ enum SnapshotTool {
             }
             let stillTime = editor.playback.time   // selecting a camera segment may move the playhead into it
             // The stage: a still from the one renderer.
-            let aspect = (try? AspectRatio.parse(session.project.export.aspect).ratio) ?? 16.0 / 9.0
+            let aspect = (try? AspectRatio.parse(session.project.export.aspect).ratio(sourceSize: session.project.sources.screen.size)) ?? 16.0 / 9.0
             let still = StillRenderer()
             editor.stillImage = try await still.image(project: editor.stageProject, packageURL: session.package.url, cursorTrack: editor.cursorTrack,
                                                       time: stillTime, canvas: CanvasSize(width: 1280, height: Int((1280 / aspect).rounded() / 2) * 2))

@@ -246,7 +246,7 @@ extension Project {
 
     mutating func updateZoom(_ o: ZoomUpdateOp) throws -> OpResult {
         let i = try zoomIndex(o.id)
-        guard o.start != nil || o.end != nil || o.at != nil || o.scale != nil || o.ease != nil else {
+        guard o.start != nil || o.end != nil || o.at != nil || o.scale != nil || o.ease != nil || o.origin != nil else {
             throw LaochenError(.missingArgument, "zoom.update needs at least one field to change.")
         }
         if let s = o.start { zoomSegments[i].start = try toSourceTime(s, source: o.source, edge: .start, what: "start") }
@@ -254,6 +254,7 @@ extension Project {
         if let at = o.at { zoomSegments[i].center = at }
         if let s = o.scale { zoomSegments[i].scale = s }
         if let e = o.ease { zoomSegments[i].ease = e }
+        if let origin = o.origin { zoomSegments[i].origin = origin }
         return OpResult(op: ZoomUpdateOp.opName, summary: "Updated zoom \(o.id).", ids: [o.id])
     }
 
@@ -354,8 +355,8 @@ extension Project {
     mutating func setCamera(_ o: CameraSetOp) throws -> OpResult {
         try requireCamera(CameraSetOp.opName)
         let layoutFields = o.center != nil || o.size != nil || o.focus != nil
-        guard layoutFields || o.reset == true || o.mirror != nil || o.roundness != nil else {
-            throw LaochenError(.missingArgument, "camera.set needs at least one of center, size, focus, reset, mirror, roundness.")
+        guard layoutFields || o.reset == true || o.mirror != nil || o.roundness != nil || o.border != nil || o.shrinkOnZoom != nil else {
+            throw LaochenError(.missingArgument, "camera.set needs at least one of center, size, focus, reset, mirror, roundness, border, shrinkOnZoom.")
         }
         if o.aspect != nil, !layoutFields, o.reset != true {
             throw LaochenError(.missingArgument, "aspect only applies together with center, size, focus or reset.")
@@ -364,7 +365,7 @@ extension Project {
         if layoutFields || o.reset == true {
             let key = (o.aspect ?? export.aspect).trimmingCharacters(in: .whitespaces)
             guard ExportSettings.aspects[key] != nil else {
-                throw LaochenError(.invalidValue, "Unknown aspect \"\(key)\".", hint: "Use 16:9, 4:3, 1:1, 3:4 or 9:16.")
+                throw LaochenError(.invalidValue, "Unknown aspect \"\(key)\".", hint: "Use source, 16:9, 4:3, 1:1, 3:4 or 9:16.")
             }
             if o.reset == true { camera.layouts[key] = nil; summary.append("reset \(key)") }
             if layoutFields {
@@ -378,6 +379,8 @@ extension Project {
         }
         if let m = o.mirror { camera.mirror = m; summary.append("mirror \(m ? "on" : "off")") }
         if let r = o.roundness { camera.roundness = r; summary.append("roundness \(fmt(r))") }
+        if let b = o.border { camera.border = b; summary.append("border \(b ? "on" : "off")") }
+        if let s = o.shrinkOnZoom { camera.shrinkOnZoom = s; summary.append("shrinkOnZoom \(s ? "on" : "off")") }
         return OpResult(op: CameraSetOp.opName, summary: "Camera: \(summary.joined(separator: ", ")).", ids: [])
     }
 }
@@ -391,7 +394,7 @@ extension Project {
         guard o.aspect != nil || o.codec != nil || o.fps != nil || o.exportAspects != nil else {
             throw LaochenError(.missingArgument, "output.set needs at least one of aspect, codec, fps, exportAspects.")
         }
-        let hint = "Use 16:9, 4:3, 1:1, 3:4 or 9:16."
+        let hint = "Use source, 16:9, 4:3, 1:1, 3:4 or 9:16."
         var newAspects: [String]?
         if let list = o.exportAspects {
             let names = list.map { $0.trimmingCharacters(in: .whitespaces) }
@@ -412,10 +415,23 @@ extension Project {
                 throw LaochenError(.invalidValue, "Unknown aspect \"\(a)\".", hint: hint)
             }
             let short = export.resolution.count == 2 ? max(2, min(export.resolution[0], export.resolution[1])) : 1080
-            let long = Int((Double(short) * max(r, 1 / r)).rounded() / 2) * 2
             if newAspects == nil, export.exportAspects == [export.aspect] { newAspects = [a] }
             export.aspect = a
-            export.resolution = r > 1.01 ? [long, short] : (r < 0.99 ? [short, long] : [short, short])
+            if a == "source" {
+                if let s = sources.screen.size, s.count == 2, s[0] > 0, s[1] > 0 {
+                    let sr = Double(s[0]) / Double(s[1])
+                    if sr >= 1 {
+                        export.resolution = [max(2, Int((1080.0 * sr / 2).rounded()) * 2), 1080]
+                    } else {
+                        export.resolution = [1080, max(2, Int((1080.0 / sr / 2).rounded()) * 2)]
+                    }
+                } else {
+                    export.resolution = [1920, 1080]
+                }
+            } else {
+                let long = Int((Double(short) * max(r, 1 / r)).rounded() / 2) * 2
+                export.resolution = r > 1.01 ? [long, short] : (r < 0.99 ? [short, long] : [short, short])
+            }
         }
         if let n = newAspects { export.exportAspects = n }
         if let c = o.codec { export.codec = c.lowercased() }
@@ -455,7 +471,7 @@ extension Project {
             if let a = o.aspect {
                 let key = a.trimmingCharacters(in: .whitespaces)
                 guard ExportSettings.aspects[key] != nil else {
-                    throw LaochenError(.invalidValue, "Unknown aspect \"\(key)\".", hint: "Use 16:9, 4:3, 1:1, 3:4 or 9:16.")
+                    throw LaochenError(.invalidValue, "Unknown aspect \"\(key)\".", hint: "Use source, 16:9, 4:3, 1:1, 3:4 or 9:16.")
                 }
                 style.paddings[key] = v
             } else if export.aspect == "3:4" || style.paddings[export.aspect] != nil {

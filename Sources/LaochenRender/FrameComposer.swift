@@ -287,8 +287,10 @@ public struct FrameComposer: Sendable {
         let radius = project.style.cornerRadius * canvas.styleUnit
         let duration = timeMap.duration
         func pose(_ time: Double) -> WebcamPose {
-            overlay.pose(overlay.state(atTimeline: min(max(time, 0), duration)), canvas: canvas, cardSize: cardSize,
-                         cameraAspect: aspect, cardRadius: radius)
+            let clamped = min(max(time, 0), duration)
+            let camScale = camera.isEmpty ? 1.0 : camera.state(atTimeline: clamped).effectiveScale
+            return overlay.pose(overlay.state(atTimeline: clamped), canvas: canvas, cardSize: cardSize,
+                                cameraAspect: aspect, cardRadius: radius, zoomScale: camScale)
         }
         let main = pose(t)
         guard main.opacity > 0.002 else { return nil }
@@ -310,7 +312,8 @@ public struct FrameComposer: Sendable {
         }
         let style = project.style
         let unit = canvas.styleUnit
-        return WebcamSprite(pose: main, samples: samples, mirror: project.camera.mirror, shadowRadius: style.shadow.radius * unit,
+        return WebcamSprite(pose: main, samples: samples, mirror: project.camera.mirror, border: overlay.border,
+                            shadowRadius: style.shadow.radius * unit,
                             shadowOpacity: style.shadow.opacity, shadowOffsetY: style.shadow.offsetY * unit)
     }
 

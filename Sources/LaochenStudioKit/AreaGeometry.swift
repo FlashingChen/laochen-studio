@@ -1,4 +1,5 @@
 import CoreGraphics
+import LaochenCapture
 
 /// Dragging the capture area on the overlay. All rects use the overlay's coordinates (origin top-left).
 enum AreaGeometry {
@@ -45,8 +46,91 @@ enum AreaGeometry {
         return corners.first { hypot($0.1.x - point.x, $0.1.y - point.y) <= radius }?.0
     }
 
+    /// The corner point for a handle on `r`.
+    static func point(of handle: Handle, in r: CGRect) -> CGPoint {
+        switch handle {
+        case .topLeft: CGPoint(x: r.minX, y: r.minY)
+        case .topRight: CGPoint(x: r.maxX, y: r.minY)
+        case .bottomLeft: CGPoint(x: r.minX, y: r.maxY)
+        case .bottomRight: CGPoint(x: r.maxX, y: r.maxY)
+        }
+    }
+
+    /// Places the `W × H` pill above the selection when there is room, else below or inside the top edge.
+    static func sizePillFrame(for r: CGRect, in bounds: CGRect, pillSize: CGSize) -> CGRect {
+        let gap: CGFloat = 10
+        let edgePad: CGFloat = 8
+        let y: CGFloat
+        if r.minY - gap - pillSize.height >= bounds.minY + edgePad {
+            y = r.minY - gap - pillSize.height
+        } else if r.maxY + gap + pillSize.height <= bounds.maxY - edgePad {
+            y = r.maxY + gap
+        } else {
+            y = min(max(r.minY + gap, bounds.minY + edgePad), bounds.maxY - pillSize.height - edgePad)
+        }
+        let x = min(max(r.midX - pillSize.width / 2, bounds.minX + edgePad), bounds.maxX - pillSize.width - edgePad)
+        return CGRect(origin: CGPoint(x: x, y: y), size: pillSize)
+    }
+
     /// The `area` argument for recording: x, y, width, height in whole points.
     static func captureArea(_ r: CGRect) -> [Double] {
         [r.minX, r.minY, r.width, r.height].map { $0.rounded() }
+    }
+}
+
+/// Pure coordinate conversion and front-to-back hit-testing for the visual window picker.
+/// Window frames from `CaptureTargets` use global top-left CG coordinates (origin at primary display's top-left).
+enum WindowPickerGeometry {
+    /// Converts an AppKit `NSScreen.frame` (global bottom-left) into CG global top-left coordinates.
+    static func cgFrame(for appKitFrame: CGRect, mainDisplayHeight: CGFloat) -> CGRect {
+        CGRect(x: appKitFrame.minX,
+               y: mainDisplayHeight - appKitFrame.maxY,
+               width: appKitFrame.width,
+               height: appKitFrame.height)
+    }
+
+    /// Converts an AppKit global bottom-left point (e.g. `NSEvent.mouseLocation`) to CG global top-left.
+    static func cgPoint(fromAppKit appKitPoint: CGPoint, mainDisplayHeight: CGFloat) -> CGPoint {
+        CGPoint(x: appKitPoint.x, y: mainDisplayHeight - appKitPoint.y)
+    }
+
+    /// Converts a window rect in CG global top-left coordinates into a screen overlay's flipped local coordinates.
+    static func localRect(forGlobalCGRect rect: CGRect, onScreenCGFrame screenFrame: CGRect) -> CGRect {
+        CGRect(x: rect.minX - screenFrame.minX,
+               y: rect.minY - screenFrame.minY,
+               width: rect.width,
+               height: rect.height)
+    }
+
+    /// Converts a point in a screen overlay's flipped local coordinates into CG global top-left coordinates.
+    static func globalCGPoint(fromLocalFlippedPoint point: CGPoint, onScreenCGFrame screenFrame: CGRect) -> CGPoint {
+        CGPoint(x: screenFrame.minX + point.x, y: screenFrame.minY + point.y)
+    }
+
+    /// Extracts a `CGRect` from a `WindowTarget.frame` array `[x, y, width, height]`.
+    static func windowRect(_ window: WindowTarget) -> CGRect? {
+        guard window.frame.count == 4 else { return nil }
+        let w = window.frame[2], h = window.frame[3]
+        guard w > 0, h > 0 else { return nil }
+        return CGRect(x: window.frame[0], y: window.frame[1], width: w, height: h)
+    }
+
+    /// Returns the frontmost on-screen window containing `globalPoint`. `windows` must be ordered front-to-back.
+    static func hitTest(globalPoint: CGPoint, windows: [WindowTarget]) -> WindowTarget? {
+        for window in windows {
+            guard window.onScreen, let rect = windowRect(window) else { continue }
+            if rect.contains(globalPoint) { return window }
+        }
+        return nil
+    }
+
+    /// Centers a badge inside `visibleRect`, clamped so it stays inside `bounds` and fits smaller windows.
+    static func badgeFrame(in visibleRect: CGRect, bounds: CGRect, preferredSize: CGSize) -> CGRect {
+        let pad: CGFloat = 12
+        let w = min(preferredSize.width, max(120, bounds.width - 2 * pad))
+        let h = min(preferredSize.height, max(56, bounds.height - 2 * pad))
+        let x = min(max(visibleRect.midX - w / 2, bounds.minX + pad), bounds.maxX - w - pad)
+        let y = min(max(visibleRect.midY - h / 2, bounds.minY + pad), bounds.maxY - h - pad)
+        return CGRect(x: x, y: y, width: w, height: h)
     }
 }

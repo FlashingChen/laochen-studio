@@ -67,7 +67,7 @@ struct CameraCommand: ParsableCommand {
         static let configuration = CommandConfiguration(
             commandName: "set",
             abstract: "Place the small window (per aspect) and set how the camera looks.",
-            discussion: "--at, --size and --focus are stored for --aspect (default: the project's current aspect); --mirror and --roundness apply to every aspect. One undo step."
+            discussion: "--at, --size and --focus are stored for --aspect (default: the project's current aspect); --mirror, --roundness, --border and --shrink-on-zoom apply to every aspect. One undo step."
         )
         @OptionGroup var global: GlobalOptions
         @Option(name: .long, help: "Window center as x,y between 0 and 1 of the canvas.") var at: String?
@@ -75,7 +75,9 @@ struct CameraCommand: ParsableCommand {
         @Option(name: .long, help: "The point x,y of the camera picture kept in the middle when it is cropped (default 0.5,0.5).") var focus: String?
         @Option(name: .long, help: "The aspect these belong to: 16:9, 4:3, 1:1, 3:4 or 9:16. Default: the project's current aspect.") var aspect: String?
         @Flag(name: .long, inversion: .prefixedNo, help: "Mirror the picture, like a mirror.") var mirror: Bool?
-        @Option(name: .long, help: "Window corner radius divided by its side, 0 to 0.5 (0.5 is a circle; default 0.22).") var roundness: Double?
+        @Option(name: .long, help: "Window corner radius divided by its side, 0 to 0.5 (0.5 is a circle; default 0.34).") var roundness: Double?
+        @Flag(name: .long, inversion: .prefixedNo, help: "Draw a subtle glass border around the small webcam window.") var border: Bool?
+        @Flag(name: .long, inversion: .prefixedNo, help: "Shrink the small webcam window automatically while zoomed in.") var shrinkOnZoom: Bool?
         @Flag(name: .long, help: "Forget the aspect's window position, size and focus (back to the default place).") var reset = false
 
         func request() throws -> (method: String, params: JSONValue) {
@@ -86,7 +88,8 @@ struct CameraCommand: ParsableCommand {
                            "size": size.json,
                            "focus": try focus.map { JSONValue.array(try parsePoint($0)) },
                            "reset": reset ? true : nil,
-                           "mirror": mirror.json, "roundness": roundness.json])]])
+                           "mirror": mirror.json, "roundness": roundness.json,
+                           "border": border.json, "shrinkOnZoom": shrinkOnZoom.json])]])
         }
     }
 }

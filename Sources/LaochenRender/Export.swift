@@ -46,7 +46,8 @@ public struct ExportOptions: Sendable {
         guard rate.isFinite, rate >= 1, rate <= 120, rate == rate.rounded() else {
             throw LaochenError(.invalidValue, "fps must be a whole number between 1 and 120.", hint: "Use 30 or 60.")
         }
-        let canvas = try OutputSizing.resolve(aspect: aspect, resolution: resolution, defaults: project.export)
+        let canvas = try OutputSizing.resolve(aspect: aspect, resolution: resolution, defaults: project.export,
+                                              sourceSize: project.sources.screen.size)
         return ExportOptions(output: output, codec: chosenCodec, canvas: canvas, fps: Int(rate), range: range)
     }
 }

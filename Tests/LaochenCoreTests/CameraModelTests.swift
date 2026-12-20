@@ -21,8 +21,35 @@ final class CameraModelTests: XCTestCase {
         XCTAssertEqual(old.camera, CameraSettings())
         XCTAssertEqual(old.camera.roundness, 0.34)
         XCTAssertFalse(old.camera.mirror)
+        XCTAssertTrue(old.camera.border)
+        XCTAssertTrue(old.camera.shrinkOnZoom)
         XCTAssertEqual(old.idCounters.camera, 0)
         try old.validate()
+    }
+
+    func testCameraSettingsBackwardCompatibleBorderAndShrinkOnZoom() throws {
+        // Older JSON that has `camera` with only mirror/roundness still defaults border & shrinkOnZoom to true.
+        let json = #"{"mirror":true,"roundness":0.25}"#
+        let decoded = try ProjectCoding.decoder().decode(CameraSettings.self, from: Data(json.utf8))
+        XCTAssertTrue(decoded.mirror)
+        XCTAssertEqual(decoded.roundness, 0.25)
+        XCTAssertTrue(decoded.border)
+        XCTAssertTrue(decoded.shrinkOnZoom)
+
+        var p = projectWithCamera()
+        XCTAssertTrue(p.camera.border)
+        XCTAssertTrue(p.camera.shrinkOnZoom)
+        try p.run(#"[{"op":"camera.set","border":false,"shrinkOnZoom":false}]"#)
+        XCTAssertFalse(p.camera.border)
+        XCTAssertFalse(p.camera.shrinkOnZoom)
+        let roundTripped = try ProjectCoding.decoder().decode(Project.self, from: ProjectCoding.encoder().encode(p))
+        XCTAssertFalse(roundTripped.camera.border)
+        XCTAssertFalse(roundTripped.camera.shrinkOnZoom)
+        try p.run(#"[{"op":"camera.set","border":true}]"#)
+        XCTAssertTrue(p.camera.border)
+        XCTAssertFalse(p.camera.shrinkOnZoom, "toggling one leaves the other unchanged")
+        try p.run(#"[{"op":"camera.set","shrinkOnZoom":true}]"#)
+        XCTAssertTrue(p.camera.shrinkOnZoom)
     }
 
     func testCameraRoundTrips() throws {

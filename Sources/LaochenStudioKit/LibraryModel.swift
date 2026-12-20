@@ -35,7 +35,7 @@ actor ThumbnailStore {
         do {
             let (package, project) = try ProjectPackage.open(at: URL(fileURLWithPath: entry.path))
             let track = try? package.loadCursorTrack(for: project)
-            let aspect = (try? AspectRatio.parse(project.export.aspect).ratio) ?? 16.0 / 9.0
+            let aspect = (try? AspectRatio.parse(project.export.aspect).ratio(sourceSize: project.sources.screen.size)) ?? 16.0 / 9.0
             let canvas = CanvasSize(width: width, height: max(2, Int((Double(width) / aspect / 2).rounded()) * 2))
             let img = try await still.image(project: project, packageURL: package.url, cursorTrack: track,
                                             time: Self.posterTime(duration: project.timelineDuration), canvas: canvas)

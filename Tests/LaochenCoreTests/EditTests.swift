@@ -156,6 +156,21 @@ final class EditTests: XCTestCase {
         XCTAssertThrowsCode(try p.run(#"[{"op":"zoom.update","id":"z1"}]"#), .missingArgument)
     }
 
+    func testZoomUpdateOriginToggle() throws {
+        var p = makeProject(duration: 100)
+        try p.run(#"[{"op":"zoom.add","start":5,"end":10,"at":[0.4,0.6],"scale":2,"origin":"auto"}]"#)
+        XCTAssertEqual(p.zoomSegments[0].origin, .auto)
+
+        try p.run(#"[{"op":"zoom.update","id":"z1","origin":"manual"}]"#)
+        XCTAssertEqual(p.zoomSegments[0].origin, .manual)
+        XCTAssertEqual(p.zoomSegments[0].center, [0.4, 0.6])
+
+        try p.apply(.zoomUpdate(ZoomUpdateOp(id: "z1", origin: .auto)))
+        XCTAssertEqual(p.zoomSegments[0].origin, .auto)
+
+        XCTAssertThrowsCode(try p.run(#"[{"op":"zoom.update","id":"z1","origin":"bogus"}]"#), .invalidOp)
+    }
+
     // MARK: tilt
 
     func testTiltLifecycle() throws {
@@ -226,6 +241,38 @@ final class EditTests: XCTestCase {
         XCTAssertThrowsCode(try bad.validate(), .invalidValue)
         bad.export.exportAspects = ["4:3", "4:3"]
         XCTAssertThrowsCode(try bad.validate(), .invalidValue)
+    }
+
+    func testOutputSetSourceAspect() throws {
+        var p = makeProject()
+        p.sources.screen.size = [3024, 1964]
+        try p.apply(.outputSet(OutputSetOp(aspect: "source")))
+        XCTAssertEqual(p.export.aspect, "source")
+        XCTAssertEqual(p.export.exportAspects, ["source"])
+        XCTAssertEqual(p.export.resolution, [1662, 1080])
+
+        var portrait = makeProject()
+        portrait.sources.screen.size = [1964, 3024]
+        try portrait.apply(.outputSet(OutputSetOp(aspect: "source")))
+        XCTAssertEqual(portrait.export.resolution, [1080, 1662])
+
+        var unknown = makeProject()
+        unknown.sources.screen.size = nil
+        try unknown.apply(.outputSet(OutputSetOp(aspect: "source")))
+        XCTAssertEqual(unknown.export.resolution, [1920, 1080])
+
+        // Ordering puts "source" first.
+        try p.apply(.outputSet(OutputSetOp(exportAspects: ["3:4", "source", "4:3"])))
+        XCTAssertEqual(p.export.exportAspects, ["source", "4:3", "3:4"])
+
+        // Valid as a per-aspect padding key.
+        try p.apply(.styleSet(StyleSetOp(padding: 0.05, aspect: "source")))
+        XCTAssertEqual(p.style.paddings["source"], 0.05)
+
+        // Valid as a camera layout key when a camera source exists.
+        p.sources.camera = CameraSource(file: "camera.mov", size: [1280, 720])
+        try p.apply(.cameraSet(CameraSetOp(aspect: "source", center: [0.8, 0.8])))
+        XCTAssertEqual(p.camera.layouts["source"]?.center, [0.8, 0.8])
     }
 
     func testOldProjectWithoutExportAspectsDecodes() throws {

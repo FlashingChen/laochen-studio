@@ -182,6 +182,19 @@ final class CursorLogTests: XCTestCase {
     }
 }
 
+final class TargetOrderingTests: XCTestCase {
+    func testSortFrontToBackPreservesZOrder() {
+        let a = WindowTarget(id: 10, title: "Alpha", app: "AAA", bundleId: nil, pid: nil, frame: [0, 0, 100, 100], onScreen: true, display: 1)
+        let b = WindowTarget(id: 20, title: "Zeta", app: "ZZZ", bundleId: nil, pid: nil, frame: [0, 0, 100, 100], onScreen: true, display: 1)
+        let c = WindowTarget(id: 30, title: "Beta", app: "BBB", bundleId: nil, pid: nil, frame: [0, 0, 100, 100], onScreen: true, display: 1)
+        let unknown1 = WindowTarget(id: 40, title: "Two", app: "MMM", bundleId: nil, pid: nil, frame: [0, 0, 100, 100], onScreen: true, display: 1)
+        let unknown2 = WindowTarget(id: 50, title: "One", app: "CCC", bundleId: nil, pid: nil, frame: [0, 0, 100, 100], onScreen: true, display: 1)
+
+        let sorted = CaptureTargets.sortFrontToBack([a, unknown1, b, c, unknown2], zOrder: [20: 0, 30: 1, 10: 2])
+        XCTAssertEqual(sorted.map(\.id), [20, 30, 10, 50, 40])
+    }
+}
+
 extension XCTestCase {
     func makeTempDirectory() throws -> URL {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("laochen-capture-tests-\(UUID().uuidString)", isDirectory: true)

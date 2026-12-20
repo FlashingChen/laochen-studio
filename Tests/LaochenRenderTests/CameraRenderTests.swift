@@ -95,6 +95,35 @@ final class CameraRenderTests: XCTestCase {
         XCTAssertEqual(d.cardOpacity, 1)
     }
 
+    func testBorderRendersLuminousEdgeAndTurnsOffCleanly() async throws {
+        let (pkg, base) = try makePackage(segments: [])
+        var withBorder = base; withBorder.camera.border = true; withBorder.camera.roundness = 0
+        var noBorder = base; noBorder.camera.border = false; noBorder.camera.roundness = 0
+
+        let rOn = try await renderer(withBorder, pkg)
+        let (bytesOn, dOn) = try rOn.renderBGRA(timelineTime: 0.3, canvas: CanvasSize(width: 1080, height: 1440))
+        let rOff = try await renderer(noBorder, pkg)
+        let (bytesOff, dOff) = try rOff.renderBGRA(timelineTime: 0.3, canvas: CanvasSize(width: 1080, height: 1440))
+
+        let rect = try XCTUnwrap(dOn.webcam).pose.rect
+        XCTAssertTrue(try XCTUnwrap(dOn.webcam).border)
+        XCTAssertFalse(try XCTUnwrap(dOff.webcam).border)
+
+        let edgeX = Int(rect.x) + 1
+        let edgeY = Int(rect.center.y)
+        let w = 1080
+        let offOn = (edgeY * w + edgeX) * 4
+        let onR = Int(bytesOn[offOn + 2]), onG = Int(bytesOn[offOn + 1]), onB = Int(bytesOn[offOn])
+        let offR = Int(bytesOff[offOn + 2]), offG = Int(bytesOff[offOn + 1]), offB = Int(bytesOff[offOn])
+        // The solid green camera picture should be visibly brightened along the edge when border is enabled.
+        XCTAssertGreaterThan(onR, offR + 60, "border should add luminous white edge")
+        XCTAssertGreaterThan(onB, offB + 60, "border should add luminous white edge")
+        XCTAssertGreaterThan(onG, 180)
+        // Without border, the edge stays pure green camera footage.
+        XCTAssertLessThan(offR, 40)
+        XCTAssertLessThan(offB, 40)
+    }
+
     func testMotionBlurExposuresAppearWhileTheWindowGrows() async throws {
         let (pkg, project) = try makePackage(segments: [CameraSegment(id: "cam1", start: 0.5, end: 2)])
         let r = try await renderer(project, pkg)

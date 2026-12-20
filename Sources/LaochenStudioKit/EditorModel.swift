@@ -25,7 +25,7 @@ enum SidebarTab: Int, CaseIterable, Identifiable {
         case .tilt: "cube"
         case .camera: "video"
         case .cursor: "cursorarrow"
-        case .style: "drop"
+        case .style: "photo.on.rectangle"
         case .audio: "mic"
         case .agent: "bubble.left"
         }
@@ -44,14 +44,28 @@ final class EditorModel {
     let playback = PlaybackEngine()
     let agent: AgentPanelModel
 
-    var tab: SidebarTab = .zoom {
-        didSet { if oldValue != .agent, tab == .agent { tabBeforeAgent = oldValue } }
+    var tab: SidebarTab = .style {
+        didSet {
+            if oldValue != .agent, tab == .agent { tabBeforeAgent = oldValue }
+            if tab == .style || tab == .camera || tab == .audio { lastPersistentTab = tab }
+        }
     }
     /// The inspector tab to go back to when the Agent button is pressed again.
-    @ObservationIgnored private(set) var tabBeforeAgent: SidebarTab = .zoom
-    var selectedZoomId: String? { didSet { if oldValue != selectedZoomId { stageModeChanged() } } }
+    @ObservationIgnored private(set) var tabBeforeAgent: SidebarTab = .style
+    /// The last persistent top-bar tab (style, camera, or audio), restored when leaving contextual zoom/tilt panels.
+    @ObservationIgnored private(set) var lastPersistentTab: SidebarTab = .style
+    var selectedZoomId: String? {
+        didSet {
+            if oldValue != selectedZoomId { stageModeChanged() }
+            if selectedZoomId == nil, tab == .zoom { returnToPersistentTab() }
+        }
+    }
     /// The selected tilt keyframe (one selection at a time: zoom, keyframe, clip or range).
-    var selectedTiltId: String?
+    var selectedTiltId: String? {
+        didSet {
+            if selectedTiltId == nil, tab == .tilt { returnToPersistentTab() }
+        }
+    }
     /// The selected camera segment (one selection at a time, like a zoom).
     var selectedCameraId: String?
     /// The small webcam window itself is selected on the stage (its outline and corner grips stay visible).
@@ -112,6 +126,11 @@ final class EditorModel {
     }
 
     var selectedZoom: ZoomSegment? { selectedZoomId.flatMap { id in project.zoomSegments.first { $0.id == id } } }
+
+    private func returnToPersistentTab() {
+        let target = (lastPersistentTab == .camera && !hasCamera) ? .style : lastPersistentTab
+        if tab != target { tab = target }
+    }
 
     private func stageModeChanged() {
         preview.update(project: stageProject, cursorTrack: cursorTrack)
@@ -184,6 +203,7 @@ final class EditorModel {
     func shutdown() {
         playback.shutdown()
         audioTask?.cancel()
+        exportModel?.shutdown()
         agent.stop()
     }
 
@@ -334,6 +354,28 @@ final class EditorModel {
         commit("分割", [.split(SplitOp(time: t))])
     }
 
+    /// Ripple trim the start of the clip under the playhead to the playhead (Q).
+    func trimLeft() {
+        let current = TimelineScene.build(project: committedProject, track: nil)
+        guard let result = current.trimLeftOps(at: playback.time) else { return }
+        if playback.isPlaying { playback.pause() }
+        if commit("切除左侧", result.ops) {
+            selection = TimelineSelection()
+            seek(to: min(result.seekTo, session.project.timelineDuration))
+        }
+    }
+
+    /// Ripple trim the end of the clip under the playhead to the playhead (W).
+    func trimRight() {
+        let current = TimelineScene.build(project: committedProject, track: nil)
+        guard let result = current.trimRightOps(at: playback.time) else { return }
+        if playback.isPlaying { playback.pause() }
+        if commit("切除右侧", result.ops) {
+            selection = TimelineSelection()
+            seek(to: min(result.seekTo, session.project.timelineDuration))
+        }
+    }
+
     func deleteSelection() {
         if selection.isEmpty, let id = selectedZoomId { removeZoom(id); return }
         if selection.isEmpty, let id = selectedTiltId { removeTilt(id); return }
@@ -347,11 +389,11 @@ final class EditorModel {
     func selectZoom(_ id: String?) {
         selectedZoomId = id
         guard let id, let z = committedProject.zoomSegments.first(where: { $0.id == id }) else { return }
+        tab = .zoom
         selectedTiltId = nil
         clearCameraSelection()
         selection = TimelineSelection()
         if playback.isPlaying { playback.pause() }
-        tab = .zoom
         let spans = committedProject.timeMap.spans(forSource: z.start, z.end)
         guard let a = spans.first?.timelineStart, let b = spans.last?.timelineEnd else { return }
         let t = playback.time
@@ -374,12 +416,13 @@ final class EditorModel {
         selectedZoomId = nil
         selectedTiltId = nil
         clearCameraSelection()
+        if tab == .zoom || tab == .tilt { returnToPersistentTab() }
     }
 
     /// Esc: closes what floats first (export, history), then drops the selection. False when nothing changed.
     @discardableResult
     func escape() -> Bool {
-        if let e = exportModel { if !e.isBusy { exportModel = nil }; return true }
+        if exportModel != nil { closeExport(); return true }
         if overlay != .none { overlay = .none; return true }
         guard selectedZoomId != nil || selectedTiltId != nil || hasCameraSelection || !selection.isEmpty else { return false }
         clearSelection()
@@ -388,11 +431,11 @@ final class EditorModel {
 
     /// Selecting a keyframe puts the playhead on it, so the stage shows its pose and the Tilt inspector edits it.
     func selectTilt(_ id: String) {
+        tab = .tilt
         selectedZoomId = nil
         clearCameraSelection()
         selection = TimelineSelection()
         selectedTiltId = id
-        tab = .tilt
         if let t = scene.tilts.first(where: { $0.id == id })?.time { seek(to: t) }
     }
 
@@ -436,8 +479,9 @@ final class EditorModel {
         let end = min(t + 2, scene.duration)
         guard end - t >= TimelineMetrics.minZoomDuration else { return }
         let before = Set(session.project.zoomSegments.map(\.id))
-        if commit("缩放", [.zoomAdd(ZoomAddOp(start: t, end: end, at: center, scale: scale, origin: .manual))]) {
-            selectedZoomId = session.project.zoomSegments.first { !before.contains($0.id) }?.id
+        if commit("缩放", [.zoomAdd(ZoomAddOp(start: t, end: end, at: center, scale: scale, origin: .manual))]),
+           let id = session.project.zoomSegments.first(where: { !before.contains($0.id) })?.id {
+            selectZoom(id)
         }
     }
 
@@ -482,12 +526,15 @@ final class EditorModel {
     /// A click on the empty keyframe row: a tilt keyframe there, holding the pose the card already has.
     func addTilt(atTimeline t: Double) {
         seek(to: t)
-        tab = .tilt
-        guard let loc = committedProject.timeMap.source(forTimeline: min(max(t, 0), scene.duration), edge: .start),
-              EditorOps.nearestTilt(committedProject, atSource: loc.source, tolerance: 0.08) == nil else { return }
+        guard let loc = committedProject.timeMap.source(forTimeline: min(max(t, 0), scene.duration), edge: .start) else { return }
+        if let existing = EditorOps.nearestTilt(committedProject, atSource: loc.source, tolerance: 0.08) {
+            selectTilt(existing.id)
+            return
+        }
         let before = Set(committedProject.tiltKeyframes.map(\.id))
         if commit("倾斜", EditorOps.tilt(committedProject, atSource: loc.source)),
            let id = session.project.tiltKeyframes.first(where: { !before.contains($0.id) })?.id {
+            tab = .tilt
             selectedZoomId = nil
             clearCameraSelection()
             selection = TimelineSelection()
@@ -549,11 +596,11 @@ final class EditorModel {
             selectedCameraId = nil
             return
         }
+        tab = .camera
         dropOtherSelections()
         cameraWindowSelected = false
         selectedCameraId = id
         if playback.isPlaying { playback.pause() }
-        tab = .camera
         let spans = committedProject.timeMap.spans(forSource: c.start, c.end)
         guard let a = spans.first?.timelineStart, let b = spans.last?.timelineEnd else { return }
         let t = playback.time
@@ -564,10 +611,10 @@ final class EditorModel {
     func selectCameraWindow() {
         guard hasCamera else { return }
         if cameraWindowSelected, selectedCameraId == nil { return }
+        tab = .camera
         dropOtherSelections()
         selectedCameraId = nil
         cameraWindowSelected = true
-        tab = .camera
     }
 
     func removeCamera(_ id: String) {
@@ -661,6 +708,12 @@ final class EditorModel {
     func openExport() {
         playback.pause()
         exportModel = ExportModel(session: session, host: host, time: playback.time, cursorTrack: cursorTrack)
+    }
+
+    func closeExport() {
+        guard let e = exportModel, !e.isBusy else { return }
+        e.shutdown()
+        exportModel = nil
     }
 }
 

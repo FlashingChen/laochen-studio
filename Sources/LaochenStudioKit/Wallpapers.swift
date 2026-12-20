@@ -24,23 +24,72 @@ enum Wallpapers {
     static let importedMaxPixels = 4096
     static let folder = "backgrounds"
 
-    /// Current desktop pictures first (one per screen, deduplicated), then the system wallpapers by name.
+    /// Candidate directories for wallpapers bundled with the app (inside the `.app` bundle first, then repo-root fallbacks
+    /// for `swift run` / `swift test`).
+    static var bundledFolders: [URL] {
+        var candidates: [URL] = []
+        if let resourceURL = Bundle.main.resourceURL {
+            candidates.append(resourceURL.appendingPathComponent("Wallpapers", isDirectory: true))
+        }
+        candidates.append(
+            Bundle.main.bundleURL
+                .deletingLastPathComponent()
+                .appendingPathComponent("Resources/Wallpapers", isDirectory: true)
+        )
+        candidates.append(
+            URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
+                .appendingPathComponent("Resources/Wallpapers", isDirectory: true)
+        )
+        let repoRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent() // LaochenStudioKit
+            .deletingLastPathComponent() // Sources
+            .deletingLastPathComponent() // repo root
+        candidates.append(repoRoot.appendingPathComponent("Resources/Wallpapers", isDirectory: true))
+
+        var seen = Set<String>()
+        return candidates.compactMap { url in
+            let std = url.standardizedFileURL
+            guard seen.insert(std.path).inserted else { return nil }
+            var isDir: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: std.path, isDirectory: &isDir), isDir.boolValue else {
+                return nil
+            }
+            return std
+        }
+    }
+
+    /// Current desktop pictures first (one per screen, deduplicated), then bundled wallpapers, then the system wallpapers by name.
     @MainActor
-    static func list() -> [Item] {
+    static func list(bundledFolders: [URL] = bundledFolders) -> [Item] {
         var items: [Item] = []
         var seen = Set<String>()
         for screen in NSScreen.screens {
-            if let url = NSWorkspace.shared.desktopImageURL(for: screen), isUsableImage(url), !seen.contains(url.path) {
-                seen.insert(url.path)
-                items.append(Item(name: url.deletingPathExtension().lastPathComponent, path: url.path, current: true))
+            if let url = NSWorkspace.shared.desktopImageURL(for: screen), isUsableImage(url) {
+                let path = url.standardizedFileURL.path
+                if seen.insert(path).inserted {
+                    items.append(Item(name: url.deletingPathExtension().lastPathComponent, path: path, current: true))
+                }
+            }
+        }
+        for dir in bundledFolders {
+            let bundled = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil,
+                                                                        options: [.skipsHiddenFiles])) ?? []
+            for url in bundled.sorted(by: { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending })
+            where imageExtensions.contains(url.pathExtension.lowercased()) && isUsableImage(url) {
+                let path = url.standardizedFileURL.path
+                if seen.insert(path).inserted {
+                    items.append(Item(name: url.deletingPathExtension().lastPathComponent, path: path, current: false))
+                }
             }
         }
         let files = (try? FileManager.default.contentsOfDirectory(at: systemFolder, includingPropertiesForKeys: nil,
                                                                  options: [.skipsHiddenFiles])) ?? []
         for url in files.sorted(by: { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending })
-        where imageExtensions.contains(url.pathExtension.lowercased()) && !seen.contains(url.path) {
-            seen.insert(url.path)
-            items.append(Item(name: url.deletingPathExtension().lastPathComponent, path: url.path, current: false))
+        where imageExtensions.contains(url.pathExtension.lowercased()) {
+            let path = url.standardizedFileURL.path
+            if seen.insert(path).inserted {
+                items.append(Item(name: url.deletingPathExtension().lastPathComponent, path: path, current: false))
+            }
         }
         return items
     }

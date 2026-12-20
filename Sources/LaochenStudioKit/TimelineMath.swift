@@ -460,6 +460,21 @@ struct TimelineScene: Equatable {
 
     /// The clip containing a timeline time.
     func clip(at t: Double) -> ClipItem? { clips.first { t >= $0.start && t < $0.end } ?? clips.last { t <= $0.end } }
+
+    /// Ripple trim start of the clip under `t` to `t` (shortcut Q).
+    func trimLeftOps(at t: Double) -> (ops: [EditOp], seekTo: Double)? {
+        guard let clip = clip(at: t), t > clip.start + 0.01 else { return nil }
+        let end = min(t, clip.end)
+        return ([.deleteRange(DeleteRangeOp(start: clip.start, end: end, source: false, ripple: true))], clip.start)
+    }
+
+    /// Ripple trim end of the clip under `t` to `t` (shortcut W).
+    func trimRightOps(at t: Double) -> (ops: [EditOp], seekTo: Double)? {
+        guard let clip = clip(at: t), t < clip.end - 0.01 else { return nil }
+        let start = max(t, clip.start)
+        let newDuration = max(0, duration - (clip.end - start))
+        return ([.deleteRange(DeleteRangeOp(start: start, end: clip.end, source: false, ripple: true))], min(start, newDuration))
+    }
 }
 
 /// Selection on the timeline: a clip, or a dragged range, plus the selected zoom segment.
@@ -485,6 +500,10 @@ struct TimelineSelection: Equatable {
 enum EditorOps {
     static func zoomScale(_ id: String, _ v: Double) -> [EditOp] { [.zoomUpdate(ZoomUpdateOp(id: id, scale: v))] }
     static func zoomEase(_ id: String, _ e: Ease) -> [EditOp] { [.zoomUpdate(ZoomUpdateOp(id: id, ease: e))] }
+    static func zoomOrigin(_ id: String, _ origin: ZoomOrigin) -> [EditOp] { [.zoomUpdate(ZoomUpdateOp(id: id, origin: origin))] }
+    static func zoomCenter(_ id: String, _ center: [Double], manual: Bool = true) -> [EditOp] {
+        [.zoomUpdate(ZoomUpdateOp(id: id, at: center, origin: manual ? .manual : nil))]
+    }
 
     /// Sets a segment's length by moving its end (source seconds), within the next segment and the source.
     static func zoomDuration(_ p: Project, id: String, seconds: Double) -> [EditOp]? {
@@ -495,8 +514,12 @@ enum EditorOps {
         return [.zoomUpdate(ZoomUpdateOp(id: id, end: end, source: true))]
     }
 
-    static func camera(mirror: Bool? = nil, roundness: Double? = nil) -> [EditOp] {
-        [.cameraSet(CameraSetOp(mirror: mirror, roundness: roundness))]
+    static func camera(mirror: Bool? = nil, roundness: Double? = nil, border: Bool? = nil, shrinkOnZoom: Bool? = nil) -> [EditOp] {
+        [.cameraSet(CameraSetOp(mirror: mirror, roundness: roundness, border: border, shrinkOnZoom: shrinkOnZoom))]
+    }
+
+    static func cameraFocus(aspect: String, _ focus: [Double]) -> [EditOp] {
+        [.cameraSet(CameraSetOp(aspect: aspect, focus: focus))]
     }
 
     /// Back to the default place and size of the window for one aspect.
@@ -536,5 +559,26 @@ enum EditorOps {
         let x = pts.compactMap(\.nx).reduce(0, +) / Double(pts.count)
         let y = pts.compactMap(\.ny).reduce(0, +) / Double(pts.count)
         return [min(max(x, 0), 1), min(max(y, 0), 1)]
+    }
+
+    /// Last recorded pointer position at or before `sourceTime` (within optional `earliest`), normalized 0...1.
+    static func cursorPosition(in track: CursorTrack, at sourceTime: Double, earliest: Double = -.infinity) -> [Double]? {
+        let events = track.events
+        guard !events.isEmpty else { return nil }
+        var lo = 0, hi = events.count
+        while lo < hi {
+            let mid = (lo + hi) / 2
+            if events[mid].t <= sourceTime { lo = mid + 1 } else { hi = mid }
+        }
+        var i = lo - 1
+        while i >= 0 {
+            let e = events[i]
+            if e.t < earliest { return nil }
+            if e.hasPosition, e.type == .move || e.type == .click || e.type == .scroll, let nx = e.nx, let ny = e.ny {
+                return [min(max(nx, 0), 1), min(max(ny, 0), 1)]
+            }
+            i -= 1
+        }
+        return nil
     }
 }

@@ -8,17 +8,17 @@ See [PRD.md](PRD.md) for requirements and architecture.
 
 ## Features
 
-- Record a display, window or area, with mic, system audio and webcam as separate tracks.
-- Auto-zoom generated from clicks and typing, editable afterwards.
+- Record a display, window or area (with visual hover-to-pick window/display overlays and a floating live camera preview drawer), with mic, system audio and webcam as separate tracks.
+- Auto-zoom generated from clicks and typing, editable afterwards (auto-follow or manual framing, plus one-click `重新生成缩放`).
 - Cursor hidden during capture and redrawn in high resolution, with smoothing, size and click effects.
 - Idle compression, because agents (and people) pause.
 - 3D tilt of the screen card with perspective, shadow and keyframes.
-- Webcam as a movable small window or full picture, switchable along the timeline.
-- Backgrounds, padding, rounded corners, shadow.
-- Timeline editor: cut, split, trim, speed.
+- Webcam as a movable small window (with optional glass border and shrink-on-zoom) or full picture, switchable along the timeline, with a real-frame focus preview.
+- Bundled and Mac wallpapers, solid/gradient backgrounds, padding, rounded corners, shadow.
+- Timeline editor (Simplified Chinese UI): cut, split (`S`), ripple-trim (`Q`/`W`), speed.
 - Full CLI with JSON output, batch edits, shared undo and named checkpoints.
 - In-app assistant panel that hands requests to a local agent you already have (Claude Code, Codex or Antigravity). No API keys, no accounts.
-- Export to MP4 (H.264 or HEVC) in 16:9, 4:3, 1:1, 3:4 or 9:16, several aspects in one export.
+- Export to MP4 (H.264 or HEVC) matching the source (`source` / `原比例`) or in 16:9, 4:3, 1:1, 3:4 or 9:16, several aspects in one export, with custom filename and remembered output folder.
 
 laochen does not include transcription or AI models. The agent does the thinking. laochen gives it clean source files, a source-to-timeline time map, and `render --frame` to check its own work.
 
@@ -80,6 +80,9 @@ laochen-studio/
   Sources/LaochenStudio/     app entry point
   Sources/laochen/           the CLI (thin client to the host)
   Tests/
+  Resources/
+    AppIcon/                 Icon Composer app icon and fallback AppIcon.icns
+    Wallpapers/              bundled wallpapers copied into the app bundle
   scripts/build-app.sh       assembles build/LaochenStudio.app
 ```
 

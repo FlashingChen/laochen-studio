@@ -285,16 +285,22 @@ public struct CameraSettings: Codable, Equatable, Sendable {
     public var mirror: Bool
     /// Window corner radius divided by its side, 0 to 0.5 (0.5 is a circle).
     public var roundness: Double
+    /// Draw a subtle luminous glass border around the small webcam window.
+    public var border: Bool
+    /// Smoothly shrink the small webcam window while the screen is zoomed in.
+    public var shrinkOnZoom: Bool
 
     public init(segments: [CameraSegment] = [], layouts: [String: CameraLayout] = [:], mirror: Bool = false,
-                roundness: Double = CameraSettings.defaultRoundness) {
+                roundness: Double = CameraSettings.defaultRoundness, border: Bool = true, shrinkOnZoom: Bool = true) {
         self.segments = segments
         self.layouts = layouts
         self.mirror = mirror
         self.roundness = roundness
+        self.border = border
+        self.shrinkOnZoom = shrinkOnZoom
     }
 
-    private enum CodingKeys: String, CodingKey { case segments, layouts, mirror, roundness }
+    private enum CodingKeys: String, CodingKey { case segments, layouts, mirror, roundness, border, shrinkOnZoom }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -302,6 +308,8 @@ public struct CameraSettings: Codable, Equatable, Sendable {
         layouts = try c.decodeIfPresent([String: CameraLayout].self, forKey: .layouts) ?? [:]
         mirror = try c.decodeIfPresent(Bool.self, forKey: .mirror) ?? false
         roundness = try c.decodeIfPresent(Double.self, forKey: .roundness) ?? Self.defaultRoundness
+        border = try c.decodeIfPresent(Bool.self, forKey: .border) ?? true
+        shrinkOnZoom = try c.decodeIfPresent(Bool.self, forKey: .shrinkOnZoom) ?? true
     }
 }
 
@@ -429,11 +437,12 @@ public struct AudioSettings: Codable, Equatable, Sendable {
 
 public struct ExportSettings: Codable, Equatable, Sendable {
     /// The aspects a project can be edited in (width / height).
+    /// `"source"` follows the recorded screen source's aspect ratio (16:9 is only its fallback when unknown).
     public static let aspects: [String: Double] = [
-        "16:9": 16.0 / 9.0, "4:3": 4.0 / 3.0, "1:1": 1, "3:4": 3.0 / 4.0, "9:16": 9.0 / 16.0,
+        "source": 16.0 / 9.0, "16:9": 16.0 / 9.0, "4:3": 4.0 / 3.0, "1:1": 1, "3:4": 3.0 / 4.0, "9:16": 9.0 / 16.0,
     ]
     /// The aspects in their fixed order (`exportAspects` is stored in this order).
-    public static let aspectOrder: [String] = ["16:9", "4:3", "1:1", "3:4", "9:16"]
+    public static let aspectOrder: [String] = ["source", "16:9", "4:3", "1:1", "3:4", "9:16"]
     public static let codecs: Set<String> = ["hevc", "h264"]
 
     public var codec: String

@@ -232,10 +232,12 @@ enum ShaderSource {
         float shadowOpacity;
         float shadowOffsetY;
         float edgeWidth;
+        float borderWidth;
+        float pad3; float pad4; float pad5;
     };
 
     // One exposure of the webcam: rect (center xy, half size zw, canvas px), crop (xywh, 0..1 picture units),
-    // params (corner radius px, opacity, shadow scale).
+    // params (corner radius px, opacity, shadow scale, border opacity).
     struct WebcamSample { float4 rect; float4 crop; float4 params; };
 
     // The webcam over the finished frame: shadow, then the picture in a rounded rect. Blended "over" (premultiplied)
@@ -290,8 +292,15 @@ enum ShaderSource {
                 } else {
                     s = float3(0.013);
                 }
-                float edge = 1.0 - smoothstep(0.0, u.edgeWidth * aa, -sd);
-                s = mix(s, float3(1.0), edge * 0.14 * clamp(radius, 0.0, 1.0));
+                float borderAlpha = samples[i].params.w;
+                if (u.borderWidth > 0.0 && borderAlpha > 0.0) {
+                    float distIn = -sd;
+                    float bw = u.borderWidth;
+                    float ring = 1.0 - smoothstep(bw - aa, bw + aa, distIn);
+                    float outerLine = 1.0 - smoothstep(0.0, max(aa * 1.4, bw * 0.45), distIn);
+                    float strength = clamp(ring * 0.52 + outerLine * 0.34, 0.0, 1.0) * borderAlpha;
+                    s = mix(s, float3(1.0), strength);
+                }
                 colorSum += s * cover;
                 coverSum += cover;
             }

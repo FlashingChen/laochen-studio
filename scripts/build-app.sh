@@ -29,6 +29,19 @@ if ! xcrun actool "$ROOT/Resources/AppIcon/AppIcon.icon" --compile "$APP/Content
     cp "$ROOT/Resources/AppIcon/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 fi
 
+# Bundled wallpapers: copy Resources/Wallpapers into the app bundle when it contains image files.
+if [[ -d "$ROOT/Resources/Wallpapers" ]]; then
+    if find "$ROOT/Resources/Wallpapers" -maxdepth 1 -type f \
+        \( -iname '*.heic' -o -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.tif' -o -iname '*.tiff' \) \
+        | grep -q .; then
+        echo "==> copying bundled wallpapers"
+        mkdir -p "$APP/Contents/Resources/Wallpapers"
+        find "$ROOT/Resources/Wallpapers" -maxdepth 1 -type f \
+            \( -iname '*.heic' -o -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.tif' -o -iname '*.tiff' \) \
+            -exec cp {} "$APP/Contents/Resources/Wallpapers/" \;
+    fi
+fi
+
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

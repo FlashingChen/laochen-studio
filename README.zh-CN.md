@@ -1,178 +1,150 @@
 <div align="center">
 
-<img src="docs/assets/icon.png" width="120" height="120" alt="Laochen Studio" />
+<img src="docs/assets/icon.png" width="112" height="112" alt="Laochen Studio" />
 
 # Laochen Studio
-<sub>老陈录屏 · 原生 macOS 15+ 录屏与时间线剪辑工具</sub>
+<sub>老陈录屏 · 开源的 macOS 录屏与自动演示基础设施</sub>
 
-**同时面向人类创作者与 AI Agent 打造的原生 macOS 录屏与剪辑工作室。**
+**同时面向人类与 AI Agent 的开源录屏和自动演示基础设施。**
 
 [English](README.md) · 简体中文
 
 [![macOS 15+](https://img.shields.io/badge/macOS-15%2B-000000?style=flat-square&logo=apple&logoColor=white)](#快速开始)
-[![Swift 6](https://img.shields.io/badge/Swift-6.0-F05138?style=flat-square&logo=swift&logoColor=white)](#快速开始)
+[![Swift 6](https://img.shields.io/badge/Swift-6-F05138?style=flat-square&logo=swift&logoColor=white)](#快速开始)
 [![Metal](https://img.shields.io/badge/Renderer-Metal-5E5CE6?style=flat-square)](#架构设计)
-[![AI-Native CLI](https://img.shields.io/badge/Interface-AI--Native%20CLI-007AFF?style=flat-square)](#ai-原生工作流)
+[![MIT License](https://img.shields.io/badge/License-MIT-007AFF?style=flat-square)](LICENSE)
 
 <br />
 
-<img src="docs/assets/editor-3d.jpg" width="880" alt="Laochen Studio 3D 倾斜编辑器" />
+<!--
+  Demo GIF 预留位：实录并导出 docs/assets/laochen-act-demo.gif 后，
+  将下方 <img> 的 src 替换为 docs/assets/laochen-act-demo.gif 即可。
+-->
+<img src="docs/assets/editor-3d.jpg" width="880" alt="Laochen Studio 编辑器与 Metal 舞台" />
 
-<sub>实时 Metal 舞台渲染、非重叠 3D 倾斜片段、点击自动缩放与交互式画框定位。</sub>
+<sub>实录后在此替换为 <code>docs/assets/laochen-act-demo.gif</code>。当前展示：实时 Metal 舞台、自动缩放与 3D 倾斜片段。</sub>
 
 </div>
 
 ---
 
-## 为什么选择 Laochen Studio
+## 为什么做这个项目
 
-市面上大多数录屏软件只为鼠标拖拽设计，或者把云端 AI 硬套在封闭的导出流程里。**Laochen Studio** 将每次录制保存为结构清晰的 `.laochen` 项目包，并通过本地 Unix Socket 向图形界面与 `laochen` CLI 暴露**同一套进程内宿主会话**。
+写完功能后反复录 Demo、剪气口、压 GIF 很费时间。市面上大多数 macOS 录屏工具只面向鼠标手动剪辑，或者在封闭导出流程里套一层云端模型。
 
-- **零内置模型，零 API Key。** 由你已有的 AI Agent（Claude Code、Codex、Antigravity 等）负责理解内容与决策；Laochen Studio 提供干净的独立音视频与光标源轨、精确的源时间—时间线映射、原子级可撤销批量编辑，以及 `render --frame` 单帧视觉验收。
-- **人机平等的实时协同。** Agent 通过 `laochen` 发出的每一条修改都会实时刷新到当前打开的画布上，并与手动拖拽共享同一条 `⌘Z` 撤销栈和命名检查点（Checkpoint）。
-
----
-
-## 核心特性
-
-<table>
-<tr>
-<td width="50%" valign="top">
-
-### 多源录制与隐私轨道
-- **灵活取景**：支持录制整块显示器、Z 序悬停点选窗口，或任意自定义屏幕区域。
-- **悬浮单胶囊 HUD**：精简录制胶囊内嵌可展开的实时摄像头预览抽屉，并自动记忆常用设备偏好。
-- **独立原始轨道**：分别记录隐藏系统光标的 `screen.mov`、`mic.wav`、`system.wav`、`camera.mov`，以及脱敏的 `cursor.jsonl`（仅记录点击、滚动与快捷键修饰键，绝不记录输入的字符内容）。
-
-</td>
-<td width="50%" valign="top">
-
-### 自动缩放与矢量光标
-- **智能活动聚焦**：停止录制后自动聚类点击与输入爆发区间，生成临界阻尼弹簧运镜；支持一键`重新生成缩放`。
-- **自动跟随或手动定格**：任意缩放片段均可在光标自动跟随与手动定格之间切换，并通过交互式 `ZoomFocusPreview` 或画布框选微调视野。
-- **高分矢量光标与静止加速**：矢量重绘光标配合弹簧平滑与点击波纹/脉冲动效，并支持自动识别无操作静止区间（`8×` 加速或波纹剪除）。
-
-</td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-
-### 3D 倾斜片段（3D Motion）
-- **片段式 3D 运镜**：基于源时间锚定的非重叠 3D 倾斜片段（而非孤立关键帧），进出片段自动平滑缓动过渡。
-- **相邻片段无缝衔接**：间距较近的 3D 片段之间直接平滑过渡姿态，不会中途生硬回正。
-- **完整空间控制**：支持独立于缩放的卡片倍率（与当前放大倍率相乘）、X/Y/Z 三轴旋转、透视强度与平面偏移，并可直接在 `TiltStagePreview` 缩略卡片上拖拽旋转。
-
-</td>
-<td width="50%" valign="top">
-
-### 摄像头画中画与舞台样式
-- **时间线摄像头切换**：在圆角小窗、全屏特写（`full`）与隐藏（`hidden`）片段间平滑切换。
-- **精致小窗细节**：支持玻璃边框、缩放时自动缩小（Shrink on Zoom）、镜像翻转、圆角调节、分画幅独立布局，以及基于真实画面的 `CameraFocusPreview` 裁剪定位。
-- **壁纸与录制默认项**：内置精选壁纸与 macOS 系统壁纸、纯色/渐变背景、边距/圆角/阴影调节，并自动记住常用样式供下次录制沿用。
-
-</td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-
-### 项目库与 AI 整理
-- **逻辑分组视图**：支持`按项目` / `按时间`自由切换，配合顶部分组胶囊筛选、搜索，以及无损重命名或解散分组。
-- **一键 AI 整理**：在项目库顶部点击`AI 整理`，即可复制预设提示词交给 Claude Code、Codex 或 OpenCode 批量归类与清理废片。
-- **宿主安全的文件管理**：重命名、复制（APFS 克隆几乎不占空间）、分组和移入废纸篓均由宿主统一调度，不破坏正在编辑的会话。
-
-</td>
-<td width="50%" valign="top">
-
-### 多画幅 Metal 导出
-- **单次任务多比例输出**：一次导出即可同时生成 `source`（原比例）、`16:9`、`4:3`、`1:1`、`3:4`、`9:16` 成片（如 `demo-4x3.mp4`、`demo-3x4.mp4`）。
-- **唯一确定性 Metal 管线**：实时预览、`render --frame` 与最终导出共用同一 Metal 渲染器，支持 OKLab 渐变插值、线性光混合与子帧动态模糊。
-- **硬件编码与音轨混音**：VideoToolbox H.264 / HEVC 最高支持 4K 120fps，音频变速保留音高，支持自定义导出文件名与记忆输出目录。
-
-</td>
-</tr>
-</table>
+**Laochen Studio** 把每次录制存成干净的 `.laochen` 项目包，通过本地开放协议暴露给图形界面与外部 Agent。**零内置模型、零 API Key**——直接接入你手头已有的 **Claude Code**、**Codex**、**Antigravity** 或 **Orca**，共享同一套进程内会话。
 
 ---
 
-## 项目库与 AI 整理
+## 四个核心差异
 
-<div align="center">
-<img src="docs/assets/library.jpg" width="840" alt="Laochen Studio 项目库视图" />
-</div>
-
-无需在磁盘上频繁搬动 `.laochen` 文件夹，即可将成百上千条录屏归类成清晰的系列。逻辑分组 `group` 保存在 `project.json` 中，路径、已打开的编辑器状态与最近记录全程保持不变——无论是在界面中切换到`按项目`视图，还是通过 CLI 批量整理：
+### 1. `laochen act` —— 类人 AI 演示导演
+写完代码后，一句话让 AI 一次性跑完完整演示脚本，录制过程中**零 LLM 思考停顿**。`laochen act` 在 `LaochenStudio.app` 宿主进程内执行（复用 macOS 辅助功能权限），按二次 Bézier 曲线轨迹、Fitts 定律时长与五次缓动发真实 `CGEvent`，支持悬停停顿、自然 WPM 打字和平滑像素滚动。`CursorRecorder` 全程记录轨迹，停录后直接触发 `AutoZoom` 与点击波纹。
 
 ```sh
-laochen project list --json                                # 查看项目库与分组汇总
-laochen project group set "新手教程" --project P --json    # 为项目指定逻辑分组
-laochen project list --group "新手教程" --json             # 按分组筛选（或使用 __ungrouped__ 筛选未归类）
-laochen project group rename "旧名称" "新名称" --json      # 全库批量重命名分组
+# 查权限并获取目标窗口的全局屏幕坐标 [x, y, width, height]
+laochen record permissions --json
+laochen record list-targets --json
+
+# 启动录制 → 连续执行脚本 → 停止录制
+laochen record start --window "Feature Flags" --group "Demo" --fps 60 --codec hevc --json
+laochen act run - --json <<'EOF'
+{
+  "steps": [
+    { "action": "move", "x": 320, "y": 240, "duration": 0.45, "arc": 0.14 },
+    { "action": "click", "x": 560, "y": 290, "hoverPause": 0.18, "afterPause": 0.25 },
+    { "action": "type", "text": "ship laochen act demo", "wpm": 72 },
+    { "action": "key", "key": "return", "afterPause": 0.8 },
+    { "action": "scroll", "x": 640, "y": 520, "dy": -380, "duration": 0.6 },
+    { "action": "wait", "seconds": 0.8 }
+  ]
+}
+EOF
+laochen record stop --json
 ```
+
+支持的 `action`：`move`、`click`、`doubleClick`、`rightClick`、`drag`、`scroll`、`type`、`key`、`wait`（也提供单步子命令如 `laochen act click`、`laochen act scroll`）。
+
+### 2. 原生 Metal GIF 导出与分层抽帧检查
+直接复用与实时预览、MP4 导出完全一致的 Metal 渲染器生成动画 GIF，**无需 ffmpeg**。同时提供一次调用即可看清全片或提取干净截图的工具链：
+
+```sh
+# 一次性拉取项目快照与去重后的交互时刻
+laochen project dump --json
+laochen project moments --kind click --json
+
+# 生成全片拼图（Contact Sheet）、区间扫描或单帧高清截图
+laochen render --frames auto --out /tmp/grid.jpg --json
+laochen render --from 0 --to 18 --every 3 --layer clean --out /tmp/sheet.jpg --json
+laochen render --frame 6.5 --source --layer cursor --width 1280 --out /tmp/check.png --json
+
+# 导出原生 Metal GIF（width 160-1920，fps 1-30，单画幅）
+laochen export --format gif --range 0 18 --fps 12 --width 900 --layer composed --out /tmp/demo.gif --json
+```
+
+渲染分层（`--layer`）：`composed`（完整成片效果）、`cursor`（纯净画面 + 矢量光标与点击波纹）、`clean`（原始录屏帧，无背景/缩放/倾斜/光标）。
+
+### 3. 单写路径 Unix Socket IPC（52 个方法）
+无论是 GUI 拖拽、侧边栏参数、助手面板还是 CLI 调用，所有写操作都经由本地 Unix Socket（`~/Library/Application Support/LaochenStudio/laochen.sock`）进入 `LaochenStudio.app` 宿主会话。人类和 Agent 100% 平权共享同一条 `⌘Z` 撤销栈（`LAOCHEN_AUTHOR=user|agent|cli`）、命名检查点，以及通过 `laochen apply -`（stdin JSON，支持 `--dry-run`）提交的原子级批量编辑。
+
+### 4. 双向 `source-to-timeline TimeMap`
+缩放片段、3D 倾斜片段、摄像头片段与光标事件都锚定在**源时间**上。Agent 基于原始轨（`screen.mov`、`mic.wav`、`system.wav`、`cursor.jsonl`）做粗剪或变速时，`timemap` 负责在源时间与时间线时间之间精确双向换算，剪完不错位：
+
+```sh
+laochen timemap segments --json
+laochen timemap to-timeline 12.0 19.5 --json
+laochen timemap to-source 6.5 --json
+```
+
+---
+
+## 常规录屏与剪辑能力
+
+常规功能保持克制，UI 与 CLI 都能调用：
+
+- **多源采集与隐私轨道**：支持显示器、窗口（Z 序悬停点选）、自定义区域录制；单胶囊 HUD 内嵌摄像头预览；独立输出 `screen.mov`、`mic.wav`、`system.wav`、`camera.mov` 与脱敏 `cursor.jsonl`（只记修饰键，绝不记输入的字符内容）。
+- **自动缩放、矢量光标与静止加速**：基于点击与输入活动自动聚类生成临界阻尼弹簧运镜（支持自动跟随或手动定格）；高分矢量光标与点击波纹/脉冲；`laochen edit idle` 自动加速（`8×`）或剪除无操作片段。
+- **3D 倾斜片段**：锚定源时间的非重叠 3D 变换（`rotateX/Y/Z`、透视、缩放倍率、X/Y 偏移），相邻片段平滑过渡。
+- **摄像头画中画与样式**：圆角小窗 / `full` / `hidden` 片段切换，支持玻璃边框、缩放时自动缩小；纯色、OKLab 渐变、内置或系统壁纸，自动记忆默认样式。
+- **多比例硬件导出**：单次 `export.start` 任务输出 `source`、`16:9`、`4:3`、`1:1`、`3:4`、`9:16`，VideoToolbox H.264/HEVC 最高 4K 120fps，音频变速 `2×` 内保留音高。
+- **逻辑分组项目库**：界面或 `laochen project batch` 管理分组、重命名、APFS 克隆复制与移入废纸篓，不搬动磁盘文件夹。
+
+<div align="center">
+<img src="docs/assets/library.jpg" width="820" alt="Laochen Studio 项目库视图" />
+</div>
 
 ---
 
 ## 架构设计
 
-无论是鼠标拖拽时间线、侧边栏参数调整、`助手`面板派发任务，还是终端 CLI 批量调用，所有写操作都经由本地 Unix Socket（`~/Library/Application Support/LaochenStudio/laochen.sock`）进入正在运行的 `LaochenStudio.app` 宿主进程。
-
 ```mermaid
 flowchart LR
     Human["人类创作者 (SwiftUI / AppKit 界面)"] --> Host
-    Agent["AI Agent (laochen CLI + SKILL.md)"] -->|"Unix Socket JSON IPC"| Host
+    Agent["AI Agent (Claude Code · Codex · Antigravity · Orca)"] -->|"Unix Socket JSON IPC (52 个方法)"| Host
 
     subgraph Host["LaochenStudio.app 宿主进程"]
         direction TB
         Session["ProjectSession (校验 · 撤销栈 · 检查点)"]
-        Core["LaochenCore (数据模型 · TimeMap · 自动缩放 · 静止检测)"]
-        Capture["LaochenCapture (ScreenCaptureKit · 摄像头 · 光标采集)"]
-        Render["LaochenRender (Metal 合成器 · 硬件导出)"]
+        Core["LaochenCore (数据模型 · TimeMap · HumanMotion · 自动缩放 · 静止检测)"]
+        Capture["LaochenCapture (ScreenCaptureKit · ActionRunner · 光标采集)"]
+        Render["LaochenRender (Metal 合成器 · GifExporter · VideoToolbox)"]
         Session --- Core
         Session --- Capture
         Session --- Render
     end
 
     Host -->|"读写"| Pkg[".laochen 项目包 (project.json + 原始源轨)"]
-    Render -->|"VideoToolbox + AAC"| MP4["多比例 MP4 导出 (原比例 · 16:9 · 3:4 · 9:16 ...)"]
+    Render -->|"导出"| Out["4K MP4 (多比例) · 原生 Metal GIF"]
 ```
 
-- **内置 Agent Skill**：[Resources/Skill/SKILL.md](Resources/Skill/SKILL.md) 完整定义了 Agent 读取轨道、创建检查点、执行原子级 AI 粗剪以及调用 `laochen render --frame` 抽帧复核的标准流程。
-- **应用内助手面板**：工具栏中的`助手`按钮会在运行前自动创建安全检查点，并向 **Claude Code**、**Codex** 或 **Antigravity** 自动注入 `LAOCHEN_PROJECT` 与 `LAOCHEN_AUTHOR=agent`。
-
----
-
-## AI 原生工作流
-
-`laochen` 在首次调用时会自动以 `--background` 方式唤醒同目录下的 `LaochenStudio.app`，因此 macOS 录屏与设备权限只需向 App 授权一次即可。
-
-```sh
-# 1. 录制指定窗口，同时采集麦克风、系统声音与摄像头
-laochen record start --window "My App" --mic --system-audio --camera --json
-# ... 演示操作 ...
-laochen record stop --json                              # 生成 project.json 并自动生成缩放
-
-# 2. 创建安全检查点并读取原始源轨路径
-laochen checkpoint create "before rough cut" --json
-laochen project tracks --json                           # 获取 screen.mov、mic.wav、cursor.jsonl 路径
-laochen timemap to-timeline 12.0 19.5 --json            # 将源时间转换为当前时间线位置
-
-# 3. 原子级批量粗剪、添加 3D 倾斜、配置摄像头与壁纸样式
-laochen edit idle --mode speed-up --json                # 将无操作静止片段 8x 加速
-laochen apply edits.json --dry-run --json               # 先校验批量裁剪与变速操作
-laochen apply edits.json --json                         # 作为单步可撤销操作提交
-laochen tilt add 3.5 8.0 --rotate-x 10 --rotate-y -14 --scale 0.88 --source --json
-laochen camera set --border --shrink-on-zoom --roundness 0.34 --json
-laochen style wallpaper current --json
-
-# 4. 抽帧视觉验收并一次性导出多种画幅
-laochen render --frame 6.5 --out /tmp/check.png --json
-laochen export --out demo.mp4 --codec hevc --aspect 16:9,3:4 --resolution 1080p --fps 60
-```
+- **Agent Skill**：[Resources/Skill/SKILL.md](Resources/Skill/SKILL.md) 完整记录剪辑流程、`laochen act` 与 `laochen apply` 参数规范。
+- **应用内助手**：运行前自动创建安全检查点，并向外部 Agent 注入 `LAOCHEN_PROJECT` 与 `LAOCHEN_AUTHOR=agent`。
 
 ---
 
 ## 快速开始
 
-**环境要求：** macOS 15 或更高版本，Xcode / Swift 6 工具链。
+**环境要求：** macOS 15+，Xcode / Swift 6 工具链。
 
 ```sh
 # 编译全部 Target 并运行 5 组测试套件（Core、IPC、Capture、Render、Studio）
@@ -181,28 +153,31 @@ swift build && swift test
 # 打包 build/LaochenStudio.app 与 build/laochen CLI
 scripts/build-app.sh
 
-# 导入已有视频或直接启动应用
+# 无弹窗检查权限状态
+build/laochen record permissions --json
+
+# 或者直接导入已有视频并导出 4K 成片
 build/laochen project new Demo --from-video clip.mov --json
 build/laochen zoom add 5 8 --at 0.4,0.3 --scale 2 --source --json
-open build/LaochenStudio.app
+build/laochen export --out /tmp/demo.mp4 --codec hevc --aspect 16:9 --resolution 4k --fps 60 --json
 ```
 
-> [!TIP]
-> 运行 `build/laochen --help` 或 `build/laochen <子命令> --help` 可查看全部参数说明；`build/laochen app status` 可检查后台宿主状态，`build/laochen app quit` 可退出宿主进程。
-
----
-
 <details>
-<summary><strong>macOS 录制权限与代码签名说明</strong></summary>
+<summary><strong>macOS 权限说明与当前已知限制</strong></summary>
 
-所有采集任务均在 `LaochenStudio.app` 内部执行，因此 macOS TCC 权限授予该 App Bundle（运行 `laochen record permissions` 可无弹窗查看当前权限状态）：
+录制与 `laochen act` 都在 `LaochenStudio.app` 内执行，TCC 权限归属该 App Bundle：
 
-- **屏幕与系统音频录制**：录制屏幕、窗口、区域与 `--system-audio` 必需
-- **麦克风**：使用 `--mic` 时必需
-- **摄像头**：使用 `--camera` 及 HUD 实时预览时必需
-- **输入监控 / 辅助功能**：可选，用于在 `cursor.jsonl` 中记录快捷键修饰键（无此权限时鼠标移动与点击仍可正常录制）
+- **屏幕与系统音频录制**：录屏、窗口/区域选择与 `--system-audio` 必需
+- **辅助功能（Accessibility）**：`laochen act`（发送 `CGEvent`）及记录按键修饰键必需
+- **麦克风 / 摄像头**：仅在使用 `--mic` / `--camera` 时需要
+- **输入监控**：可选，用于被动记录快捷键修饰键
 
-授予权限后，请执行一次 `laochen app quit` 使其生效。`scripts/build-app.sh` 会自动从钥匙串选用有效的 **Apple Development**（或 **Developer ID Application**）证书签名，确保重新编译后权限不会失效；若回退为 ad-hoc 签名，macOS 会在每次重新构建后重新请求授权。
+授权后执行一次 `build/laochen app quit` 使其生效。`scripts/build-app.sh` 会自动选用钥匙串里有效的 **Apple Development** 或 **Developer ID Application** 证书签名，避免每次重编译后权限失效。
+
+当前版本的真实限制（自动化前先留意）：
+- `laochen act` 使用全局屏幕点位坐标（需从 `record list-targets --json` 读取窗口坐标），暂无全局中止热键，实录前请固定目标窗口位置和焦点。
+- `export --format gif` 在 IPC 通道内同步执行（默认 socket 超时 `120 s`），暂无进度流与中途取消；建议控制在 `--width 900 --fps 12`、时长 15–20 秒。
+- `GifExporter` 目前使用 ImageIO 默认 GIF 调色板量化，细微渐变背景可能出现轻微色带；发 X 视频建议直接用 4K HEVC MP4。
 
 </details>
 
@@ -212,26 +187,27 @@ open build/LaochenStudio.app
 ```text
 laochen-studio/
 ├── Package.swift
+├── LICENSE
 ├── Sources/
-│   ├── LaochenCore/        # 项目模型、时间映射、编辑操作、校验、撤销栈、项目库与纯算法
-│   ├── LaochenCapture/     # ScreenCaptureKit、音视频/摄像头写入、光标事件监听、权限检测
-│   ├── LaochenRender/      # 纯逻辑 FrameComposer、弹簧 CameraPath、TiltTrack、Metal 渲染与导出
-│   ├── LaochenIPC/         # 基于 Unix Socket 的换行分隔 JSON 协议
-│   ├── LaochenStudioKit/   # 宿主会话、IPC 路由、SwiftUI/AppKit 编辑器、项目库与录制 HUD
+│   ├── LaochenCore/        # 项目模型、TimeMap、HumanMotion、自动缩放、静止检测、编辑操作、项目库
+│   ├── LaochenCapture/     # ScreenCaptureKit、ActionRunner、音视频/摄像头写入、光标监听、权限
+│   ├── LaochenRender/      # 纯逻辑 FrameComposer、CameraPath、TiltTrack、Metal 渲染与 GifExporter
+│   ├── LaochenIPC/         # Unix Socket 换行分隔 JSON 协议
+│   ├── LaochenStudioKit/   # 宿主会话、IPC 路由（52 个方法）、SwiftUI/AppKit 界面与录制 HUD
 │   ├── LaochenStudio/      # App 入口
 │   └── laochen/            # 轻量 CLI 客户端（swift-argument-parser）
 ├── Tests/                  # Core、IPC、Capture、Render、Studio 测试套件
 ├── Resources/
 │   ├── AppIcon/            # Icon Composer 图标工程与回退 AppIcon.icns
-│   ├── Skill/              # 内置 laochen-studio Agent Skill（SKILL.md）
-│   └── Wallpapers/         # 内置精选壁纸（打包进 App Resources）
-└── scripts/                # build-app.sh、make-icon.sh、m3-samples.sh、m4-snapshots.sh 等脚本
+│   ├── Skill/              # 内置 Agent Skill（SKILL.md）
+│   └── Wallpapers/         # 内置壁纸
+└── scripts/                # build-app.sh、make-icon.sh、采样与快照脚本
 ```
 
 </details>
 
-## 相关文档与许可
+## 文档与协议
 
-- [PRD.md](PRD.md) — 产品需求、`.laochen` 项目包结构、架构细节与实现备忘。
-- [Resources/Skill/SKILL.md](Resources/Skill/SKILL.md) — 面向 AI Agent 的完整剪辑 Skill 与 `laochen apply` 操作参考。
-- **License：** 暂未选定开源协议。
+- [PRD.md](PRD.md) — 产品需求、`.laochen` 格式与实现备忘。
+- [Resources/Skill/SKILL.md](Resources/Skill/SKILL.md) — 完整 Agent Skill 与 `laochen apply` 操作参考。
+- **License：** [MIT](LICENSE)

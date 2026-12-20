@@ -335,4 +335,129 @@ final class RecordingDefaultsTests: XCTestCase {
         XCTAssertEqual(bar.midX, screenFrame.midX, accuracy: 0.001)
         XCTAssertEqual(bar.minY, screenFrame.minY + 60 + 16, accuracy: 0.001)
     }
+
+    // MARK: - Wallpaper & Background Defaults
+
+    private func makeUsablePNG(named name: String) throws -> URL {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("laochen-wp-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("\(name).png")
+        let width = 720
+        let height = 720
+        let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: width,
+            pixelsHigh: height,
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        )!
+        let data = rep.representation(using: .png, properties: [:])!
+        try data.write(to: url)
+        return url
+    }
+
+    func testRememberWallpaperRespectsAuthorAndRememberingFlag() {
+        let url = URL(fileURLWithPath: "/tmp/SomeWallpaper.png")
+
+        RecordingDefaults.rememberWallpaper(url, author: .cli, defaults: suite)
+        XCTAssertNil(suite.data(forKey: RecordingDefaults.key), "cli edits must not be remembered")
+
+        RecordingDefaults.rememberWallpaper(url, author: .agent, defaults: suite)
+        XCTAssertNil(suite.data(forKey: RecordingDefaults.key), "agent edits must not be remembered")
+
+        RecordingDefaults.remembering = false
+        RecordingDefaults.rememberWallpaper(url, author: .user, defaults: suite)
+        XCTAssertNil(suite.data(forKey: RecordingDefaults.key), "remembering == false must not persist")
+        RecordingDefaults.remembering = true
+
+        RecordingDefaults.rememberWallpaper(url, author: .user, defaults: suite)
+        let loaded = RecordingDefaults.load(suite)
+        XCTAssertEqual(loaded.wallpaperPath, url.standardizedFileURL.path)
+        XCTAssertEqual(loaded.wallpaperName, "SomeWallpaper")
+        XCTAssertNil(loaded.background)
+    }
+
+    @MainActor
+    func testResolvedWallpaperURLDirectFallbackAndMissing() throws {
+        let directURL = try makeUsablePNG(named: "OceanWave")
+        let bundledURL = try makeUsablePNG(named: "DesertDusk")
+        let items = [Wallpapers.Item(name: "DesertDusk", path: bundledURL.path, current: false)]
+
+        RecordingDefaults.rememberWallpaper(directURL, author: .user, defaults: suite)
+        var loaded = RecordingDefaults.load(suite)
+        XCTAssertEqual(loaded.resolvedWallpaperURL(wallpapers: items), directURL.standardizedFileURL)
+
+        // When the original file is gone, fall back to matching wallpaperName (case-insensitive).
+        try FileManager.default.removeItem(at: directURL)
+        loaded.wallpaperName = "desertdusk"
+        XCTAssertEqual(loaded.resolvedWallpaperURL(wallpapers: items), bundledURL)
+
+        // When neither path nor name resolves, return nil.
+        loaded.wallpaperName = "NonExistentWallpaper"
+        XCTAssertNil(loaded.resolvedWallpaperURL(wallpapers: items))
+
+        // When a solid/gradient background is stored, resolvedWallpaperURL returns nil.
+        loaded.wallpaperPath = bundledURL.path
+        loaded.wallpaperName = "DesertDusk"
+        loaded.background = .solid("#112233")
+        XCTAssertNil(loaded.resolvedWallpaperURL(wallpapers: items))
+    }
+
+    func testRememberSolidAndGradientBackgroundAndClearOnWallpaper() throws {
+        let wpURL = try makeUsablePNG(named: "Forest")
+        RecordingDefaults.rememberWallpaper(wpURL, author: .user, defaults: suite)
+        XCTAssertEqual(RecordingDefaults.load(suite).wallpaperName, "Forest")
+
+        var p = project(camera: false)
+        let solid = Background.solid("#102030")
+        _ = try p.apply(.styleSet(StyleSetOp(background: solid)))
+
+        // Non-user edits do not overwrite.
+        RecordingDefaults.remember(after: [.styleSet(StyleSetOp(background: solid))], author: .cli, project: p, defaults: suite)
+        XCTAssertNil(RecordingDefaults.load(suite).background)
+        XCTAssertEqual(RecordingDefaults.load(suite).wallpaperName, "Forest")
+
+        // User solid background stores background and clears wallpaperPath/wallpaperName.
+        RecordingDefaults.remember(after: [.styleSet(StyleSetOp(background: solid))], author: .user, project: p, defaults: suite)
+        var stored = RecordingDefaults.load(suite)
+        XCTAssertEqual(stored.background, solid)
+        XCTAssertNil(stored.wallpaperPath)
+        XCTAssertNil(stored.wallpaperName)
+
+        var fresh = project(camera: false)
+        let ops = stored.ops(for: fresh)
+        XCTAssertTrue(ops.contains(.styleSet(StyleSetOp(background: solid))))
+        for op in ops { _ = try fresh.apply(op) }
+        XCTAssertEqual(fresh.style.background, solid)
+
+        // User gradient background updates stored background.
+        let grad = Background.gradient(["#111111", "#222222"])
+        _ = try p.apply(.styleSet(StyleSetOp(background: grad)))
+        RecordingDefaults.remember(after: [.styleSet(StyleSetOp(background: grad))], author: .user, project: p, defaults: suite)
+        stored = RecordingDefaults.load(suite)
+        XCTAssertEqual(stored.background, grad)
+        XCTAssertTrue(stored.ops(for: project(camera: false)).contains(.styleSet(StyleSetOp(background: grad))))
+
+        // Image style.set op does not overwrite remembered wallpaper or trigger background clearing.
+        _ = try p.apply(.styleSet(StyleSetOp(background: .image("backgrounds/custom.jpg"))))
+        RecordingDefaults.remember(after: [.styleSet(StyleSetOp(background: .image("backgrounds/custom.jpg")))], author: .user, project: p, defaults: suite)
+        XCTAssertEqual(RecordingDefaults.load(suite).background, grad)
+
+        // Choosing a wallpaper again clears background.
+        RecordingDefaults.rememberWallpaper(wpURL, author: .user, defaults: suite)
+        stored = RecordingDefaults.load(suite)
+        XCTAssertNil(stored.background)
+        XCTAssertEqual(stored.wallpaperPath, wpURL.standardizedFileURL.path)
+        XCTAssertEqual(stored.wallpaperName, "Forest")
+        XCTAssertFalse(stored.ops(for: project(camera: false)).contains {
+            if case .styleSet = $0 { return true }
+            return false
+        })
+    }
 }

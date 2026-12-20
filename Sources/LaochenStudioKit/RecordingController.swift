@@ -135,13 +135,14 @@ final class RecordingController {
         let project = try model.open(path: result.package.url.path)
         var warnings = result.warnings
         var autoZoom: ZoomRegenerateReport?
-        // The video's background starts as the Mac's own desktop picture.
-        if let wallpaper = Wallpapers.current() {
-            do { try project.setWallpaper(wallpaper, label: "background") }
+        let defaults = appliesDefaults ? RecordingDefaults.load() : nil
+        if defaults?.background == nil,
+           let wallpaper = defaults?.resolvedWallpaperURL() ?? Wallpapers.current() {
+            do { try project.setWallpaper(wallpaper, label: "background", author: .cli) }
             catch { warnings.append("Could not use the desktop picture as background: \((error as? LaochenError)?.message ?? "\(error)")") }
         }
-        if appliesDefaults {
-            let ops = RecordingDefaults.load().ops(for: project.project)
+        if let defaults {
+            let ops = defaults.ops(for: project.project)
             if !ops.isEmpty {
                 do { _ = try project.apply(label: "recording defaults", ops: ops, dryRun: false, author: .cli) }
                 catch let e as LaochenError { warnings.append("Could not apply the last chosen aspect and camera look: \(e.message)") }

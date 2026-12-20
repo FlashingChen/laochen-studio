@@ -141,7 +141,9 @@ final class ProjectSession {
     @discardableResult
     func setWallpaper(_ image: URL, label: String = "wallpaper", author: EditAuthor = .cli) throws -> ApplyReport {
         let relative = try Wallpapers.importImage(image, into: package.url)
-        return try apply(label: label, ops: [.styleSet(StyleSetOp(background: .image(relative)))], dryRun: false, author: author)
+        let report = try apply(label: label, ops: [.styleSet(StyleSetOp(background: .image(relative)))], dryRun: false, author: author)
+        RecordingDefaults.rememberWallpaper(image, author: author)
+        return report
     }
 
     func regenerateZooms(range: ClosedRange<Double>?, params: AutoZoomParameters, label: String = "zoom regenerate",

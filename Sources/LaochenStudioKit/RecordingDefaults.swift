@@ -11,6 +11,9 @@ struct RecordingDefaults: Codable, Equatable {
     var layouts: [String: CameraLayout]?
     var mirror: Bool?
     var roundness: Double?
+    var wallpaperPath: String?
+    var wallpaperName: String?
+    var background: Background?
 
     static let key = "RecordingDefaults.v1"
     /// Off in snapshot runs, so rendering a view never changes what the next recording looks like.
@@ -29,7 +32,7 @@ struct RecordingDefaults: Codable, Equatable {
 
     /// The remembered values updated with what `project` has now. Camera values only count when the project has a
     /// camera (otherwise they are the model's defaults, not a choice).
-    func updated(from project: Project) -> RecordingDefaults {
+    func updated(from project: Project, includeBackground: Bool = false) -> RecordingDefaults {
         var next = self
         next.aspect = project.export.aspect
         next.exportAspects = project.export.exportAspects
@@ -37,6 +40,11 @@ struct RecordingDefaults: Codable, Equatable {
             next.layouts = project.camera.layouts
             next.mirror = project.camera.mirror
             next.roundness = project.camera.roundness
+        }
+        if includeBackground, project.style.background.type != .image {
+            next.background = project.style.background
+            next.wallpaperPath = nil
+            next.wallpaperName = nil
         }
         return next
     }
@@ -61,17 +69,55 @@ struct RecordingDefaults: Codable, Equatable {
                 ops.append(.cameraSet(CameraSetOp(mirror: mirror, roundness: roundness)))
             }
         }
+        if let bg = background, bg.type != .image {
+            ops.append(.styleSet(StyleSetOp(background: bg)))
+        }
         return ops
+    }
+
+    /// Resolves the remembered wallpaper image URL if a non-image background isn't active.
+    @MainActor
+    func resolvedWallpaperURL(wallpapers: [Wallpapers.Item] = Wallpapers.list()) -> URL? {
+        if background != nil { return nil }
+        if let wallpaperPath, !wallpaperPath.isEmpty {
+            let url = URL(fileURLWithPath: wallpaperPath)
+            if FileManager.default.fileExists(atPath: url.path), Wallpapers.isUsableImage(url) {
+                return url
+            }
+        }
+        if let wallpaperName, !wallpaperName.isEmpty,
+           let match = wallpapers.first(where: { $0.name.caseInsensitiveCompare(wallpaperName) == .orderedSame }) {
+            let url = URL(fileURLWithPath: match.path)
+            if Wallpapers.isUsableImage(url) {
+                return url
+            }
+        }
+        return nil
+    }
+
+    static func rememberWallpaper(_ image: URL, author: EditAuthor, defaults: UserDefaults = .standard) {
+        guard remembering, author == .user else { return }
+        var current = RecordingDefaults.load(defaults)
+        current.wallpaperPath = image.standardizedFileURL.path
+        current.wallpaperName = image.deletingPathExtension().lastPathComponent
+        current.background = nil
+        current.save(defaults)
     }
 
     /// Called after every successful write; remembers it when a person made it and it touched what is remembered.
     static func remember(after ops: [EditOp], author: EditAuthor, project: Project, defaults: UserDefaults = .standard) {
         guard remembering, author == .user else { return }
-        let touches = ops.contains { op in
+        let touchesOutputOrCamera = ops.contains { op in
             switch op { case .outputSet, .cameraSet: true; default: false }
         }
-        guard touches else { return }
-        RecordingDefaults.load(defaults).updated(from: project).save(defaults)
+        let touchesBackground = ops.contains { op in
+            if case .styleSet(let o) = op, let bg = o.background, bg.type != .image { return true }
+            return false
+        }
+        guard touchesOutputOrCamera || touchesBackground else { return }
+        RecordingDefaults.load(defaults)
+            .updated(from: project, includeBackground: touchesBackground)
+            .save(defaults)
     }
 }
 

@@ -97,6 +97,12 @@ final class Router {
     private struct ExportStartParams: Decodable {
         var out: String; var codec: String?; var aspect: String?; var aspects: [String]?; var resolution: String?; var fps: Double?
         var start: Double?; var end: Double?
+        /// Optional output format: `"mp4"` (default) or `"gif"`.
+        var format: String?
+        /// GIF export width in pixels (160–1920, default 900).
+        var width: Int?
+        /// GIF render layer: `composed` (default), `cursor`, or `clean`.
+        var layer: String?
         /// Also write the whole camera picture (same cuts, speed and range) to this file.
         var cameraOut: String?
     }
@@ -556,17 +562,41 @@ final class Router {
                 range = s...e
             default: throw LaochenError(.missingArgument, "Give both range start and end, or neither.")
             }
-            var cameraOut: URL?
-            var cameraSize: [Int]?
-            if let path = p.cameraOut {
-                cameraOut = try outputURL(path)
-                if let source = project.sources.camera, source.size == nil {
-                    cameraSize = try await VideoProbe.probe(session.package.url.appendingPathComponent(source.file)).size
+            let format = (p.format ?? "mp4").lowercased().trimmingCharacters(in: .whitespaces)
+            let plan: ExportPlan
+            if format == "gif" {
+                if let aspects = p.aspects, aspects.count > 1 {
+                    throw LaochenError(.invalidValue, "GIF export supports a single aspect.")
                 }
+                if p.codec != nil { throw LaochenError(.invalidValue, "codec only applies to mp4 export.") }
+                if p.cameraOut != nil { throw LaochenError(.invalidValue, "cameraOut only applies to mp4 export.") }
+                if p.resolution != nil { throw LaochenError(.invalidValue, "Use width instead of resolution for GIF export.") }
+                let chosenAspect = p.aspect ?? p.aspects?.first
+                let layer = try p.layer.map(RenderLayer.parse) ?? .composed
+                plan = try ExportPlan.resolveGif(
+                    project: project,
+                    output: try outputURL(p.out),
+                    aspect: chosenAspect,
+                    width: p.width ?? 900,
+                    fps: p.fps ?? 12,
+                    layer: layer,
+                    range: range
+                )
+            } else if format == "mp4" {
+                var cameraOut: URL?
+                var cameraSize: [Int]?
+                if let path = p.cameraOut {
+                    cameraOut = try outputURL(path)
+                    if let source = project.sources.camera, source.size == nil {
+                        cameraSize = try await VideoProbe.probe(session.package.url.appendingPathComponent(source.file)).size
+                    }
+                }
+                plan = try ExportPlan.resolve(project: project, output: try outputURL(p.out), codec: p.codec, aspect: p.aspect,
+                                                  aspects: p.aspects, resolution: p.resolution, fps: p.fps, range: range,
+                                                  cameraOut: cameraOut, cameraSize: cameraSize)
+            } else {
+                throw LaochenError(.invalidValue, "Unknown format \"\(format)\".", hint: "Use mp4 or gif.")
             }
-            let plan = try ExportPlan.resolve(project: project, output: try outputURL(p.out), codec: p.codec, aspect: p.aspect,
-                                              aspects: p.aspects, resolution: p.resolution, fps: p.fps, range: range,
-                                              cameraOut: cameraOut, cameraSize: cameraSize)
             let job = try exports.start(project: project, packageURL: session.package.url, plan: plan)
             return try encode(job.status())
 

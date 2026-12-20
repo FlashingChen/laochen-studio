@@ -171,6 +171,7 @@ final class EditorModel {
         self.agent = AgentPanelModel(session: session)
         let track = try? session.package.loadCursorTrack(for: session.project)
         cursorTrack = track
+        visibleAuxTracks = Self.defaultVisibleAuxTracks(for: session.displayProject)
         scene = TimelineScene.build(project: session.displayProject, track: track)
         stageAspect = session.displayProject.export.aspect
         projectName = session.displayProject.name
@@ -360,7 +361,17 @@ final class EditorModel {
         committedProject.timeMap.source(forTimeline: playback.time)?.source ?? 0
     }
 
-    /// Which auxiliary timeline lanes (3D tilt, mask, camera) are expanded. Empty by default (all 3 collapsed).
+    /// Returns auxiliary tracks that already have segments in `project` (empty for fresh projects).
+    static func defaultVisibleAuxTracks(for project: Project) -> Set<AuxiliaryTrack> {
+        var result = Set<AuxiliaryTrack>()
+        if !project.tiltSegments.isEmpty { result.insert(.tilt) }
+        if !project.masks.isEmpty { result.insert(.mask) }
+        if project.sources.camera != nil && !project.camera.segments.isEmpty { result.insert(.camera) }
+        return result
+    }
+
+    /// Which auxiliary timeline lanes (3D tilt, mask, camera) are expanded.
+    /// Fresh projects start collapsed; existing projects auto-expand lanes that already contain segments.
     var visibleAuxTracks: Set<AuxiliaryTrack> = []
     /// Effective expanded auxiliary track count (ignores camera when project has no camera source).
     var visibleAuxTrackCount: Int {
@@ -606,6 +617,31 @@ final class EditorModel {
 
     func setMaskStyle(_ id: String, _ style: MaskStyle) {
         commit("隐私打码", [.maskUpdate(MaskUpdateOp(id: id, style: style))])
+    }
+
+    func upsertMaskKeyframe(_ id: String, at sourceTime: Double, rect: [Double]) {
+        guard let m = committedProject.masks.first(where: { $0.id == id }) else { return }
+        let updated = m.upsertingKeyframe(at: sourceTime, rect: rect)
+        commit("打码关键帧", [.maskUpdate(MaskUpdateOp(id: id, keyframes: updated, source: true))])
+    }
+
+    func removeMaskKeyframe(_ id: String, at sourceTime: Double) {
+        guard let m = committedProject.masks.first(where: { $0.id == id }),
+              var kfs = m.keyframes,
+              let idx = m.keyframeIndex(near: sourceTime) else { return }
+        kfs.remove(at: idx)
+        if kfs.isEmpty {
+            let fallback = m.rect(atSourceTime: sourceTime)
+            commit("移除打码关键帧", [.maskUpdate(MaskUpdateOp(id: id, rect: fallback, clearKeyframes: true))])
+        } else {
+            commit("移除打码关键帧", [.maskUpdate(MaskUpdateOp(id: id, keyframes: kfs, source: true))])
+        }
+    }
+
+    func clearMaskKeyframes(_ id: String) {
+        guard let m = committedProject.masks.first(where: { $0.id == id }), m.hasKeyframes else { return }
+        let current = m.rect(atSourceTime: sourceTimeAtPlayhead)
+        commit("恢复静态打码", [.maskUpdate(MaskUpdateOp(id: id, rect: current, clearKeyframes: true))])
     }
 
     func removeMask(_ id: String) {

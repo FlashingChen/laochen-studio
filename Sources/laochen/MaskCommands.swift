@@ -26,6 +26,8 @@ struct MaskCommand: ParsableCommand {
         @Argument(help: "Mask start.") var start: String
         @Argument(help: "Mask end.") var end: String
         @Option(name: .long, help: "Normalized screen rectangle as x,y,w,h (0...1).") var rect: String
+        @Option(name: .long, help: "End rectangle as x,y,w,h (0...1) for smooth start-to-end tracking.") var endRect: String?
+        @Option(name: .long, help: "JSON array of keyframes: [{\"time\":1.0,\"rect\":[x,y,w,h]},...].") var keyframes: String?
         @Option(name: .long, help: "Style: blur (default) or mosaic.") var style: String?
         @Option(name: .long, help: "Strength from 0.05 to 1.0 (default 0.5).") var intensity: Double?
         @Flag(name: .long, help: "The times are source times.") var source = false
@@ -36,6 +38,8 @@ struct MaskCommand: ParsableCommand {
                                   "start": s.json,
                                   "end": e.json,
                                   "rect": .array(try parseMaskRect(rect)),
+                                  "endRect": try endRect.map { JSONValue.array(try parseMaskRect($0)) },
+                                  "keyframes": try keyframes.map { try parseMaskKeyframes($0) },
                                   "style": style.json,
                                   "intensity": intensity.json,
                                   "source": source ? true : nil,
@@ -50,6 +54,9 @@ struct MaskCommand: ParsableCommand {
         @Option(name: .long, help: "New start.") var start: String?
         @Option(name: .long, help: "New end.") var end: String?
         @Option(name: .long, help: "New normalized rectangle as x,y,w,h (0...1).") var rect: String?
+        @Option(name: .long, help: "End rectangle as x,y,w,h (0...1) for smooth start-to-end tracking.") var endRect: String?
+        @Option(name: .long, help: "JSON array of keyframes: [{\"time\":1.0,\"rect\":[x,y,w,h]},...].") var keyframes: String?
+        @Flag(name: .long, help: "Remove all keyframes and revert to static rect.") var clearKeyframes = false
         @Option(name: .long, help: "New style: mosaic or blur.") var style: String?
         @Option(name: .long, help: "New strength from 0.05 to 1.0.") var intensity: Double?
         @Flag(name: .long, help: "The times are source times.") var source = false
@@ -60,6 +67,9 @@ struct MaskCommand: ParsableCommand {
                            "start": try start.map { try parseTime($0, name: "start") }.json,
                            "end": try end.map { try parseTime($0, name: "end") }.json,
                            "rect": try rect.map { JSONValue.array(try parseMaskRect($0)) },
+                           "endRect": try endRect.map { JSONValue.array(try parseMaskRect($0)) },
+                           "keyframes": try keyframes.map { try parseMaskKeyframes($0) },
+                           "clearKeyframes": clearKeyframes ? true : nil,
                            "style": style.json,
                            "intensity": intensity.json,
                            "source": source ? true : nil,
@@ -75,6 +85,22 @@ struct MaskCommand: ParsableCommand {
             ("apply", ["label": .string("mask remove \(id)"), "ops": [op("mask.remove", ["id": .string(id)])]])
         }
     }
+}
+
+func parseMaskKeyframes(_ text: String) throws -> JSONValue {
+    let data = Data(text.utf8)
+    let value: JSONValue
+    do {
+        value = try JSONDecoder().decode(JSONValue.self, from: data)
+    } catch {
+        throw CLIFailure(code: "invalid_value", message: "Cannot parse --keyframes as JSON.",
+                         hint: #"Example: --keyframes '[{"time":1.0,"rect":[0.1,0.1,0.2,0.1]},{"time":3.0,"rect":[0.5,0.4,0.2,0.1]}]'"#)
+    }
+    guard value.arrayValue != nil else {
+        throw CLIFailure(code: "invalid_value", message: "--keyframes must be a JSON array.",
+                         hint: #"Example: --keyframes '[{"time":1.0,"rect":[0.1,0.1,0.2,0.1]}]'"#)
+    }
+    return value
 }
 
 func parseMaskRect(_ text: String) throws -> [JSONValue] {

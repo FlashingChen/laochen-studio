@@ -152,6 +152,18 @@ extension Project {
         }
     }
 
+    private func validateMaskRect(_ rect: [Double], label: String) throws {
+        guard rect.count == 4, rect.allSatisfy({ $0.isFinite }) else {
+            throw LaochenError(.invalidValue, "\(label) must be [x, y, w, h] with 4 finite numbers.",
+                               hint: "Use normalized coordinates, for example --rect 0.1,0.2,0.3,0.1.")
+        }
+        let x = rect[0], y = rect[1], w = rect[2], h = rect[3]
+        guard x >= -1e-6, y >= -1e-6, w > 0, h > 0, x + w <= 1 + 1e-6, y + h <= 1 + 1e-6 else {
+            throw LaochenError(.invalidValue, "\(label) [\(fmt(x)), \(fmt(y)), \(fmt(w)), \(fmt(h))] must stay inside 0...1 with positive width and height.",
+                               hint: "Use normalized coordinates where 0 <= x, y, w > 0, h > 0, x+w <= 1, y+h <= 1.")
+        }
+    }
+
     private func validateMasks(sourceDuration: Double) throws {
         var seen = Set<String>()
         for m in masks {
@@ -163,14 +175,19 @@ extension Project {
             guard m.end > m.start else {
                 throw LaochenError(.invalidRange, "Mask \(m.id) must end after it starts.")
             }
-            guard m.rect.count == 4, m.rect.allSatisfy({ $0.isFinite }) else {
-                throw LaochenError(.invalidValue, "Mask \(m.id) rect must be [x, y, w, h] with 4 finite numbers.",
-                                   hint: "Use normalized coordinates, for example --rect 0.1,0.2,0.3,0.1.")
-            }
-            let x = m.rect[0], y = m.rect[1], w = m.rect[2], h = m.rect[3]
-            guard x >= -1e-6, y >= -1e-6, w > 0, h > 0, x + w <= 1 + 1e-6, y + h <= 1 + 1e-6 else {
-                throw LaochenError(.invalidValue, "Mask \(m.id) rect [\(fmt(x)), \(fmt(y)), \(fmt(w)), \(fmt(h))] must stay inside 0...1 with positive width and height.",
-                                   hint: "Use normalized coordinates where 0 <= x, y, w > 0, h > 0, x+w <= 1, y+h <= 1.")
+            try validateMaskRect(m.rect, label: "Mask \(m.id) rect")
+            if let kfs = m.keyframes {
+                var prevTime: Double?
+                for (idx, kf) in kfs.enumerated() {
+                    guard kf.time.isFinite, kf.time >= m.start - Limits.timeTolerance, kf.time <= m.end + Limits.timeTolerance else {
+                        throw LaochenError(.outOfRange, "Mask \(m.id) keyframe[\(idx)] time \(fmt(kf.time)) must be within \(fmt(m.start))...\(fmt(m.end)).")
+                    }
+                    if let prev = prevTime, kf.time < prev - 1e-9 {
+                        throw LaochenError(.invalidValue, "Mask \(m.id) keyframes must be sorted by time (\(fmt(prev)) > \(fmt(kf.time))).")
+                    }
+                    try validateMaskRect(kf.rect, label: "Mask \(m.id) keyframe[\(idx)] rect")
+                    prevTime = kf.time
+                }
             }
             guard m.intensity.isFinite, MaskSegment.intensityRange.contains(m.intensity) else {
                 throw LaochenError(.invalidValue, "Mask \(m.id) intensity \(fmt(m.intensity)) must be between \(fmt(MaskSegment.intensityRange.lowerBound)) and \(fmt(MaskSegment.intensityRange.upperBound)).")

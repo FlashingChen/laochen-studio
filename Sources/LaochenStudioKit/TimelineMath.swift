@@ -803,10 +803,12 @@ enum EditorOps {
     static func maskUpdate(
         _ id: String,
         rect: [Double]? = nil,
+        keyframes: [MaskKeyframe]? = nil,
+        clearKeyframes: Bool? = nil,
         style: MaskStyle? = nil,
         intensity: Double? = nil
     ) -> [EditOp] {
-        [.maskUpdate(MaskUpdateOp(id: id, rect: rect, style: style, intensity: intensity))]
+        [.maskUpdate(MaskUpdateOp(id: id, rect: rect, keyframes: keyframes, clearKeyframes: clearKeyframes, style: style, intensity: intensity))]
     }
 
     /// The zoom center that follows the recorded cursor: the mean pointer position over the segment.

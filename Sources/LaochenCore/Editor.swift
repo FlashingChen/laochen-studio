@@ -345,13 +345,31 @@ extension Project {
         guard end > start else {
             throw LaochenError(.invalidRange, "end (\(fmt(o.end))) must be greater than start (\(fmt(o.start))).")
         }
+        if o.endRect != nil && o.keyframes != nil {
+            throw LaochenError(.invalidValue, "mask.add accepts either endRect or keyframes, not both.")
+        }
+        var resolvedKeyframes: [MaskKeyframe]?
+        if let kfs = o.keyframes {
+            if !kfs.isEmpty {
+                resolvedKeyframes = try kfs.map { kf in
+                    let t = try toSourceTime(kf.time, source: o.source, edge: .start, what: "keyframe time")
+                    return MaskKeyframe(time: t, rect: kf.rect)
+                }
+            }
+        } else if let endRect = o.endRect {
+            resolvedKeyframes = [
+                MaskKeyframe(time: start, rect: o.rect),
+                MaskKeyframe(time: end, rect: endRect),
+            ]
+        }
         let m = MaskSegment(
             id: nextId(.mask),
             start: start,
             end: end,
             rect: o.rect,
             style: o.style ?? .blur,
-            intensity: o.intensity ?? MaskSegment.defaultIntensity
+            intensity: o.intensity ?? MaskSegment.defaultIntensity,
+            keyframes: resolvedKeyframes
         )
         masks.append(m)
         masks.sort { $0.start == $1.start ? $0.id < $1.id : $0.start < $1.start }
@@ -360,14 +378,36 @@ extension Project {
 
     mutating func updateMask(_ o: MaskUpdateOp) throws -> OpResult {
         let i = try maskIndex(o.id)
-        guard o.start != nil || o.end != nil || o.rect != nil || o.style != nil || o.intensity != nil else {
+        guard o.start != nil || o.end != nil || o.rect != nil || o.endRect != nil
+            || o.keyframes != nil || o.clearKeyframes != nil || o.style != nil || o.intensity != nil else {
             throw LaochenError(.missingArgument, "mask.update needs at least one field to change.")
+        }
+        if o.endRect != nil && o.keyframes != nil {
+            throw LaochenError(.invalidValue, "mask.update accepts either endRect or keyframes, not both.")
         }
         if let s = o.start { masks[i].start = try toSourceTime(s, source: o.source, edge: .start, what: "start") }
         if let e = o.end { masks[i].end = try toSourceTime(e, source: o.source, edge: .end, what: "end") }
         if let r = o.rect { masks[i].rect = r }
         if let st = o.style { masks[i].style = st }
         if let k = o.intensity { masks[i].intensity = k }
+        if o.clearKeyframes == true {
+            masks[i].keyframes = nil
+        } else if let kfs = o.keyframes {
+            if kfs.isEmpty {
+                masks[i].keyframes = nil
+            } else {
+                masks[i].keyframes = try kfs.map { kf in
+                    let t = try toSourceTime(kf.time, source: o.source, edge: .start, what: "keyframe time")
+                    return MaskKeyframe(time: t, rect: kf.rect)
+                }
+            }
+        } else if let endRect = o.endRect {
+            let startRect = o.rect ?? masks[i].rect
+            masks[i].keyframes = [
+                MaskKeyframe(time: masks[i].start, rect: startRect),
+                MaskKeyframe(time: masks[i].end, rect: endRect),
+            ]
+        }
         masks.sort { $0.start == $1.start ? $0.id < $1.id : $0.start < $1.start }
         return OpResult(op: MaskUpdateOp.opName, summary: "Updated mask \(o.id).", ids: [o.id])
     }

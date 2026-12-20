@@ -890,10 +890,16 @@ struct MaskPanel: View {
     var body: some View {
         PanelScroll {
             if let m = mask {
-                let rect = m.rect.count == 4 ? m.rect : [0.35, 0.35, 0.30, 0.16]
+                let rawSource = model.sourceTimeAtPlayhead
+                let clampedSource = min(max(rawSource, m.start), m.end)
+                let rectRaw = m.rect(atSourceTime: clampedSource)
+                let rect = rectRaw.count == 4 ? rectRaw : [0.35, 0.35, 0.30, 0.16]
                 let spans = model.committedProject.timeMap.spans(forSource: m.start, m.end)
                 let startText = spans.first.map { String(format: "%.1f s", $0.timelineStart) } ?? String(format: "源 %.1f s", m.start)
                 let endText = spans.last.map { String(format: "%.1f s", $0.timelineEnd) } ?? String(format: "源 %.1f s", m.end)
+                let kfCount = m.keyframes?.count ?? 0
+                let isAtKeyframe = m.keyframeIndex(near: clampedSource) != nil
+                let isPlayheadInside = rawSource >= m.start - 1e-3 && rawSource <= m.end + 1e-3
 
                 ControlGroup {
                     FieldHeader(title: "打码样式", value: m.style == .blur ? "模糊" : "马赛克")
@@ -918,17 +924,80 @@ struct MaskPanel: View {
                 }
 
                 ControlGroup {
+                    FieldHeader(
+                        title: "位置关键帧",
+                        value: kfCount > 0 ? "\(kfCount) 个" : "静态"
+                    )
+                    Button {
+                        withAnimation(Motion.spring) {
+                            model.upsertMaskKeyframe(m.id, at: clampedSource, rect: rect)
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: isAtKeyframe ? "diamond.fill" : "diamond")
+                                .font(.system(size: 11.5))
+                            Text(isAtKeyframe ? "更新此处关键帧" : "在此处添加关键帧")
+                                .font(.system(size: 12.5, weight: .medium))
+                        }
+                        .foregroundStyle(isPlayheadInside ? Palette.accent : Palette.muted)
+                        .frame(maxWidth: .infinity).frame(height: 28)
+                        .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
+                            .fill(isPlayheadInside ? Palette.accent.opacity(0.10) : Palette.control))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(PressScale(scale: 0.97))
+                    .disabled(!isPlayheadInside)
+                    .opacity(isPlayheadInside ? 1 : 0.5)
+                    .accessibilityLabel(isAtKeyframe ? "更新此处关键帧" : "在此处添加关键帧")
+
+                    if m.hasKeyframes {
+                        HStack(spacing: 6) {
+                            if isAtKeyframe {
+                                Button {
+                                    withAnimation(Motion.spring) {
+                                        model.removeMaskKeyframe(m.id, at: clampedSource)
+                                    }
+                                } label: {
+                                    Text("移除此关键帧")
+                                        .font(.system(size: 12, weight: .medium))
+                                        .foregroundStyle(Palette.ink)
+                                        .frame(maxWidth: .infinity).frame(height: 26)
+                                        .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).fill(Palette.control))
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(PressScale(scale: 0.97))
+                                .accessibilityLabel("移除此处关键帧")
+                            }
+                            Button {
+                                withAnimation(Motion.spring) {
+                                    model.clearMaskKeyframes(m.id)
+                                }
+                            } label: {
+                                Text("恢复静态")
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundStyle(Palette.muted)
+                                    .frame(maxWidth: .infinity).frame(height: 26)
+                                    .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).fill(Palette.control))
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(PressScale(scale: 0.97))
+                            .accessibilityLabel("移除所有关键帧并恢复静态")
+                        }
+                    }
+                }
+
+                ControlGroup {
                     FieldHeader(title: "时间范围", value: "\(startText) – \(endText)")
-                    maskCoordSlider("X", value: rect[0], maxValue: max(0, 1 - rect[2])) { x in
+                    maskCoordSlider("X", value: rect[0], maxValue: max(0, 1 - rect[2]), sourceTime: clampedSource) { x in
                         [x, rect[1], rect[2], rect[3]]
                     }
-                    maskCoordSlider("Y", value: rect[1], maxValue: max(0, 1 - rect[3])) { y in
+                    maskCoordSlider("Y", value: rect[1], maxValue: max(0, 1 - rect[3]), sourceTime: clampedSource) { y in
                         [rect[0], y, rect[2], rect[3]]
                     }
-                    maskCoordSlider("宽", value: rect[2], minValue: 0.02, maxValue: max(0.02, 1 - rect[0])) { w in
+                    maskCoordSlider("宽", value: rect[2], minValue: 0.02, maxValue: max(0.02, 1 - rect[0]), sourceTime: clampedSource) { w in
                         [rect[0], rect[1], w, rect[3]]
                     }
-                    maskCoordSlider("高", value: rect[3], minValue: 0.02, maxValue: max(0.02, 1 - rect[1])) { h in
+                    maskCoordSlider("高", value: rect[3], minValue: 0.02, maxValue: max(0.02, 1 - rect[1]), sourceTime: clampedSource) { h in
                         [rect[0], rect[1], rect[2], h]
                     }
                 }
@@ -958,6 +1027,7 @@ struct MaskPanel: View {
         value: Double,
         minValue: Double = 0,
         maxValue: Double,
+        sourceTime: Double,
         build: @escaping (Double) -> [Double]
     ) -> some View {
         let m = mask!
@@ -973,7 +1043,12 @@ struct MaskPanel: View {
             commitLabel: "隐私打码"
         ) { v in
             let rounded = (v * 1000).rounded() / 1000
-            return EditorOps.maskUpdate(m.id, rect: build(rounded))
+            let nextRect = build(rounded)
+            if m.hasKeyframes {
+                let updated = m.upsertingKeyframe(at: sourceTime, rect: nextRect)
+                return [.maskUpdate(MaskUpdateOp(id: m.id, keyframes: updated, source: true))]
+            }
+            return EditorOps.maskUpdate(m.id, rect: nextRect)
         }
     }
 }

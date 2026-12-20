@@ -191,15 +191,22 @@ public struct MaskAddOp: OpPayload {
     public var end: Double
     /// Normalized screen rectangle `[x, y, width, height]` in `0...1`.
     public var rect: [Double]
+    /// Optional end rectangle `[x, y, width, height]` to generate start/end keyframes automatically.
+    public var endRect: [Double]?
+    /// Optional multi-point keyframes (`[{time, rect}, ...]`). Times use `source` flag like `start`/`end`.
+    public var keyframes: [MaskKeyframe]?
     public var style: MaskStyle?
     public var intensity: Double?
     public var source: Bool?
     static let opName = "mask.add"
-    static let keys: Set<String> = ["start", "end", "rect", "style", "intensity", "source"]
-    public init(start: Double, end: Double, rect: [Double], style: MaskStyle? = nil, intensity: Double? = nil, source: Bool? = nil) {
+    static let keys: Set<String> = ["start", "end", "rect", "endRect", "keyframes", "style", "intensity", "source"]
+    public init(start: Double, end: Double, rect: [Double], endRect: [Double]? = nil, keyframes: [MaskKeyframe]? = nil,
+                style: MaskStyle? = nil, intensity: Double? = nil, source: Bool? = nil) {
         self.start = start
         self.end = end
         self.rect = rect
+        self.endRect = endRect
+        self.keyframes = keyframes
         self.style = style
         self.intensity = intensity
         self.source = source
@@ -211,17 +218,24 @@ public struct MaskUpdateOp: OpPayload {
     public var start: Double?
     public var end: Double?
     public var rect: [Double]?
+    public var endRect: [Double]?
+    public var keyframes: [MaskKeyframe]?
+    public var clearKeyframes: Bool?
     public var style: MaskStyle?
     public var intensity: Double?
     public var source: Bool?
     static let opName = "mask.update"
-    static let keys: Set<String> = ["id", "start", "end", "rect", "style", "intensity", "source"]
+    static let keys: Set<String> = ["id", "start", "end", "rect", "endRect", "keyframes", "clearKeyframes", "style", "intensity", "source"]
     public init(id: String, start: Double? = nil, end: Double? = nil, rect: [Double]? = nil,
+                endRect: [Double]? = nil, keyframes: [MaskKeyframe]? = nil, clearKeyframes: Bool? = nil,
                 style: MaskStyle? = nil, intensity: Double? = nil, source: Bool? = nil) {
         self.id = id
         self.start = start
         self.end = end
         self.rect = rect
+        self.endRect = endRect
+        self.keyframes = keyframes
+        self.clearKeyframes = clearKeyframes
         self.style = style
         self.intensity = intensity
         self.source = source

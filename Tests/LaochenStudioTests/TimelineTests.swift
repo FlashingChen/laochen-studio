@@ -12,7 +12,7 @@ final class TimelineTests: XCTestCase {
           {"op":"edit.speed","start":14,"end":18,"factor":4,"source":true},
           {"op":"zoom.add","start":2,"end":5,"at":[0.5,0.5],"scale":2,"source":true},
           {"op":"zoom.add","start":11,"end":13,"at":[0.3,0.3],"scale":1.5,"source":true,"origin":"auto"},
-          {"op":"tilt.add","time":4,"rotateX":5,"rotateY":5,"source":true}
+          {"op":"tilt.add","start":4,"end":6,"rotateX":5,"rotateY":5,"scale":0.9,"source":true}
         ]}
         """#.utf8))
         for o in ops { try p.apply(o) }
@@ -84,8 +84,11 @@ final class TimelineTests: XCTestCase {
         XCTAssertEqual(scene.hit(at: CGPoint(x: v.x((z.start + z.end) / 2), y: zy), viewport: v), .zoomBody("z1"))
         XCTAssertEqual(scene.hit(at: CGPoint(x: v.x(z.start) + 2, y: zy), viewport: v), .zoomEdge("z1", .start))
         XCTAssertEqual(scene.hit(at: CGPoint(x: v.x(z.end) - 3, y: zy), viewport: v), .zoomEdge("z1", .end))
-        let ty = CGFloat(TimelineMetrics.markerCenterY)
-        XCTAssertEqual(scene.hit(at: CGPoint(x: v.x(scene.tilts[0].time) + 2, y: ty), viewport: v), .tilt("t1"))
+        let ty = CGFloat(TimelineMetrics.tiltY + TimelineMetrics.tiltH / 2)
+        let t = scene.tilts[0]
+        XCTAssertEqual(scene.hit(at: CGPoint(x: v.x((t.start + t.end) / 2), y: ty), viewport: v), .tiltBody("t1"))
+        XCTAssertEqual(scene.hit(at: CGPoint(x: v.x(t.start) + 2, y: ty), viewport: v), .tiltEdge("t1", .start))
+        XCTAssertEqual(scene.hit(at: CGPoint(x: v.x(t.end) - 2, y: ty), viewport: v), .tiltEdge("t1", .end))
         let cy = CGFloat(TimelineMetrics.clipY + 5)
         XCTAssertEqual(scene.hit(at: CGPoint(x: v.x(0.5), y: cy), viewport: v), .clip("c1"))
         XCTAssertEqual(scene.hit(at: CGPoint(x: v.x(0.5), y: 200), viewport: v), .empty)
@@ -122,15 +125,37 @@ final class TimelineTests: XCTestCase {
         XCTAssertEqual(after.timelineDuration, p.timelineDuration - 1, accuracy: 1e-6)
     }
 
-    func testTiltEditCreatesKeyframeWithoutJump() throws {
-        let p = try project()
-        // No keyframe near source 10.5: a new one starts from the interpolated pose, with only X changed.
-        let ops = EditorOps.tilt(p, atSource: 12, rotateX: 9)
-        guard case .tiltAdd(let a)? = ops.first else { return XCTFail() }
-        XCTAssertEqual(a.rotateX, 9); XCTAssertEqual(a.rotateY, 5)
-        // Near the existing keyframe it updates it.
-        guard case .tiltUpdate(let u)? = EditorOps.tilt(p, atSource: 4.02, rotateY: 1).first else { return XCTFail() }
-        XCTAssertEqual(u.id, "t1")
+    func testTiltSegmentOpsClampAndMove() throws {
+        var p = try project()
+        try p.apply(.tiltAdd(TiltAddOp(start: 10, end: 13, rotateX: 10, rotateY: -10, scale: 0.85, source: true)))
+        let scene = TimelineScene.build(project: p, track: nil)
+        XCTAssertEqual(scene.tilts.count, 2)
+        // Gap and dragged slot
+        XCTAssertEqual(scene.tiltGap(at: 7), 6...8)
+        XCTAssertEqual(scene.newTiltSlot(from: 6.5, to: 20), 6.5...8)
+        XCTAssertNil(scene.tiltAnchor(at: 5), "no anchor on an existing tilt segment")
+        // Move t1 rightwards stops at t2 (starts at source 10)
+        guard case .tiltUpdate(let moved)? = TimelineScene.moveTiltOps(project: p, tiltId: "t1", toTimelineStart: 12)?.first else {
+            return XCTFail("expected tiltUpdate")
+        }
+        XCTAssertEqual(moved.start ?? -1, 8, accuracy: 1e-9)
+        XCTAssertEqual(moved.end ?? -1, 10, accuracy: 1e-9)
+        // Resize t1 end past t2 stops at 10; resize start past end keeps minTiltDuration
+        guard case .tiltUpdate(let grown)? = TimelineScene.resizeTiltOps(project: p, tiltId: "t1", edge: .end, toTimeline: 15)?.first else {
+            return XCTFail("expected tiltUpdate")
+        }
+        XCTAssertEqual(grown.end ?? -1, 10, accuracy: 1e-9)
+        guard case .tiltUpdate(let shrunk)? = TimelineScene.resizeTiltOps(project: p, tiltId: "t1", edge: .start, toTimeline: 5.95)?.first else {
+            return XCTFail("expected tiltUpdate")
+        }
+        XCTAssertEqual(shrunk.start ?? -1, 6 - TimelineMetrics.minTiltDuration, accuracy: 1e-9)
+        // EditorOps.tiltUpdate builds tilt.update
+        guard case .tiltUpdate(let u)? = EditorOps.tiltUpdate("t1", scale: 1.2, offsetX: 0.1, offsetY: -0.05).first else {
+            return XCTFail("expected tiltUpdate")
+        }
+        XCTAssertEqual(u.scale, 1.2)
+        XCTAssertEqual(u.offsetX, 0.1)
+        XCTAssertEqual(u.offsetY, -0.05)
     }
 
     func testZoomDurationAndFollowCursor() throws {
@@ -236,7 +261,7 @@ final class TimelineTests: XCTestCase {
         let scene = TimelineScene.build(project: try project(), track: nil)
         let v = viewport(scene)
         XCTAssertEqual(scene.hit(at: CGPoint(x: v.x(7), y: CGFloat(TimelineMetrics.zoomY + 10)), viewport: v), .zoomLane)
-        XCTAssertEqual(scene.hit(at: CGPoint(x: v.x(10), y: CGFloat(TimelineMetrics.markerCenterY)), viewport: v), .tiltLane)
+        XCTAssertEqual(scene.hit(at: CGPoint(x: v.x(10), y: CGFloat(TimelineMetrics.tiltY + 10)), viewport: v), .tiltLane)
     }
 
     func testAddedZoomLandsWhereClicked() throws {

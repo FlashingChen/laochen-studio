@@ -309,6 +309,7 @@ struct ZoomCommand: ParsableCommand {
         @Option(name: .long, help: "New center x,y.") var at: String?
         @Option(name: .long, help: "New scale.") var scale: Double?
         @Option(name: .long, help: "New easing.") var ease: String?
+        @Option(name: .long, help: "Tracking mode: auto or manual.") var origin: String?
         @Flag(name: .long, help: "The times are source times.") var source = false
         func request() throws -> (method: String, params: JSONValue) {
             ("apply", ["label": .string("zoom update \(id)"),
@@ -317,7 +318,7 @@ struct ZoomCommand: ParsableCommand {
                            "start": try start.map { try parseTime($0, name: "start") }.json,
                            "end": try end.map { try parseTime($0, name: "end") }.json,
                            "at": try at.map { JSONValue.array(try parsePoint($0)) },
-                           "scale": scale.json, "ease": ease.json, "source": source ? true : nil])]])
+                           "scale": scale.json, "ease": ease.json, "origin": origin.json, "source": source ? true : nil])]])
         }
     }
 
@@ -376,57 +377,71 @@ struct ZoomCommand: ParsableCommand {
 struct TiltCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "tilt",
-        abstract: "3D tilt keyframes of the screen card, anchored to source time.",
-        discussion: "Rotations are degrees (within +/-80). Perspective is 0 to 1. Keyframes interpolate with their ease.",
+        abstract: "3D motion (tilt) segments of the screen card, anchored to source time.",
+        discussion: "Rotations are degrees (within +/-60). Perspective is 0 to 1, scale is 0.4 to 4.0, offsetX/offsetY are -1 to 1. Segments may not overlap.",
         subcommands: [List.self, Add.self, Update.self, Remove.self]
     )
 
     struct List: HostCommand {
-        static let configuration = CommandConfiguration(commandName: "list", abstract: "List tilt keyframes.")
+        static let configuration = CommandConfiguration(commandName: "list", abstract: "List 3D tilt segments.")
         @OptionGroup var global: GlobalOptions
         func request() throws -> (method: String, params: JSONValue) { ("tilt.list", [:]) }
     }
 
     struct Add: HostCommand {
-        static let configuration = CommandConfiguration(commandName: "add", abstract: "Add a tilt keyframe.")
+        static let configuration = CommandConfiguration(commandName: "add", abstract: "Add a 3D tilt segment.")
         @OptionGroup var global: GlobalOptions
-        @Argument(help: "Keyframe time.") var time: String
-        @Option(name: .long, help: "Rotation around X in degrees.") var rotateX: Double
-        @Option(name: .long, help: "Rotation around Y in degrees.") var rotateY: Double
+        @Argument(help: "Segment start.") var start: String
+        @Argument(help: "Segment end.") var end: String
+        @Option(name: .long, help: "Rotation around X in degrees (default 0).") var rotateX: Double?
+        @Option(name: .long, help: "Rotation around Y in degrees (default 0).") var rotateY: Double?
         @Option(name: .long, help: "Rotation around Z in degrees (default 0).") var rotateZ: Double?
         @Option(name: .long, help: "Perspective 0 to 1 (default 0.5).") var perspective: Double?
+        @Option(name: .long, help: "Scale 0.4 to 4.0 (default 1.0).") var scale: Double?
+        @Option(name: .long, help: "Horizontal plane offset -1 to 1 (default 0).") var offsetX: Double?
+        @Option(name: .long, help: "Vertical plane offset -1 to 1 (default 0).") var offsetY: Double?
         @Option(name: .long, help: "Easing: linear, in, out, inOut (default).") var ease: String?
-        @Flag(name: .long, help: "The time is a source time.") var source = false
+        @Flag(name: .long, help: "The times are source times.") var source = false
         func request() throws -> (method: String, params: JSONValue) {
-            ("apply", ["label": .string("tilt add \(time)"),
-                       "ops": [op("tilt.add", ["time": try parseTime(time).json, "rotateX": rotateX.json, "rotateY": rotateY.json,
-                                               "rotateZ": rotateZ.json, "perspective": perspective.json, "ease": ease.json,
-                                               "source": source ? true : nil])]])
+            let s = try parseTime(start, name: "start"), e = try parseTime(end, name: "end")
+            return ("apply", ["label": .string("tilt add \(start) \(end)"),
+                              "ops": [op("tilt.add", ["start": s.json, "end": e.json,
+                                                      "rotateX": rotateX.json, "rotateY": rotateY.json, "rotateZ": rotateZ.json,
+                                                      "perspective": perspective.json, "scale": scale.json,
+                                                      "offsetX": offsetX.json, "offsetY": offsetY.json,
+                                                      "ease": ease.json, "source": source ? true : nil])]])
         }
     }
 
     struct Update: HostCommand {
-        static let configuration = CommandConfiguration(commandName: "update", abstract: "Change fields of a tilt keyframe.")
+        static let configuration = CommandConfiguration(commandName: "update", abstract: "Change fields of a 3D tilt segment.")
         @OptionGroup var global: GlobalOptions
         @Argument(help: "Tilt id.") var id: String
-        @Option(name: .long, help: "New time.") var time: String?
+        @Option(name: .long, help: "New start.") var start: String?
+        @Option(name: .long, help: "New end.") var end: String?
         @Option(name: .long, help: "Rotation around X.") var rotateX: Double?
         @Option(name: .long, help: "Rotation around Y.") var rotateY: Double?
         @Option(name: .long, help: "Rotation around Z.") var rotateZ: Double?
         @Option(name: .long, help: "Perspective 0 to 1.") var perspective: Double?
+        @Option(name: .long, help: "Scale 0.4 to 4.0.") var scale: Double?
+        @Option(name: .long, help: "Horizontal plane offset -1 to 1.") var offsetX: Double?
+        @Option(name: .long, help: "Vertical plane offset -1 to 1.") var offsetY: Double?
         @Option(name: .long, help: "Easing.") var ease: String?
-        @Flag(name: .long, help: "The time is a source time.") var source = false
+        @Flag(name: .long, help: "The times are source times.") var source = false
         func request() throws -> (method: String, params: JSONValue) {
             ("apply", ["label": .string("tilt update \(id)"),
-                       "ops": [op("tilt.update", ["id": .string(id), "time": try time.map { try parseTime($0) }.json,
+                       "ops": [op("tilt.update", ["id": .string(id),
+                                                  "start": try start.map { try parseTime($0, name: "start") }.json,
+                                                  "end": try end.map { try parseTime($0, name: "end") }.json,
                                                   "rotateX": rotateX.json, "rotateY": rotateY.json, "rotateZ": rotateZ.json,
-                                                  "perspective": perspective.json, "ease": ease.json,
-                                                  "source": source ? true : nil])]])
+                                                  "perspective": perspective.json, "scale": scale.json,
+                                                  "offsetX": offsetX.json, "offsetY": offsetY.json,
+                                                  "ease": ease.json, "source": source ? true : nil])]])
         }
     }
 
     struct Remove: HostCommand {
-        static let configuration = CommandConfiguration(commandName: "remove", abstract: "Remove a tilt keyframe.")
+        static let configuration = CommandConfiguration(commandName: "remove", abstract: "Remove a 3D tilt segment.")
         @OptionGroup var global: GlobalOptions
         @Argument(help: "Tilt id.") var id: String
         func request() throws -> (method: String, params: JSONValue) {

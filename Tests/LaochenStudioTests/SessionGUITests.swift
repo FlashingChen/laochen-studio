@@ -113,16 +113,17 @@ final class SessionGUITests: XCTestCase {
 
     func testOneSelectionAtATimeAndEscape() throws {
         let s = try makeSession(duration: 20)
-        _ = try s.apply(label: "t", ops: try ops(#"[{"op":"zoom.add","start":2,"end":4,"at":[0.5,0.5],"scale":2},{"op":"tilt.add","time":8,"rotateX":5,"rotateY":0}]"#),
+        _ = try s.apply(label: "t", ops: try ops(#"[{"op":"zoom.add","start":2,"end":4,"at":[0.5,0.5],"scale":2},{"op":"tilt.add","start":8,"end":11,"rotateX":5,"rotateY":0}]"#),
                         dryRun: false, author: .user)
         let m = EditorModel(session: s, host: AppModel())
-        let zid = s.project.zoomSegments[0].id, tid = s.project.tiltKeyframes[0].id
+        let zid = s.project.zoomSegments[0].id, tid = s.project.tiltSegments[0].id
         m.selectZoom(zid)
         XCTAssertEqual(m.selectedZoomId, zid)
         m.selectTilt(tid)
-        XCTAssertNil(m.selectedZoomId, "selecting a keyframe drops the zoom selection")
+        XCTAssertNil(m.selectedZoomId, "selecting a tilt segment drops the zoom selection")
         XCTAssertEqual(m.tab, .tilt)
-        XCTAssertEqual(m.playback.time, 8, accuracy: 1e-6, "the playhead goes to the keyframe")
+        XCTAssertGreaterThanOrEqual(m.playback.time, 8)
+        XCTAssertLessThanOrEqual(m.playback.time, 11)
         m.selectClip(m.scene.clips[0].id)
         XCTAssertNil(m.selectedTiltId)
         XCTAssertTrue(m.escape())
@@ -131,19 +132,45 @@ final class SessionGUITests: XCTestCase {
         m.shutdown()
     }
 
-    func testDeleteRemovesSelectedKeyframeAndDragMovesIt() throws {
+    func testDeleteRemovesSelectedTiltAndDragMovesAndResizesIt() throws {
         let s = try makeSession(duration: 20)
-        _ = try s.apply(label: "t", ops: try ops(#"[{"op":"tilt.add","time":8,"rotateX":5,"rotateY":0}]"#), dryRun: false, author: .user)
+        _ = try s.apply(label: "t", ops: try ops(#"[{"op":"tilt.add","start":8,"end":10,"rotateX":5,"rotateY":0}]"#), dryRun: false, author: .user)
         let m = EditorModel(session: s, host: AppModel())
-        let tid = s.project.tiltKeyframes[0].id
+        let tid = s.project.tiltSegments[0].id
         m.selectTilt(tid)
         m.tiltMoveChanged(id: tid, to: 11)
-        XCTAssertEqual(s.project.tiltKeyframes[0].time, 8, "a drag is a draft")
+        XCTAssertEqual(s.project.tiltSegments[0].start, 8, "a drag is a draft")
         m.tiltMoveEnded(id: tid, to: 11)
-        XCTAssertEqual(s.project.tiltKeyframes[0].time, 11, accuracy: 1e-6)
+        XCTAssertEqual(s.project.tiltSegments[0].start, 11, accuracy: 1e-6)
+        XCTAssertEqual(s.project.tiltSegments[0].end, 13, accuracy: 1e-6)
         XCTAssertEqual(s.edit.history.undo.count, 2, "the move is one undo step")
+
+        m.tiltResizeChanged(id: tid, edge: .end, to: 14.5)
+        XCTAssertEqual(s.project.tiltSegments[0].end, 13, "a resize is a draft")
+        m.tiltResizeEnded(id: tid, edge: .end, to: 14.5)
+        XCTAssertEqual(s.project.tiltSegments[0].end, 14.5, accuracy: 1e-6)
+        XCTAssertEqual(s.edit.history.undo.count, 3, "the resize is one undo step")
+
         m.deleteSelection()
-        XCTAssertTrue(s.project.tiltKeyframes.isEmpty)
+        XCTAssertTrue(s.project.tiltSegments.isEmpty)
+        m.shutdown()
+    }
+
+    func testAddTiltSegmentViaTimelineSelectsAndOpensPanel() throws {
+        let s = try makeSession(duration: 20)
+        let m = EditorModel(session: s, host: AppModel())
+        m.addTilt(over: 4...7)
+        XCTAssertEqual(s.project.tiltSegments.count, 1)
+        let seg = s.project.tiltSegments[0]
+        XCTAssertEqual(seg.start, 4, accuracy: 1e-6)
+        XCTAssertEqual(seg.end, 7, accuracy: 1e-6)
+        XCTAssertEqual(m.selectedTiltId, seg.id)
+        XCTAssertEqual(m.tab, .tilt)
+        // stageProject strips tiltSegments in zoom framing mode
+        _ = try s.apply(label: "z", ops: try ops(#"[{"op":"zoom.add","start":1,"end":3,"at":[0.5,0.5],"scale":2}]"#), dryRun: false, author: .user)
+        m.selectZoom(s.project.zoomSegments[0].id)
+        XCTAssertTrue(m.isFraming)
+        XCTAssertTrue(m.stageProject.tiltSegments.isEmpty)
         m.shutdown()
     }
 
@@ -157,7 +184,7 @@ final class SessionGUITests: XCTestCase {
 
     func testSidebarDefaultsAndContextualReturn() throws {
         let s = try makeSession(duration: 20)
-        _ = try s.apply(label: "t", ops: try ops(#"[{"op":"zoom.add","start":2,"end":5,"at":[0.5,0.5],"scale":2,"origin":"auto"},{"op":"tilt.add","time":8,"rotateX":5,"rotateY":0}]"#),
+        _ = try s.apply(label: "t", ops: try ops(#"[{"op":"zoom.add","start":2,"end":5,"at":[0.5,0.5],"scale":2,"origin":"auto"},{"op":"tilt.add","start":8,"end":10,"rotateX":5,"rotateY":0}]"#),
                         dryRun: false, author: .user)
         let m = EditorModel(session: s, host: AppModel())
         XCTAssertEqual(m.tab, .style)
@@ -166,7 +193,7 @@ final class SessionGUITests: XCTestCase {
         XCTAssertEqual(SidebarTab.style.symbol, "photo.on.rectangle")
 
         let zid = s.project.zoomSegments[0].id
-        let tid = s.project.tiltKeyframes[0].id
+        let tid = s.project.tiltSegments[0].id
 
         // Persistent tab is remembered across contextual zoom and tilt panels.
         m.tab = .audio

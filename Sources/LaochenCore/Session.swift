@@ -4,13 +4,13 @@ public struct ProjectSummary: Codable, Equatable, Sendable {
     public var timelineDuration: Double
     public var clips: Int
     public var zoomSegments: Int
-    public var tiltKeyframes: Int
+    public var tiltSegments: Int
 
     public init(_ p: Project) {
         timelineDuration = p.timelineDuration
         clips = p.timeline.clips.count
         zoomSegments = p.zoomSegments.count
-        tiltKeyframes = p.tiltKeyframes.count
+        tiltSegments = p.tiltSegments.count
     }
 }
 

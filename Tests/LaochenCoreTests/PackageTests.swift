@@ -12,7 +12,7 @@ final class PackageTests: XCTestCase {
         [{"op":"edit.delete-range","start":12,"end":19.5,"source":true},
          {"op":"edit.speed","start":40,"end":50,"factor":2,"source":true},
          {"op":"zoom.add","start":3.2,"end":6,"at":[0.42,0.31],"scale":2,"source":true},
-         {"op":"tilt.add","time":4,"rotateX":8,"rotateY":-12,"source":true},
+         {"op":"tilt.add","start":4,"end":7,"rotateX":8,"rotateY":-12,"scale":0.9,"offsetX":0.1,"source":true},
          {"op":"style.set","background":{"type":"gradient","colors":["#1f2937","#4b5563"]}}]
         """)
         let data = try ProjectCoding.encoder().encode(p)

@@ -27,7 +27,15 @@ public enum RenderService {
         return RenderFrameResult(
             path: output.path, width: canvas.width, height: canvas.height, timelineTime: d.timelineTime, sourceTime: d.sourceTime,
             speed: d.speed, zoomAmount: d.zoom.amount, zoomScale: d.zoom.effectiveScale,
-            tilt: ["rotateX": d.tilt.rotateX, "rotateY": d.tilt.rotateY, "rotateZ": d.tilt.rotateZ, "perspective": d.tilt.perspective],
+            tilt: [
+                "rotateX": d.tilt.rotateX,
+                "rotateY": d.tilt.rotateY,
+                "rotateZ": d.tilt.rotateZ,
+                "perspective": d.tilt.perspective,
+                "scale": d.tilt.scale,
+                "offsetX": d.tilt.offsetX,
+                "offsetY": d.tilt.offsetY,
+            ],
             cursorVisible: d.cursor != nil, clickEffects: d.clicks.count)
     }
 

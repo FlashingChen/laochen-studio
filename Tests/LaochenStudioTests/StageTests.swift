@@ -81,7 +81,7 @@ final class StageLayoutTests: XCTestCase {
         XCTAssertFalse(StageLayout.showsFlatCard(p, timelineTime: 3))
         XCTAssertFalse(StageLayout.showsFlatCard(p, timelineTime: 4.5), "still zooming out")
         XCTAssertTrue(StageLayout.showsFlatCard(p, timelineTime: 7))
-        p.tiltKeyframes = [TiltKeyframe(id: "t1", time: 0, rotateX: 0, rotateY: 10)]
+        p.tiltSegments = [TiltSegment(id: "t1", start: 6, end: 8, rotateX: 0, rotateY: 10)]
         XCTAssertFalse(StageLayout.showsFlatCard(p, timelineTime: 7))
     }
 

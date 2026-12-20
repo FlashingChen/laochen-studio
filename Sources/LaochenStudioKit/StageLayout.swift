@@ -144,8 +144,8 @@ struct StageLayout {
         let zooms = ZoomTimeline(segments: p.zoomSegments, timeMap: map)
         let settle = 1.3   // bridged gaps (CameraParameters.bridgeGap) and the zoom-out settle
         if zooms.entries.contains(where: { t >= $0.start - 0.05 && t <= $0.end + settle }) { return false }
-        guard let s = map.source(forTimeline: t)?.source else { return false }
-        let tilt = TiltTrack(keyframes: p.tiltKeyframes).state(atSource: s)
+        let tilt = TiltTrack(segments: p.tiltSegments, timeMap: map).state(atTimeline: t)
         return abs(tilt.rotateX) < 0.5 && abs(tilt.rotateY) < 0.5 && abs(tilt.rotateZ) < 0.5
+            && abs(tilt.scale - 1.0) < 1e-3 && abs(tilt.offsetX) < 1e-3 && abs(tilt.offsetY) < 1e-3
     }
 }

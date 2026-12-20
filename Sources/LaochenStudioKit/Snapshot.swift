@@ -107,7 +107,10 @@ enum SnapshotTool {
             let editor = EditorModel(session: session, host: host)
             let time = Double(option("--time", args) ?? "") ?? min(5.2, session.project.timelineDuration / 2)
             editor.playback.seek(to: time)
-            if let tab = option("--tab", args), let t = SidebarTab.allCases.first(where: { $0.title.lowercased() == tab }) { editor.tab = t }
+            if let tab = option("--tab", args)?.lowercased(),
+               let t = SidebarTab.allCases.first(where: { String(describing: $0).lowercased() == tab || $0.title.lowercased() == tab }) {
+                editor.tab = t
+            }
             if view == "agent" { editor.tab = .agent; editor.agent.loadDemo() }
             if view == "history" || view == "export" { try seedHistory(session) }
             if let a = option("--stage-aspect", args) {
@@ -120,6 +123,15 @@ enum SnapshotTool {
                     map.spans(forSource: z.start, z.end).contains { time >= $0.timelineStart && time <= $0.timelineEnd }
                 }
                 editor.selectedZoomId = (here ?? session.project.zoomSegments.first)?.id
+            }
+            if view == "editor" && tab == "tilt" {
+                let map = session.project.timeMap
+                let here = session.project.tiltSegments.first { s in
+                    map.spans(forSource: s.start, s.end).contains { time >= $0.timelineStart && time <= $0.timelineEnd }
+                }
+                if let seg = here ?? session.project.tiltSegments.first {
+                    editor.selectTilt(seg.id)
+                }
             }
             if let sel = option("--select", args) {
                 // `camera-window`, `camera` (the first segment) or a camera segment id such as `cam2`.
@@ -185,7 +197,7 @@ enum SnapshotTool {
         func ops(_ json: String) throws -> [EditOp] { try EditOp.decodeList(from: Data("{\"ops\": \(json)}".utf8)) }
         _ = try session.createCheckpoint(name: "before rough cut", note: nil)
         _ = try session.apply(label: "edit.delete-range", ops: ops(#"[{"op":"edit.delete-range","start":8.4,"end":9.0,"source":true}]"#), dryRun: false, author: .agent)
-        _ = try session.apply(label: "tilt.add", ops: ops(#"[{"op":"tilt.add","time":2.0,"rotateX":6,"rotateY":-8,"source":true}]"#), dryRun: false, author: .user)
+        _ = try session.apply(label: "tilt.add", ops: ops(#"[{"op":"tilt.add","start":2.0,"end":4.0,"rotateX":6,"rotateY":-8,"scale":0.92,"source":true}]"#), dryRun: false, author: .user)
         _ = try session.createCheckpoint(name: "after zoom pass", note: nil)
         _ = try session.apply(label: "zoom.update", ops: ops(#"[{"op":"zoom.update","id":"z1","scale":2.4}]"#), dryRun: false, author: .agent)
         _ = try session.apply(label: "cursor.set", ops: ops(#"[{"op":"cursor.set","size":1.5}]"#), dryRun: false, author: .cli)

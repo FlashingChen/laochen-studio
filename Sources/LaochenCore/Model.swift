@@ -4,7 +4,7 @@ import Foundation
 
 /// The project model. `project.json` is its serialized form and the single source of truth.
 ///
-/// Zoom segments and tilt keyframes are anchored to SOURCE time so that cuts and speed
+/// Zoom segments, tilt segments, and camera segments are anchored to SOURCE time so that cuts and speed
 /// changes do not shift them. The timeline is derived from `timeline.clips`.
 public struct Project: Codable, Equatable, Sendable {
     public static let currentSchemaVersion = 1
@@ -14,7 +14,7 @@ public struct Project: Codable, Equatable, Sendable {
     public var sources: Sources
     public var timeline: Timeline
     public var zoomSegments: [ZoomSegment]
-    public var tiltKeyframes: [TiltKeyframe]
+    public var tiltSegments: [TiltSegment]
     /// The webcam track: segments (source time), per-aspect layouts and look. Empty without a camera source.
     public var camera: CameraSettings
     public var cursor: CursorSettings
@@ -29,7 +29,7 @@ public struct Project: Codable, Equatable, Sendable {
         sources: Sources,
         timeline: Timeline,
         zoomSegments: [ZoomSegment] = [],
-        tiltKeyframes: [TiltKeyframe] = [],
+        tiltSegments: [TiltSegment] = [],
         camera: CameraSettings = .init(),
         cursor: CursorSettings = .init(),
         style: StyleSettings = .init(),
@@ -42,7 +42,7 @@ public struct Project: Codable, Equatable, Sendable {
         self.sources = sources
         self.timeline = timeline
         self.zoomSegments = zoomSegments
-        self.tiltKeyframes = tiltKeyframes
+        self.tiltSegments = tiltSegments
         self.camera = camera
         self.cursor = cursor
         self.style = style
@@ -52,7 +52,7 @@ public struct Project: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case schemaVersion, name, sources, timeline, zoomSegments, tiltKeyframes, camera
+        case schemaVersion, name, sources, timeline, zoomSegments, tiltSegments, camera
         case cursor, style, audio, export, idCounters
     }
 
@@ -63,7 +63,7 @@ public struct Project: Codable, Equatable, Sendable {
         sources = try c.decode(Sources.self, forKey: .sources)
         timeline = try c.decode(Timeline.self, forKey: .timeline)
         zoomSegments = try c.decodeIfPresent([ZoomSegment].self, forKey: .zoomSegments) ?? []
-        tiltKeyframes = try c.decodeIfPresent([TiltKeyframe].self, forKey: .tiltKeyframes) ?? []
+        tiltSegments = try c.decodeIfPresent([TiltSegment].self, forKey: .tiltSegments) ?? []
         camera = try c.decodeIfPresent(CameraSettings.self, forKey: .camera) ?? .init()
         cursor = try c.decodeIfPresent(CursorSettings.self, forKey: .cursor) ?? .init()
         style = try c.decodeIfPresent(StyleSettings.self, forKey: .style) ?? .init()
@@ -208,25 +208,64 @@ public struct ZoomSegment: Codable, Equatable, Sendable {
     }
 }
 
-public struct TiltKeyframe: Codable, Equatable, Sendable {
+public struct TiltSegment: Codable, Equatable, Sendable {
     public var id: String
     /// Source time.
-    public var time: Double
+    public var start: Double
+    /// Source time.
+    public var end: Double
     public var rotateX: Double
     public var rotateY: Double
     public var rotateZ: Double
     public var perspective: Double
+    public var scale: Double
+    public var offsetX: Double
+    public var offsetY: Double
     public var ease: Ease
 
-    public init(id: String, time: Double, rotateX: Double, rotateY: Double, rotateZ: Double = 0,
-                perspective: Double = 0.5, ease: Ease = .inOut) {
+    public init(
+        id: String,
+        start: Double,
+        end: Double,
+        rotateX: Double = 0,
+        rotateY: Double = 0,
+        rotateZ: Double = 0,
+        perspective: Double = 0.5,
+        scale: Double = 1.0,
+        offsetX: Double = 0.0,
+        offsetY: Double = 0.0,
+        ease: Ease = .inOut
+    ) {
         self.id = id
-        self.time = time
+        self.start = start
+        self.end = end
         self.rotateX = rotateX
         self.rotateY = rotateY
         self.rotateZ = rotateZ
         self.perspective = perspective
+        self.scale = scale
+        self.offsetX = offsetX
+        self.offsetY = offsetY
         self.ease = ease
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, start, end, rotateX, rotateY, rotateZ, perspective, scale, offsetX, offsetY, ease
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        start = try c.decode(Double.self, forKey: .start)
+        end = try c.decode(Double.self, forKey: .end)
+        rotateX = try c.decodeIfPresent(Double.self, forKey: .rotateX) ?? 0
+        rotateY = try c.decodeIfPresent(Double.self, forKey: .rotateY) ?? 0
+        rotateZ = try c.decodeIfPresent(Double.self, forKey: .rotateZ) ?? 0
+        perspective = try c.decodeIfPresent(Double.self, forKey: .perspective) ?? 0.5
+        scale = try c.decodeIfPresent(Double.self, forKey: .scale) ?? 1.0
+        offsetX = try c.decodeIfPresent(Double.self, forKey: .offsetX) ?? 0.0
+        offsetY = try c.decodeIfPresent(Double.self, forKey: .offsetY) ?? 0.0
+        ease = try c.decodeIfPresent(Ease.self, forKey: .ease) ?? .inOut
     }
 }
 
@@ -523,7 +562,7 @@ extension Project {
         let existing: [String] = switch kind {
         case .clip: timeline.clips.map(\.id)
         case .zoom: zoomSegments.map(\.id)
-        case .tilt: tiltKeyframes.map(\.id)
+        case .tilt: tiltSegments.map(\.id)
         case .camera: camera.segments.map(\.id)
         }
         let maxExisting = existing.compactMap { Int($0.dropFirst(kind.prefix.count)) }.max() ?? 0

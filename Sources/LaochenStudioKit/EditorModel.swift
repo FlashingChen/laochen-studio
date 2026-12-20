@@ -11,7 +11,7 @@ enum SidebarTab: Int, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .zoom: "缩放"
-        case .tilt: "倾斜"
+        case .tilt: "3D 倾斜"
         case .camera: "摄像头"
         case .cursor: "光标"
         case .style: "样式"
@@ -60,7 +60,7 @@ final class EditorModel {
             if selectedZoomId == nil, tab == .zoom { returnToPersistentTab() }
         }
     }
-    /// The selected tilt keyframe (one selection at a time: zoom, keyframe, clip or range).
+    /// The selected 3D tilt segment (one selection at a time: zoom, tilt, camera, clip or range).
     var selectedTiltId: String? {
         didSet {
             if selectedTiltId == nil, tab == .tilt { returnToPersistentTab() }
@@ -121,11 +121,12 @@ final class EditorModel {
         guard isFraming else { return session.displayProject }
         var p = session.displayProject
         p.zoomSegments = []
-        p.tiltKeyframes = []
+        p.tiltSegments = []
         return p
     }
 
     var selectedZoom: ZoomSegment? { selectedZoomId.flatMap { id in project.zoomSegments.first { $0.id == id } } }
+    var selectedTilt: TiltSegment? { selectedTiltId.flatMap { id in project.tiltSegments.first { $0.id == id } } }
 
     private func returnToPersistentTab() {
         let target = (lastPersistentTab == .camera && !hasCamera) ? .style : lastPersistentTab
@@ -227,7 +228,7 @@ final class EditorModel {
         playback.setDuration(p.timelineDuration)
         preview.update(project: stageProject, cursorTrack: cursorTrack)
         if let id = selectedZoomId, !p.zoomSegments.contains(where: { $0.id == id }) { selectedZoomId = nil }
-        if let id = selectedTiltId, !p.tiltKeyframes.contains(where: { $0.id == id }) { selectedTiltId = nil }
+        if let id = selectedTiltId, !p.tiltSegments.contains(where: { $0.id == id }) { selectedTiltId = nil }
         if let id = selectedCameraId, !p.camera.segments.contains(where: { $0.id == id }) { selectedCameraId = nil }
         if p.sources.camera == nil { selectedCameraId = nil; cameraWindowSelected = false }
         if let id = selection.clipId, !scene.clips.contains(where: { $0.id == id }) { selection.clipId = nil }
@@ -429,32 +430,35 @@ final class EditorModel {
         return true
     }
 
-    /// Selecting a keyframe puts the playhead on it, so the stage shows its pose and the Tilt inspector edits it.
-    func selectTilt(_ id: String) {
+    /// Selecting a 3D tilt segment opens the Tilt inspector and moves the playhead into the segment if elsewhere.
+    func selectTilt(_ id: String?) {
+        selectedTiltId = id
+        guard let id, let t = committedProject.tiltSegments.first(where: { $0.id == id }) else { return }
         tab = .tilt
         selectedZoomId = nil
         clearCameraSelection()
         selection = TimelineSelection()
-        selectedTiltId = id
-        if let t = scene.tilts.first(where: { $0.id == id })?.time { seek(to: t) }
+        if playback.isPlaying { playback.pause() }
+        let spans = committedProject.timeMap.spans(forSource: t.start, t.end)
+        guard let a = spans.first?.timelineStart, let b = spans.last?.timelineEnd else { return }
+        let now = playback.time
+        if now < a || now > b { seek(to: (a + b) / 2) }
     }
 
-    /// Dragging a keyframe along its row moves it in time (a draft; release commits one undo step).
-    private func tiltMoveOps(_ id: String, to t: Double) -> [EditOp]? {
-        let p = committedProject
-        guard let loc = p.timeMap.source(forTimeline: min(max(t, 0), scene.duration), edge: .start) else { return nil }
-        if p.tiltKeyframes.contains(where: { $0.id != id && abs($0.time - loc.source) < 0.02 }) { return nil }
-        return [.tiltUpdate(TiltUpdateOp(id: id, time: loc.source, source: true))]
+    func tiltMoveChanged(id: String, to start: Double) {
+        dragChange(TimelineScene.moveTiltOps(project: committedProject, tiltId: id, toTimelineStart: start))
     }
 
-    func tiltMoveChanged(id: String, to t: Double) {
-        dragChange(tiltMoveOps(id, to: t))
-        seek(to: t)
+    func tiltMoveEnded(id: String, to start: Double) {
+        dragEnd("移动 3D 片段", TimelineScene.moveTiltOps(project: committedProject, tiltId: id, toTimelineStart: start))
     }
 
-    func tiltMoveEnded(id: String, to t: Double) {
-        dragEnd("移动关键帧", tiltMoveOps(id, to: t))
-        seek(to: t)
+    func tiltResizeChanged(id: String, edge: ZoomEdge, to t: Double) {
+        dragChange(TimelineScene.resizeTiltOps(project: committedProject, tiltId: id, edge: edge, toTimeline: t))
+    }
+
+    func tiltResizeEnded(id: String, edge: ZoomEdge, to t: Double) {
+        dragEnd("3D 倾斜", TimelineScene.resizeTiltOps(project: committedProject, tiltId: id, edge: edge, toTimeline: t))
     }
 
     /// The zoom segment in effect at the playhead (what the stage shows zoomed in), if any.
@@ -523,54 +527,22 @@ final class EditorModel {
         dragEnd("移动缩放", TimelineScene.moveOps(project: committedProject, zoomId: id, toTimelineStart: start))
     }
 
-    /// A click on the empty keyframe row: a tilt keyframe there, holding the pose the card already has.
-    func addTilt(atTimeline t: Double) {
-        seek(to: t)
-        guard let loc = committedProject.timeMap.source(forTimeline: min(max(t, 0), scene.duration), edge: .start) else { return }
-        if let existing = EditorOps.nearestTilt(committedProject, atSource: loc.source, tolerance: 0.08) {
-            selectTilt(existing.id)
-            return
-        }
-        let before = Set(committedProject.tiltKeyframes.map(\.id))
-        if commit("倾斜", EditorOps.tilt(committedProject, atSource: loc.source)),
-           let id = session.project.tiltKeyframes.first(where: { !before.contains($0.id) })?.id {
-            tab = .tilt
-            selectedZoomId = nil
-            clearCameraSelection()
-            selection = TimelineSelection()
-            selectedTiltId = id
-        }
+    /// A drag on the empty 3D tilt lane: adds a 3D segment over that timeline range and selects it.
+    func addTilt(over slot: ClosedRange<Double>) {
+        let before = Set(committedProject.tiltSegments.map(\.id))
+        guard commit("3D 倾斜", TimelineScene.addTiltOps(slot)),
+              let id = session.project.tiltSegments.first(where: { !before.contains($0.id) })?.id else { return }
+        selection = TimelineSelection()
+        selectTilt(id)
     }
 
     func removeTilt(_ id: String) {
-        commit("倾斜", [.tiltRemove(TiltRemoveOp(id: id))])
+        if commit("3D 倾斜", [.tiltRemove(TiltRemoveOp(id: id))]), selectedTiltId == id { selectedTiltId = nil }
     }
 
     func regenerateZooms() {
         do { _ = try session.regenerateZooms(range: nil, params: AutoZoomParameters(), author: .user) }
         catch { showError(message(error)) }
-    }
-
-    func addTiltAtPlayhead() {
-        let s = sourceTimeAtPlayhead
-        guard EditorOps.nearestTilt(committedProject, atSource: s, tolerance: 0.08) == nil else { return }
-        commit("倾斜", EditorOps.tilt(committedProject, atSource: s))
-    }
-
-    func removeTiltAtPlayhead() {
-        guard let k = EditorOps.nearestTilt(committedProject, atSource: sourceTimeAtPlayhead, tolerance: 0.08) else { return }
-        commit("倾斜", [.tiltRemove(TiltRemoveOp(id: k.id))])
-    }
-
-    /// Moves the playhead to the previous or next tilt keyframe.
-    func jumpTilt(forward: Bool) {
-        let map = committedProject.timeMap
-        let times = committedProject.tiltKeyframes.compactMap { k -> Double? in
-            if case .at(let t, _, _) = map.timeline(forSource: k.time) { return t } else { return nil }
-        }.sorted()
-        let now = playback.time
-        if forward, let t = times.first(where: { $0 > now + 0.02 }) { seek(to: t) }
-        if !forward, let t = times.last(where: { $0 < now - 0.02 }) { seek(to: t) }
     }
 
     // MARK: Camera

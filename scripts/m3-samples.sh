@@ -30,10 +30,7 @@ cat > "$WORK/edits.json" <<'JSON'
 {"label": "m3 sample edits", "ops": [
  {"op": "zoom.add", "start": 3.0, "end": 5.6, "at": [0.6, 0.45], "scale": 2.2, "source": true},
  {"op": "zoom.add", "start": 8.0, "end": 10.6, "at": [0.3, 0.6], "scale": 2.0, "source": true},
- {"op": "tilt.add", "time": 5.6, "rotateX": 0, "rotateY": 0, "source": true},
- {"op": "tilt.add", "time": 7.0, "rotateX": 12, "rotateY": -16, "perspective": 0.6, "source": true},
- {"op": "tilt.add", "time": 9.5, "rotateX": 12, "rotateY": -16, "perspective": 0.6, "source": true},
- {"op": "tilt.add", "time": 11.0, "rotateX": 0, "rotateY": 0, "source": true},
+ {"op": "tilt.add", "start": 5.6, "end": 10.2, "rotateX": 12, "rotateY": -16, "perspective": 0.6, "scale": 0.9, "source": true},
  {"op": "edit.speed", "start": 10.4, "end": 11.6, "factor": 4, "source": true},
  {"op": "edit.delete-range", "start": 1.0, "end": 2.0, "source": true}
 ]}

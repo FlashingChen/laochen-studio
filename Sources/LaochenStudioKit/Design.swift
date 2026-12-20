@@ -18,6 +18,9 @@ enum Palette {
     /// Zoom segments on the timeline (system purple), so zooms read apart from the selection blue.
     static let zoom = Color(hex: 0xAF52DE)
     static let zoomInk = Color(hex: 0x8E3DB8)
+    /// 3D tilt segments on the timeline and preview card (calm teal), distinct from blue selection and purple zoom.
+    static let tilt = Color(hex: 0x0D8A8A)
+    static let tiltInk = Color(hex: 0x0B6B6B)
     /// Tonal fill of secondary buttons and pressed / selected rows.
     static let control = Color(hex: 0xEDF2FA)
     static let record = Color(hex: 0xD1243A)

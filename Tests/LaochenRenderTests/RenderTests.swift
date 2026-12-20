@@ -99,10 +99,10 @@ final class RenderIntegrationTests: XCTestCase {
         XCTAssertGreaterThan(zc.r, 200, "zoomed card covers the whole canvas")
         XCTAssertLessThan(zc.b, 60)
 
-        try project.run(#"[{"op":"tilt.add","time":0,"rotateX":0,"rotateY":0,"source":true},{"op":"tilt.add","time":0.5,"rotateX":0,"rotateY":35,"source":true}]"#)
+        try project.run(#"[{"op":"tilt.add","start":0.2,"end":2.0,"rotateX":0,"rotateY":35,"source":true}]"#)
         project.zoomSegments = []
         flat.update(project: project, cursorTrack: nil)
-        let (tilted, td) = try flat.renderBGRA(timelineTime: 1.5, canvas: canvas)
+        let (tilted, td) = try flat.renderBGRA(timelineTime: 1.1, canvas: canvas)
         XCTAssertEqual(td.tilt.rotateY, 35, accuracy: 1e-9)
         let t = Pixels(bytes: tilted, width: canvas.width)
         // The receding (right) edge is shorter: near the right edge the top card row is further from the canvas top than on the left.

@@ -426,9 +426,9 @@ final class CameraEditorModelTests: XCTestCase {
     func testOneSelectionAtATimeIncludingCamera() throws {
         var p = try cameraProject()
         try p.apply(.zoomAdd(ZoomAddOp(start: 12, end: 14, at: [0.5, 0.5], scale: 2, source: true)))
-        try p.apply(.tiltAdd(TiltAddOp(time: 16, rotateX: 5, rotateY: 0, source: true)))
+        try p.apply(.tiltAdd(TiltAddOp(start: 16, end: 18, rotateX: 5, rotateY: 0, source: true)))
         let (m, s) = try model(p)
-        let zid = s.project.zoomSegments[0].id, tid = s.project.tiltKeyframes[0].id
+        let zid = s.project.zoomSegments[0].id, tid = s.project.tiltSegments[0].id
         m.selectZoom(zid)
         m.selectCamera("cam1")
         XCTAssertEqual(m.selectedCameraId, "cam1")

@@ -18,7 +18,7 @@ struct Laochen: ParsableCommand {
               --project P    act on the package P (Name.laochen) instead of the currently open project.
               times          seconds (12.5) or mm:ss.ms (1:02.5). Edit commands use TIMELINE time by default;
                              add --source for SOURCE time (the original recording).
-              ids            clips (c1), zooms (z1), tilt keyframes (t1) and camera segments (cam1) have stable ids.
+              ids            clips (c1), zooms (z1), tilt segments (t1) and camera segments (cam1) have stable ids.
               writes         every write command is one undo step. `laochen apply` groups many into one.
               environment    LAOCHEN_PROJECT sets the default --project. LAOCHEN_AUTHOR (user, agent, cli) tags your
                              edits in the shared history; the app's assistant sets it to agent for the agents it runs.
@@ -32,7 +32,7 @@ struct Laochen: ParsableCommand {
               laochen apply edits.json --dry-run --json
               laochen apply edits.json --json          # one atomic, undoable step
               laochen render --frame 12.5 --out /tmp/f.png --json     # look at the PNG to check the edit
-              laochen export --out demo.mp4 --aspect 16:9 --json       # progress on stderr, result on stdout
+              laochen export --out demo.mp4 --aspect 16:9 --json       # aspect: source, 16:9, 4:3, 1:1, 3:4 or 9:16; progress on stderr
               laochen export --out demo.mp4 --aspect 4:3,3:4           # demo-4x3.mp4 and demo-3x4.mp4, same length and audio
               laochen undo   |   laochen checkpoint restore "before rough cut"
 
@@ -41,7 +41,7 @@ struct Laochen: ParsableCommand {
             "factor": 2}, {"op": "zoom.remove", "id": "z3"} ]}. Op names: edit.split, edit.delete-range, \
             edit.trim, edit.speed, zoom.add, zoom.update, zoom.remove, tilt.add, tilt.update, tilt.remove, \
             camera.add, camera.update, camera.remove, camera.set, cursor.set, style.set, audio.set, output.set. Field names match the command flags (camelCase: rotateX, clickEffect).
-            zoom.add also takes "origin": "auto" (replaceable by zoom regenerate) or "manual" (default).
+            zoom.add and zoom.update also take "origin": "auto" (replaceable by zoom regenerate) or "manual" (default).
             """,
         version: "0.4.0-m4",
         subcommands: [

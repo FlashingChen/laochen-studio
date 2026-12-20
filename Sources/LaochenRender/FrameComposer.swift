@@ -117,7 +117,7 @@ public struct FrameComposer: Sendable {
         self.project = project
         timeMap = project.timeMap
         zooms = ZoomTimeline(segments: project.zoomSegments, timeMap: timeMap)
-        tilts = TiltTrack(keyframes: project.tiltKeyframes)
+        tilts = TiltTrack(segments: project.tiltSegments, timeMap: timeMap)
         overlay = project.sources.camera == nil ? nil : CameraOverlay(settings: project.camera, timeMap: timeMap)
         if let cursor, !cursor.events.isEmpty {
             let p = CursorPath(track: cursor, smoothing: project.cursor.smoothing)
@@ -149,7 +149,7 @@ public struct FrameComposer: Sendable {
         }
         let source = loc.source
         let zoom = camera.isEmpty ? .none : camera.state(atTimeline: t)
-        let tilt = tilts.state(atSource: source)
+        let tilt = tilts.state(atTimeline: t)
         let cursorPos = path?.position(at: source)
 
         // Zoom focus. On canvases narrower than the card, blend toward the cursor so the pointer stays in view
@@ -163,14 +163,17 @@ public struct FrameComposer: Sendable {
         let projectedFocus = TiltTrack.project(focusLocal, tilt: tilt, cardWidth: cardSize.x) ?? focusLocal
         let cam = Camera.solve(canvas: canvas, cardSize: cardSize, zoom: zoom, projectedFocus: projectedFocus)
 
-        // card-local -> canvas
+        // card-local -> canvas: zoom and 3D tilt scale multiply naturally; plane offset shifts the composed card.
+        let totalScale = cam.scale * tilt.scale
+        let tiltShift = Vec2(tilt.offsetX * Double(canvas.width), tilt.offsetY * Double(canvas.height))
+        let totalShift = cam.shift * tilt.scale + tiltShift
         let half = cardSize / 2
         let corners = [Vec2(-half.x, -half.y), Vec2(half.x, -half.y), Vec2(half.x, half.y), Vec2(-half.x, half.y)]
         let center = Vec2(Double(canvas.width) / 2,
-                          Double(canvas.height) / 2 + CardLayout.verticalOffset(canvas: canvas, cardHeight: cardSize.y, scale: cam.scale, shiftY: cam.shift.y))
+                          Double(canvas.height) / 2 + CardLayout.verticalOffset(canvas: canvas, cardHeight: cardSize.y, scale: totalScale, shiftY: cam.shift.y * tilt.scale))
         let projected: [Vec2] = corners.map {
             let q = TiltTrack.project($0, tilt: tilt, cardWidth: cardSize.x) ?? Vec2(repeating: 0)
-            return center + q * cam.scale + cam.shift
+            return center + q * totalScale + totalShift
         }
         guard let h = Matrix3.homography(from: corners, to: projected), let hInv = h.inverse() else {
             throw LaochenError(.renderFailed, "The card transform is degenerate at \(f3(t)) s.")
@@ -193,7 +196,8 @@ public struct FrameComposer: Sendable {
                                       rotation: rotation, pivot: local, opacity: opacity)
             }
         }
-        return Pose(source: source, speed: loc.speed, zoom: zoom, tilt: tilt, camera: cam, h: h, hInv: hInv,
+        return Pose(source: source, speed: loc.speed, zoom: zoom, tilt: tilt,
+                    camera: Camera(scale: totalScale, shift: totalShift), h: h, hInv: hInv,
                     cursorPos: cursorPos, cursor: sprite)
     }
 

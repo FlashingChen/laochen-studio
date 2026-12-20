@@ -6,7 +6,10 @@ public enum Limits {
     public static let maxSpeed = 100.0
     public static let minZoomScale = 1.0
     public static let maxZoomScale = 8.0
-    public static let maxRotation = 80.0
+    public static let maxRotation = 60.0
+    public static let minTiltScale = 0.4
+    public static let maxTiltScale = 4.0
+    public static let maxTiltOffset = 1.0
     public static let minCursorSize = 0.25
     public static let maxCursorSize = 4.0
     public static let maxPadding = 0.4
@@ -115,10 +118,14 @@ extension Project {
 
     private func validateTilts(sourceDuration: Double) throws {
         var seen = Set<String>()
-        for t in tiltKeyframes {
+        for t in tiltSegments {
             guard seen.insert(t.id).inserted else { throw LaochenError(.duplicateId, "Duplicate tilt id \(t.id).") }
-            guard t.time.isFinite, t.time >= -Limits.timeTolerance, t.time <= sourceDuration + Limits.timeTolerance else {
-                throw LaochenError(.outOfRange, "Tilt \(t.id) time is outside the source (0...\(fmt(sourceDuration))).")
+            guard t.start.isFinite, t.end.isFinite, t.start >= -Limits.timeTolerance,
+                  t.end <= sourceDuration + Limits.timeTolerance else {
+                throw LaochenError(.outOfRange, "Tilt \(t.id) is outside the source (0...\(fmt(sourceDuration))).")
+            }
+            guard t.end > t.start else {
+                throw LaochenError(.invalidRange, "Tilt \(t.id) must end after it starts.")
             }
             for (label, v) in [("rotateX", t.rotateX), ("rotateY", t.rotateY), ("rotateZ", t.rotateZ)] {
                 guard v.isFinite, abs(v) <= Limits.maxRotation else {
@@ -128,11 +135,19 @@ extension Project {
             guard t.perspective.isFinite, t.perspective >= 0, t.perspective <= 1 else {
                 throw LaochenError(.invalidValue, "Tilt \(t.id) perspective must be between 0 and 1.")
             }
+            guard t.scale.isFinite, t.scale >= Limits.minTiltScale, t.scale <= Limits.maxTiltScale else {
+                throw LaochenError(.invalidValue, "Tilt \(t.id) scale \(fmt(t.scale)) must be between \(Limits.minTiltScale) and \(Limits.maxTiltScale).")
+            }
+            for (label, v) in [("offsetX", t.offsetX), ("offsetY", t.offsetY)] {
+                guard v.isFinite, abs(v) <= Limits.maxTiltOffset else {
+                    throw LaochenError(.invalidValue, "Tilt \(t.id) \(label) must be within +/-\(Limits.maxTiltOffset).")
+                }
+            }
         }
-        let sorted = tiltKeyframes.sorted { $0.time < $1.time }
-        for (a, b) in zip(sorted, sorted.dropFirst()) where abs(b.time - a.time) < 1e-6 {
-            throw LaochenError(.tiltTimeConflict, "Tilt keyframes \(a.id) and \(b.id) are at the same time.",
-                               hint: "Use tilt update to change the existing keyframe.")
+        let sorted = tiltSegments.sorted { $0.start < $1.start }
+        for (a, b) in zip(sorted, sorted.dropFirst()) where b.start < a.end - 1e-9 {
+            throw LaochenError(.tiltOverlap, "Tilt \(a.id) and \(b.id) overlap in source time.",
+                               hint: "Shorten one of them or remove it first.")
         }
     }
 

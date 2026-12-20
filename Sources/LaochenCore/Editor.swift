@@ -269,37 +269,59 @@ extension Project {
 
 extension Project {
     private func tiltIndex(_ id: String) throws -> Int {
-        guard let i = tiltKeyframes.firstIndex(where: { $0.id == id }) else {
-            throw LaochenError(.tiltNotFound, "No tilt keyframe with id \(id).", hint: "Run `laochen tilt list` to see ids.")
+        guard let i = tiltSegments.firstIndex(where: { $0.id == id }) else {
+            throw LaochenError(.tiltNotFound, "No tilt segment with id \(id).", hint: "Run `laochen tilt list` to see ids.")
         }
         return i
     }
 
     mutating func addTilt(_ o: TiltAddOp) throws -> OpResult {
-        let time = try toSourceTime(o.time, source: o.source, edge: .start, what: "time")
-        let t = TiltKeyframe(id: nextId(.tilt), time: time, rotateX: o.rotateX, rotateY: o.rotateY,
-                             rotateZ: o.rotateZ ?? 0, perspective: o.perspective ?? 0.5, ease: o.ease ?? .inOut)
-        tiltKeyframes.append(t)
-        return OpResult(op: TiltAddOp.opName, summary: "Added tilt \(t.id) at source \(fmt(time)).", ids: [t.id])
+        let start = try toSourceTime(o.start, source: o.source, edge: .start, what: "start")
+        let end = try toSourceTime(o.end, source: o.source, edge: .end, what: "end")
+        guard end > start else {
+            throw LaochenError(.invalidRange, "end (\(fmt(o.end))) must be greater than start (\(fmt(o.start))).")
+        }
+        let t = TiltSegment(
+            id: nextId(.tilt),
+            start: start,
+            end: end,
+            rotateX: o.rotateX ?? 0,
+            rotateY: o.rotateY ?? 0,
+            rotateZ: o.rotateZ ?? 0,
+            perspective: o.perspective ?? 0.5,
+            scale: o.scale ?? 1.0,
+            offsetX: o.offsetX ?? 0.0,
+            offsetY: o.offsetY ?? 0.0,
+            ease: o.ease ?? .inOut
+        )
+        tiltSegments.append(t)
+        tiltSegments.sort { $0.start < $1.start }
+        return OpResult(op: TiltAddOp.opName, summary: "Added tilt \(t.id) at source \(fmt(start))...\(fmt(end)).", ids: [t.id])
     }
 
     mutating func updateTilt(_ o: TiltUpdateOp) throws -> OpResult {
         let i = try tiltIndex(o.id)
-        guard o.time != nil || o.rotateX != nil || o.rotateY != nil || o.rotateZ != nil || o.perspective != nil || o.ease != nil else {
+        guard o.start != nil || o.end != nil || o.rotateX != nil || o.rotateY != nil || o.rotateZ != nil ||
+                o.perspective != nil || o.scale != nil || o.offsetX != nil || o.offsetY != nil || o.ease != nil else {
             throw LaochenError(.missingArgument, "tilt.update needs at least one field to change.")
         }
-        if let t = o.time { tiltKeyframes[i].time = try toSourceTime(t, source: o.source, edge: .start, what: "time") }
-        if let v = o.rotateX { tiltKeyframes[i].rotateX = v }
-        if let v = o.rotateY { tiltKeyframes[i].rotateY = v }
-        if let v = o.rotateZ { tiltKeyframes[i].rotateZ = v }
-        if let v = o.perspective { tiltKeyframes[i].perspective = v }
-        if let v = o.ease { tiltKeyframes[i].ease = v }
+        if let s = o.start { tiltSegments[i].start = try toSourceTime(s, source: o.source, edge: .start, what: "start") }
+        if let e = o.end { tiltSegments[i].end = try toSourceTime(e, source: o.source, edge: .end, what: "end") }
+        if let v = o.rotateX { tiltSegments[i].rotateX = v }
+        if let v = o.rotateY { tiltSegments[i].rotateY = v }
+        if let v = o.rotateZ { tiltSegments[i].rotateZ = v }
+        if let v = o.perspective { tiltSegments[i].perspective = v }
+        if let v = o.scale { tiltSegments[i].scale = v }
+        if let v = o.offsetX { tiltSegments[i].offsetX = v }
+        if let v = o.offsetY { tiltSegments[i].offsetY = v }
+        if let v = o.ease { tiltSegments[i].ease = v }
+        tiltSegments.sort { $0.start < $1.start }
         return OpResult(op: TiltUpdateOp.opName, summary: "Updated tilt \(o.id).", ids: [o.id])
     }
 
     mutating func removeTilt(_ o: TiltRemoveOp) throws -> OpResult {
         let i = try tiltIndex(o.id)
-        tiltKeyframes.remove(at: i)
+        tiltSegments.remove(at: i)
         return OpResult(op: TiltRemoveOp.opName, summary: "Removed tilt \(o.id).", ids: [o.id])
     }
 }

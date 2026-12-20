@@ -104,25 +104,74 @@ final class ZoomTests: XCTestCase {
 }
 
 final class TiltTests: XCTestCase {
-    func testNoKeyframesIsFlat() {
-        XCTAssertEqual(TiltTrack(keyframes: []).state(atSource: 3), .flat)
+    private func timeMap(duration: Double = 20, speed: Double = 1) -> TimeMap {
+        let clip = Clip(id: "c1", sourceStart: 0, sourceEnd: duration, speed: speed)
+        return TimeMap(clips: [clip])
     }
 
-    func testInterpolatesWithEasingAndHoldsOutsideTheKeyframes() {
-        let a = TiltKeyframe(id: "t1", time: 2, rotateX: 0, rotateY: 0, perspective: 0.2, ease: .linear)
-        let b = TiltKeyframe(id: "t2", time: 6, rotateX: 10, rotateY: -20, rotateZ: 4, perspective: 0.6, ease: .inOut)
-        let track = TiltTrack(keyframes: [b, a])  // unsorted on purpose
-        XCTAssertEqual(track.state(atSource: 0), TiltState(rotateX: 0, rotateY: 0, rotateZ: 0, perspective: 0.2), "holds the first pose")
-        XCTAssertEqual(track.state(atSource: 9), TiltState(rotateX: 10, rotateY: -20, rotateZ: 4, perspective: 0.6), "holds the last pose")
-        // a.ease is linear, so the midpoint is the average.
-        let mid = track.state(atSource: 4)
-        XCTAssertEqual(mid.rotateX, 5, accuracy: 1e-9)
-        XCTAssertEqual(mid.rotateY, -10, accuracy: 1e-9)
-        XCTAssertEqual(mid.rotateZ, 2, accuracy: 1e-9)
-        XCTAssertEqual(mid.perspective, 0.4, accuracy: 1e-9)
-        let quarter = TiltTrack(keyframes: [TiltKeyframe(id: "t1", time: 0, rotateX: 0, rotateY: 0, ease: .in),
-                                            TiltKeyframe(id: "t2", time: 1, rotateX: 10, rotateY: 0)]).state(atSource: 0.5)
-        XCTAssertEqual(quarter.rotateX, 10 * 0.125, accuracy: 1e-9, "ease-in is slow at first")
+    func testNoSegmentsIsFlat() {
+        let track = TiltTrack(segments: [], timeMap: timeMap())
+        XCTAssertEqual(track.state(atTimeline: 3), .flat)
+        XCTAssertTrue(TiltState.flat.isFlat)
+    }
+
+    func testSegmentTransitionsInHoldsAndExitsToFlat() {
+        let seg = TiltSegment(id: "t1", start: 2, end: 6, rotateX: 10, rotateY: -20, rotateZ: 4,
+                              perspective: 0.6, scale: 0.8, offsetX: 0.1, offsetY: -0.05, ease: .linear)
+        let track = TiltTrack(segments: [seg], timeMap: timeMap(), parameters: TiltParameters(transitionDuration: 0.5, bridgeGap: 0.15))
+
+        // Outside segment -> flat
+        XCTAssertEqual(track.state(atTimeline: 1.0), .flat)
+        XCTAssertEqual(track.state(atTimeline: 2.0), .flat)
+        XCTAssertEqual(track.state(atTimeline: 6.0), .flat)
+        XCTAssertEqual(track.state(atTimeline: 7.0), .flat)
+
+        // Mid-entry (t = 2.25) -> halfway from flat to pose
+        let midIn = track.state(atTimeline: 2.25)
+        XCTAssertEqual(midIn.rotateX, 5, accuracy: 1e-9)
+        XCTAssertEqual(midIn.rotateY, -10, accuracy: 1e-9)
+        XCTAssertEqual(midIn.scale, 0.9, accuracy: 1e-9)
+        XCTAssertEqual(midIn.offsetX, 0.05, accuracy: 1e-9)
+        XCTAssertEqual(midIn.offsetY, -0.025, accuracy: 1e-9)
+
+        // Hold body (t = 4.0)
+        let hold = track.state(atTimeline: 4.0)
+        XCTAssertEqual(hold.rotateX, 10, accuracy: 1e-9)
+        XCTAssertEqual(hold.rotateY, -20, accuracy: 1e-9)
+        XCTAssertEqual(hold.scale, 0.8, accuracy: 1e-9)
+        XCTAssertEqual(hold.offsetX, 0.1, accuracy: 1e-9)
+        XCTAssertEqual(hold.offsetY, -0.05, accuracy: 1e-9)
+
+        // Mid-exit (t = 5.75) -> halfway from pose back to flat
+        let midOut = track.state(atTimeline: 5.75)
+        XCTAssertEqual(midOut.rotateX, 5, accuracy: 1e-9)
+        XCTAssertEqual(midOut.scale, 0.9, accuracy: 1e-9)
+    }
+
+    func testShortSegmentPeaksSmoothly() {
+        let seg = TiltSegment(id: "t1", start: 2, end: 2.4, rotateX: 20, rotateY: 0, scale: 0.8, ease: .linear)
+        let track = TiltTrack(segments: [seg], timeMap: timeMap(), parameters: TiltParameters(transitionDuration: 0.45, bridgeGap: 0.15))
+        // Length 0.4 < 2 * 0.45 -> ramps are 0.2 s each, peaking at t = 2.2.
+        XCTAssertEqual(track.state(atTimeline: 2.2).rotateX, 20, accuracy: 1e-9)
+        XCTAssertEqual(track.state(atTimeline: 2.1).rotateX, 10, accuracy: 1e-9)
+        XCTAssertEqual(track.state(atTimeline: 2.3).rotateX, 10, accuracy: 1e-9)
+        XCTAssertEqual(track.state(atTimeline: 2.4), .flat)
+    }
+
+    func testAdjacentAndCloseSegmentsBlendDirectlyWithoutSnappingToFlat() {
+        let a = TiltSegment(id: "t1", start: 2, end: 5, rotateX: 10, rotateY: -10, scale: 0.85, ease: .linear)
+        let b = TiltSegment(id: "t2", start: 5.1, end: 8, rotateX: -12, rotateY: 14, scale: 1.15, ease: .linear)
+        let track = TiltTrack(segments: [b, a], timeMap: timeMap(), parameters: TiltParameters(transitionDuration: 0.4, bridgeGap: 0.15))
+
+        // At the gap midpoint (t = 5.05), it must blend halfway between a and b, never dipping toward flat (0, 0, 1.0).
+        let mid = track.state(atTimeline: 5.05)
+        XCTAssertEqual(mid.rotateX, -1, accuracy: 1e-9)
+        XCTAssertEqual(mid.rotateY, 2, accuracy: 1e-9)
+        XCTAssertEqual(mid.scale, 1.0, accuracy: 1e-9)
+        // Verify inside the end of a (t = 4.9) it is already moving toward b, not toward flat (rotateY > -10).
+        let nearEndA = track.state(atTimeline: 4.9)
+        XCTAssertGreaterThan(nearEndA.rotateY, -10)
+        XCTAssertLessThan(nearEndA.rotateX, 10)
     }
 
     func testProjectionIsIdentityWhenFlatAndSkewsWhenTilted() {
@@ -142,6 +191,26 @@ final class TiltTests: XCTestCase {
         let z = TiltTrack.project(Vec2(100, 0), tilt: TiltState(rotateX: 0, rotateY: 0, rotateZ: 90, perspective: 0), cardWidth: 600)!
         XCTAssertEqual(z.x, 0, accuracy: 1e-9)
         XCTAssertEqual(z.y, 100, accuracy: 1e-9)
+    }
+
+    func testFrameComposerMultipliesZoomAndTiltScaleAndAppliesOffset() throws {
+        var p = Project.make(name: "Compose", size: [1920, 1080], duration: 10)
+        p.zoomSegments = [ZoomSegment(id: "z1", start: 1, end: 5, center: [0.5, 0.5], scale: 2.0)]
+        p.tiltSegments = [TiltSegment(id: "t1", start: 1, end: 5, rotateX: 0, rotateY: 0, scale: 0.5, offsetX: 0.1, offsetY: -0.1)]
+        let composer = FrameComposer(project: p, cursor: nil)
+        let canvas = CanvasSize(width: 1920, height: 1080)
+        let source = CGSize(width: 1920, height: 1080)
+
+        let combined = try composer.compose(timelineTime: 3.0, canvas: canvas, sourceSize: source, shutter: 0)
+        // Zoom-only scale at 2x when card fills canvas after zoom: 2.0 * fill. Multiplied by tilt.scale (0.5):
+        var zoomOnly = p
+        zoomOnly.tiltSegments = []
+        let zDesc = try FrameComposer(project: zoomOnly, cursor: nil).compose(timelineTime: 3.0, canvas: canvas, sourceSize: source, shutter: 0)
+        XCTAssertEqual(combined.camera.scale, zDesc.camera.scale * 0.5, accuracy: 1e-6)
+        // Center of card shifts by (offsetX * width, offsetY * height).
+        let centerCanvas = try XCTUnwrap(combined.localToCanvas.apply(.zero))
+        XCTAssertEqual(centerCanvas.x, 960 + 0.1 * 1920, accuracy: 1.0)
+        XCTAssertEqual(centerCanvas.y, 540 - 0.1 * 1080, accuracy: 1.0)
     }
 
     func testHomographyMapsTheCorners() throws {

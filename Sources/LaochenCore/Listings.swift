@@ -28,13 +28,18 @@ public struct ZoomListing: Codable, Equatable, Sendable {
 public struct TiltListing: Codable, Equatable, Sendable {
     public var id: String
     /// Source time.
-    public var time: Double
-    /// Timeline time, nil when that moment is cut out.
-    public var timelineTime: Double?
+    public var start: Double
+    public var end: Double
+    /// Timeline time of the part that is still visible, nil when fully cut out.
+    public var timelineStart: Double?
+    public var timelineEnd: Double?
     public var rotateX: Double
     public var rotateY: Double
     public var rotateZ: Double
     public var perspective: Double
+    public var scale: Double
+    public var offsetX: Double
+    public var offsetY: Double
     public var ease: Ease
 }
 
@@ -106,11 +111,12 @@ extension Project {
 
     public var tiltListings: [TiltListing] {
         let map = timeMap
-        return tiltKeyframes.sorted { $0.time < $1.time }.map { t in
-            var tl: Double?
-            if case .at(let time, _, _) = map.timeline(forSource: t.time) { tl = time }
-            return TiltListing(id: t.id, time: t.time, timelineTime: tl, rotateX: t.rotateX, rotateY: t.rotateY,
-                               rotateZ: t.rotateZ, perspective: t.perspective, ease: t.ease)
+        return tiltSegments.sorted { $0.start < $1.start }.map { t in
+            let spans = map.spans(forSource: t.start, t.end)
+            return TiltListing(id: t.id, start: t.start, end: t.end,
+                               timelineStart: spans.first?.timelineStart, timelineEnd: spans.last?.timelineEnd,
+                               rotateX: t.rotateX, rotateY: t.rotateY, rotateZ: t.rotateZ,
+                               perspective: t.perspective, scale: t.scale, offsetX: t.offsetX, offsetY: t.offsetY, ease: t.ease)
         }
     }
 

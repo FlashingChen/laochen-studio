@@ -175,19 +175,47 @@ final class EditTests: XCTestCase {
 
     func testTiltLifecycle() throws {
         var p = makeProject(duration: 100)
-        let r = try p.run(#"[{"op":"tilt.add","time":4,"rotateX":8,"rotateY":-12}]"#)
+        let r = try p.run(#"[{"op":"tilt.add","start":4,"end":8,"rotateX":8,"rotateY":-12}]"#)
         XCTAssertEqual(r[0].ids, ["t1"])
-        XCTAssertEqual(p.tiltKeyframes[0].perspective, 0.5)
-        XCTAssertEqual(p.tiltKeyframes[0].ease, .inOut)
-        try p.run(#"[{"op":"tilt.update","id":"t1","rotateZ":3,"ease":"linear","time":6}]"#)
-        XCTAssertEqual(p.tiltKeyframes[0].rotateZ, 3)
-        XCTAssertEqual(p.tiltKeyframes[0].time, 6)
-        XCTAssertThrowsCode(try p.run(#"[{"op":"tilt.add","time":6,"rotateX":1,"rotateY":1}]"#), .tiltTimeConflict)
-        XCTAssertThrowsCode(try p.run(#"[{"op":"tilt.add","time":7,"rotateX":120,"rotateY":1}]"#), .invalidValue)
+        XCTAssertEqual(p.tiltSegments[0].perspective, 0.5)
+        XCTAssertEqual(p.tiltSegments[0].scale, 1.0)
+        XCTAssertEqual(p.tiltSegments[0].offsetX, 0.0)
+        XCTAssertEqual(p.tiltSegments[0].offsetY, 0.0)
+        XCTAssertEqual(p.tiltSegments[0].ease, .inOut)
+
+        try p.run(#"[{"op":"tilt.update","id":"t1","rotateZ":3,"scale":0.85,"offsetX":0.15,"offsetY":-0.2,"ease":"linear","start":5,"end":9}]"#)
+        XCTAssertEqual(p.tiltSegments[0].rotateZ, 3)
+        XCTAssertEqual(p.tiltSegments[0].scale, 0.85)
+        XCTAssertEqual(p.tiltSegments[0].offsetX, 0.15)
+        XCTAssertEqual(p.tiltSegments[0].offsetY, -0.2)
+        XCTAssertEqual(p.tiltSegments[0].start, 5)
+        XCTAssertEqual(p.tiltSegments[0].end, 9)
+
+        XCTAssertThrowsCode(try p.run(#"[{"op":"tilt.add","start":7,"end":11,"rotateX":1,"rotateY":1}]"#), .tiltOverlap)
+        XCTAssertThrowsCode(try p.run(#"[{"op":"tilt.add","start":10,"end":12,"rotateX":70,"rotateY":1}]"#), .invalidValue)
+        XCTAssertThrowsCode(try p.run(#"[{"op":"tilt.add","start":10,"end":12,"scale":0.2}]"#), .invalidValue)
+        XCTAssertThrowsCode(try p.run(#"[{"op":"tilt.add","start":10,"end":12,"scale":5.0}]"#), .invalidValue)
+        XCTAssertThrowsCode(try p.run(#"[{"op":"tilt.add","start":10,"end":12,"offsetX":1.5}]"#), .invalidValue)
+        XCTAssertThrowsCode(try p.run(#"[{"op":"tilt.add","start":10,"end":12,"offsetY":-1.2}]"#), .invalidValue)
+        XCTAssertThrowsCode(try p.run(#"[{"op":"tilt.add","start":12,"end":10,"rotateX":1}]"#), .invalidRange)
+        XCTAssertThrowsCode(try p.run(#"[{"op":"tilt.add","start":10,"end":150,"rotateX":1}]"#), .outOfRange)
         XCTAssertThrowsCode(try p.run(#"[{"op":"tilt.update","id":"t4","rotateX":1}]"#), .tiltNotFound)
+
         try p.run(#"[{"op":"tilt.remove","id":"t1"}]"#)
-        XCTAssertTrue(p.tiltKeyframes.isEmpty)
+        XCTAssertTrue(p.tiltSegments.isEmpty)
         XCTAssertThrowsCode(try p.run(#"[{"op":"tilt.remove","id":"t1"}]"#), .tiltNotFound)
+    }
+
+    func testLegacyProjectWithTiltKeyframesDecodesCleanly() throws {
+        let json = """
+        {"schemaVersion":1,"name":"Legacy",
+         "sources":{"screen":{"file":"screen.mov","duration":20}},
+         "timeline":{"clips":[{"id":"c1","sourceStart":0,"sourceEnd":20,"speed":1}]},
+         "tiltKeyframes":[{"id":"t1","time":4,"rotateX":10,"rotateY":-10,"rotateZ":0,"perspective":0.5,"ease":"inOut"}]}
+        """
+        let p = try ProjectCoding.decoder().decode(Project.self, from: Data(json.utf8))
+        try p.validate()
+        XCTAssertTrue(p.tiltSegments.isEmpty)
     }
 
     // MARK: output

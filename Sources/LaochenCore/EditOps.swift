@@ -95,37 +95,87 @@ public struct ZoomRemoveOp: OpPayload {
 }
 
 public struct TiltAddOp: OpPayload {
-    public var time: Double
-    public var rotateX: Double
-    public var rotateY: Double
+    public var start: Double
+    public var end: Double
+    public var rotateX: Double?
+    public var rotateY: Double?
     public var rotateZ: Double?
     public var perspective: Double?
+    public var scale: Double?
+    public var offsetX: Double?
+    public var offsetY: Double?
     public var ease: Ease?
     public var source: Bool?
     static let opName = "tilt.add"
-    static let keys: Set<String> = ["time", "rotateX", "rotateY", "rotateZ", "perspective", "ease", "source"]
-    public init(time: Double, rotateX: Double, rotateY: Double, rotateZ: Double? = nil,
-                perspective: Double? = nil, ease: Ease? = nil, source: Bool? = nil) {
-        self.time = time; self.rotateX = rotateX; self.rotateY = rotateY; self.rotateZ = rotateZ
-        self.perspective = perspective; self.ease = ease; self.source = source
+    static let keys: Set<String> = ["start", "end", "rotateX", "rotateY", "rotateZ", "perspective", "scale", "offsetX", "offsetY", "ease", "source"]
+    public init(
+        start: Double,
+        end: Double,
+        rotateX: Double? = nil,
+        rotateY: Double? = nil,
+        rotateZ: Double? = nil,
+        perspective: Double? = nil,
+        scale: Double? = nil,
+        offsetX: Double? = nil,
+        offsetY: Double? = nil,
+        ease: Ease? = nil,
+        source: Bool? = nil
+    ) {
+        self.start = start
+        self.end = end
+        self.rotateX = rotateX
+        self.rotateY = rotateY
+        self.rotateZ = rotateZ
+        self.perspective = perspective
+        self.scale = scale
+        self.offsetX = offsetX
+        self.offsetY = offsetY
+        self.ease = ease
+        self.source = source
     }
 }
 
 public struct TiltUpdateOp: OpPayload {
     public var id: String
-    public var time: Double?
+    public var start: Double?
+    public var end: Double?
     public var rotateX: Double?
     public var rotateY: Double?
     public var rotateZ: Double?
     public var perspective: Double?
+    public var scale: Double?
+    public var offsetX: Double?
+    public var offsetY: Double?
     public var ease: Ease?
     public var source: Bool?
     static let opName = "tilt.update"
-    static let keys: Set<String> = ["id", "time", "rotateX", "rotateY", "rotateZ", "perspective", "ease", "source"]
-    public init(id: String, time: Double? = nil, rotateX: Double? = nil, rotateY: Double? = nil, rotateZ: Double? = nil,
-                perspective: Double? = nil, ease: Ease? = nil, source: Bool? = nil) {
-        self.id = id; self.time = time; self.rotateX = rotateX; self.rotateY = rotateY; self.rotateZ = rotateZ
-        self.perspective = perspective; self.ease = ease; self.source = source
+    static let keys: Set<String> = ["id", "start", "end", "rotateX", "rotateY", "rotateZ", "perspective", "scale", "offsetX", "offsetY", "ease", "source"]
+    public init(
+        id: String,
+        start: Double? = nil,
+        end: Double? = nil,
+        rotateX: Double? = nil,
+        rotateY: Double? = nil,
+        rotateZ: Double? = nil,
+        perspective: Double? = nil,
+        scale: Double? = nil,
+        offsetX: Double? = nil,
+        offsetY: Double? = nil,
+        ease: Ease? = nil,
+        source: Bool? = nil
+    ) {
+        self.id = id
+        self.start = start
+        self.end = end
+        self.rotateX = rotateX
+        self.rotateY = rotateY
+        self.rotateZ = rotateZ
+        self.perspective = perspective
+        self.scale = scale
+        self.offsetX = offsetX
+        self.offsetY = offsetY
+        self.ease = ease
+        self.source = source
     }
 }
 

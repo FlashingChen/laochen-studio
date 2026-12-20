@@ -14,7 +14,7 @@ PKG="$OUT/Perf.laochen"
 cp "$OUT/cursor.jsonl" "$OUT/mic.wav" "$PKG/"
 jq '.sources.mic={file:"mic.wav"} | .sources.cursor={file:"cursor.jsonl"}' "$PKG/project.json" > "$PKG/p.tmp" && mv "$PKG/p.tmp" "$PKG/project.json"
 "$L" project open "$PKG" --json >/dev/null
-echo '{"ops":[{"op":"zoom.add","start":3,"end":8,"at":[0.6,0.45],"scale":2.2,"source":true},{"op":"zoom.add","start":15,"end":22,"at":[0.3,0.6],"scale":2,"source":true},{"op":"tilt.add","time":10,"rotateX":10,"rotateY":-14,"source":true},{"op":"tilt.add","time":25,"rotateX":0,"rotateY":0,"source":true}]}' > "$OUT/e.json"
+echo '{"ops":[{"op":"zoom.add","start":3,"end":8,"at":[0.6,0.45],"scale":2.2,"source":true},{"op":"zoom.add","start":15,"end":22,"at":[0.3,0.6],"scale":2,"source":true},{"op":"tilt.add","start":10,"end":24,"rotateX":10,"rotateY":-14,"scale":0.92,"source":true}]}' > "$OUT/e.json"
 "$L" apply "$OUT/e.json" --project "$PKG" --json >/dev/null
 for codec in hevc h264; do
   echo "== $codec 1080p60, 30 s"

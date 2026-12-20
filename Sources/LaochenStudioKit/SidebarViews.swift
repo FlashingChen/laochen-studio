@@ -452,55 +452,430 @@ private struct ZoomFocusPreview: View {
 struct TiltPanel: View {
     var model: EditorModel
 
-    private var source: Double { model.sourceTimeAtPlayhead }
-    private var keyframe: TiltKeyframe? { EditorOps.nearestTilt(model.committedProject, atSource: source, tolerance: 0.08) }
-    private var pose: (x: Double, y: Double, p: Double) {
-        let s = TiltTrack(keyframes: model.project.tiltKeyframes).state(atSource: source)
-        return (s.rotateX, s.rotateY, s.perspective)
+    private var selected: TiltSegment? { model.selectedTilt }
+    private var committed: TiltSegment? {
+        guard let id = model.selectedTiltId else { return nil }
+        return model.committedProject.tiltSegments.first { $0.id == id }
+    }
+
+    private var screenAspect: Double {
+        if let s = model.project.sources.screen.size, s.count == 2, s[0] > 0, s[1] > 0 {
+            return Double(s[0]) / Double(s[1])
+        }
+        return 16.0 / 9.0
+    }
+
+    private var canvasAspect: CGFloat {
+        let ratio = (try? AspectRatio.parse(model.project.export.aspect)
+            .ratio(sourceSize: model.project.sources.screen.size)) ?? 16.0 / 9.0
+        return CGFloat(max(ratio, 0.25))
+    }
+
+    private var effectivePadding: Double {
+        let key = AspectRatio(rawValue: model.project.export.aspect)?.rawValue
+        let aspectKey = (key == "source") ? nil : key
+        return model.project.style.effectivePadding(aspect: aspectKey)
     }
 
     var body: some View {
         PanelScroll {
-            ControlGroup {
-                // Keyframe navigation only when there are keyframes to move between.
-                if !model.committedProject.tiltKeyframes.isEmpty {
-                HStack(spacing: 6) {
-                    IconButton(symbol: "chevron.left", label: "上一个关键帧", size: 28) { model.jumpTilt(forward: false) }
-                    Text(keyframeLabel)
-                        .font(.system(size: 12)).monospacedDigit().foregroundStyle(Palette.muted)
+            if let t = selected {
+                let isModified = abs(t.rotateX) > 1e-4 || abs(t.rotateY) > 1e-4 || abs(t.rotateZ) > 1e-4
+                    || abs(t.scale - 1.0) > 1e-4 || abs(t.offsetX) > 1e-4 || abs(t.offsetY) > 1e-4
+                    || abs(t.perspective - 0.5) > 1e-4
+
+                ControlGroup {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 6) {
+                            Text("3D 姿态预览").font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.ink)
+                            Spacer()
+                            Text(String(format: "%.0f°, %.0f° · %.2f×", t.rotateX, t.rotateY, t.scale))
+                                .font(.system(size: 11.5)).monospacedDigit().foregroundStyle(Palette.muted)
+                            Button {
+                                model.commit("重置 3D 姿态", EditorOps.tiltUpdate(
+                                    t.id, rotateX: 0, rotateY: 0, rotateZ: 0,
+                                    perspective: 0.5, scale: 1.0, offsetX: 0, offsetY: 0
+                                ))
+                            } label: {
+                                Image(systemName: "arrow.counterclockwise")
+                                    .font(.system(size: 11, weight: .medium))
+                                    .foregroundStyle(isModified ? Palette.tiltInk : Palette.faint)
+                                    .frame(width: 22, height: 22)
+                                    .background(Circle().fill(isModified ? Palette.tilt.opacity(0.12) : Palette.control.opacity(0.6)))
+                            }
+                            .buttonStyle(PressScale(scale: 0.94))
+                            .disabled(!isModified)
+                            .help("重置 3D 姿态")
+                            .accessibilityLabel("重置 3D 姿态")
+                        }
+
+                        TiltStagePreview(
+                            segment: t,
+                            committed: committed ?? t,
+                            canvasAspect: canvasAspect,
+                            screenAspect: screenAspect,
+                            padding: effectivePadding,
+                            onRotateChange: { rx, ry in
+                                model.dragChange(EditorOps.tiltUpdate(t.id, rotateX: rx, rotateY: ry))
+                            },
+                            onRotateEnd: { rx, ry in
+                                model.dragEnd("3D 旋转", EditorOps.tiltUpdate(t.id, rotateX: rx, rotateY: ry))
+                            },
+                            onOffsetChange: { ox, oy in
+                                model.dragChange(EditorOps.tiltUpdate(t.id, offsetX: ox, offsetY: oy))
+                            },
+                            onOffsetEnd: { ox, oy in
+                                model.dragEnd("3D 位置", EditorOps.tiltUpdate(t.id, offsetX: ox, offsetY: oy))
+                            },
+                            onResetOffset: {
+                                model.commit("居中 3D 卡片", EditorOps.tiltUpdate(t.id, offsetX: 0, offsetY: 0))
+                            }
+                        )
+                    }
+                }
+
+                ControlGroup {
+                    FieldHeader(title: "预设", value: nil)
+                    CapsuleSegmented(items: [
+                        SegItem(id: 0, title: "平面", symbol: "rectangle", accessibility: "平面"),
+                        SegItem(id: 1, title: "轻柔", symbol: "rectangle.portrait.rotate", accessibility: "轻柔倾斜"),
+                        SegItem(id: 2, title: "深邃", symbol: "perspective", accessibility: "深邃倾斜"),
+                    ], selection: presetIndex(t)) { i in
+                        switch i {
+                        case 0:
+                            model.commit("3D 倾斜", EditorOps.tiltUpdate(
+                                t.id, rotateX: 0, rotateY: 0, rotateZ: 0,
+                                perspective: 0.5, scale: 1.0, offsetX: 0, offsetY: 0
+                            ))
+                        case 1:
+                            model.commit("3D 倾斜", EditorOps.tiltUpdate(
+                                t.id, rotateX: 8, rotateY: -10, rotateZ: 0,
+                                perspective: 0.5, scale: 0.92
+                            ))
+                        default:
+                            model.commit("3D 倾斜", EditorOps.tiltUpdate(
+                                t.id, rotateX: 16, rotateY: -20, rotateZ: 0,
+                                perspective: 0.65, scale: 0.85
+                            ))
+                        }
+                    }
+
+                    OpSlider(model: model, title: "缩放", valueText: String(format: "%.2f×", t.scale),
+                             value: t.scale, range: 0.5...2.5, step: 0.05,
+                             label: "3D 缩放", commitLabel: "3D 缩放") {
+                        EditorOps.tiltUpdate(t.id, scale: $0)
+                    }
+                    OpSlider(model: model, title: "X 轴旋转", valueText: String(format: "%.0f°", t.rotateX),
+                             value: t.rotateX, range: -30...30, step: 1,
+                             label: "X 轴旋转", commitLabel: "3D 倾斜") {
+                        EditorOps.tiltUpdate(t.id, rotateX: $0)
+                    }
+                    OpSlider(model: model, title: "Y 轴旋转", valueText: String(format: "%.0f°", t.rotateY),
+                             value: t.rotateY, range: -30...30, step: 1,
+                             label: "Y 轴旋转", commitLabel: "3D 倾斜") {
+                        EditorOps.tiltUpdate(t.id, rotateY: $0)
+                    }
+                    OpSlider(model: model, title: "Z 轴旋转", valueText: String(format: "%.0f°", t.rotateZ),
+                             value: t.rotateZ, range: -30...30, step: 1,
+                             label: "Z 轴旋转", commitLabel: "3D 倾斜") {
+                        EditorOps.tiltUpdate(t.id, rotateZ: $0)
+                    }
+                    OpSlider(model: model, title: "透视", valueText: String(format: "%.2f", t.perspective),
+                             value: t.perspective, range: 0...1, step: 0.05,
+                             label: "透视", commitLabel: "3D 倾斜") {
+                        EditorOps.tiltUpdate(t.id, perspective: $0)
+                    }
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        FieldHeader(title: "缓动", value: easeName(t.ease))
+                        CapsuleSegmented(items: [
+                            SegItem(id: Ease.inOut, title: "柔和", symbol: "scribble.variable", accessibility: "柔和缓动"),
+                            SegItem(id: Ease.out, title: "利落", symbol: "bolt", accessibility: "利落缓动"),
+                            SegItem(id: Ease.linear, title: "线性", symbol: "line.diagonal", accessibility: "线性缓动"),
+                        ], selection: t.ease) { e in
+                            model.commit("3D 倾斜", EditorOps.tiltUpdate(t.id, ease: e))
+                        }
+                    }
+
+                    Button {
+                        model.removeTilt(t.id)
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "trash").font(.system(size: 12))
+                            Text("删除 3D 片段").font(.system(size: 12.5, weight: .medium))
+                        }
+                        .foregroundStyle(Palette.record)
                         .frame(maxWidth: .infinity).frame(height: 28)
-                    IconButton(symbol: "chevron.right", label: "下一个关键帧", size: 28) { model.jumpTilt(forward: true) }
-                    IconButton(symbol: "trash", label: "删除关键帧", size: 28, enabled: keyframe != nil) { model.removeTiltAtPlayhead() }
+                        .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).fill(Palette.record.opacity(0.08)))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(PressScale(scale: 0.97))
+                    .accessibilityLabel("删除 3D 片段")
                 }
-                }
-                FieldHeader(title: "预设", value: nil)
-                CapsuleSegmented(items: [
-                    SegItem(id: 0, title: "平面", symbol: "rectangle", accessibility: "平面"),
-                    SegItem(id: 1, title: "轻柔", symbol: "rectangle.portrait.rotate", accessibility: "轻柔倾斜"),
-                    SegItem(id: 2, title: "深邃", symbol: "perspective", accessibility: "深邃倾斜"),
-                ], selection: presetIndex) { i in
-                    let p = [(0.0, 0.0), (8.0, -10.0), (16.0, -20.0)][i]
-                    model.commit("倾斜", EditorOps.tilt(model.committedProject, atSource: source, rotateX: p.0, rotateY: p.1))
-                }
-                OpSlider(model: model, title: "X 轴旋转", valueText: String(format: "%.0f°", pose.x), value: pose.x, range: -30...30, step: 1,
-                         label: "X 轴旋转", commitLabel: "倾斜") { EditorOps.tilt(model.committedProject, atSource: source, rotateX: $0) }
-                OpSlider(model: model, title: "Y 轴旋转", valueText: String(format: "%.0f°", pose.y), value: pose.y, range: -30...30, step: 1,
-                         label: "Y 轴旋转", commitLabel: "倾斜") { EditorOps.tilt(model.committedProject, atSource: source, rotateY: $0) }
-                OpSlider(model: model, title: "透视", valueText: String(format: "%.2f", pose.p), value: pose.p, range: 0...1, step: 0.05,
-                         label: "透视", commitLabel: "倾斜") { EditorOps.tilt(model.committedProject, atSource: source, perspective: $0) }
             }
         }
     }
 
-    private var keyframeLabel: String {
-        let all = model.committedProject.tiltKeyframes.sorted { $0.time < $1.time }
-        guard let k = keyframe, let i = all.firstIndex(where: { $0.id == k.id }) else { return all.isEmpty ? "—" : "– / \(all.count)" }
-        return "\(i + 1) / \(all.count)"
+    private func presetIndex(_ t: TiltSegment) -> Int? {
+        if abs(t.rotateX) < 0.5 && abs(t.rotateY) < 0.5 && abs(t.rotateZ) < 0.5
+            && abs(t.scale - 1.0) < 0.02 && abs(t.offsetX) < 0.01 && abs(t.offsetY) < 0.01 { return 0 }
+        if abs(t.rotateX - 8) < 0.5 && abs(t.rotateY - (-10)) < 0.5 && abs(t.scale - 0.92) < 0.02 { return 1 }
+        if abs(t.rotateX - 16) < 0.5 && abs(t.rotateY - (-20)) < 0.5 && abs(t.scale - 0.85) < 0.02 { return 2 }
+        return nil
     }
 
-    private var presetIndex: Int? {
-        let presets = [(0.0, 0.0), (8.0, -10.0), (16.0, -20.0)]
-        return presets.firstIndex { abs($0.0 - pose.x) < 0.5 && abs($0.1 - pose.y) < 0.5 }
+    private func easeName(_ e: Ease) -> String {
+        switch e { case .inOut: "柔和"; case .out: "利落"; case .linear: "线性"; case .in: "渐入" }
+    }
+}
+
+/// Interactive 3D perspective thumbnail card: drag on the card to rotate X/Y, drag the bottom handle to move X/Y.
+private struct TiltStagePreview: View {
+    var segment: TiltSegment
+    var committed: TiltSegment
+    var canvasAspect: CGFloat
+    var screenAspect: Double
+    var padding: Double
+    var onRotateChange: (Double, Double) -> Void
+    var onRotateEnd: (Double, Double) -> Void
+    var onOffsetChange: (Double, Double) -> Void
+    var onOffsetEnd: (Double, Double) -> Void
+    var onResetOffset: () -> Void
+
+    @State private var orbitStart: (x: Double, y: Double)?
+    @State private var offsetStart: (x: Double, y: Double)?
+    @State private var draggingMode: DragMode?
+
+    private enum DragMode { case rotate, position }
+
+    var body: some View {
+        GeometryReader { g in
+            let boxW = max(g.size.width, 1)
+            let boxH = max(g.size.height, 1)
+            let miniCanvas = CanvasSize(width: max(Int(boxW.rounded()), 2), height: max(Int(boxH.rounded()), 2))
+            let cardSize = CardLayout.cardSize(canvas: miniCanvas, padding: padding, sourceAspect: screenAspect)
+            let tiltState = TiltState(
+                rotateX: segment.rotateX, rotateY: segment.rotateY, rotateZ: segment.rotateZ,
+                perspective: segment.perspective, scale: segment.scale,
+                offsetX: segment.offsetX, offsetY: segment.offsetY
+            )
+            let half = cardSize / 2
+            let corners = [Vec2(-half.x, -half.y), Vec2(half.x, -half.y), Vec2(half.x, half.y), Vec2(-half.x, half.y)]
+            let baseCenter = Vec2(Double(boxW) / 2, Double(boxH) / 2)
+            let shift = Vec2(segment.offsetX * Double(boxW), segment.offsetY * Double(boxH))
+            let cardCenter = baseCenter + shift
+
+            let projected: [CGPoint] = corners.map { c in
+                let q = TiltTrack.project(c, tilt: tiltState, cardWidth: cardSize.x) ?? c
+                let pt = cardCenter + q * segment.scale
+                return CGPoint(x: pt.x, y: pt.y)
+            }
+            let shadowOffset = Vec2(0, 6 * segment.scale)
+            let shadowPts: [CGPoint] = corners.map { c in
+                let q = TiltTrack.project(c, tilt: tiltState, cardWidth: cardSize.x) ?? c
+                let pt = cardCenter + q * segment.scale + shadowOffset
+                return CGPoint(x: pt.x, y: pt.y)
+            }
+            // Bottom-center handle anchor follows the projected card's bottom edge, clamped inside the preview box.
+            let bottomMid = CGPoint(
+                x: (projected[2].x + projected[3].x) / 2,
+                y: (projected[2].y + projected[3].y) / 2
+            )
+            let handlePos = CGPoint(
+                x: min(max(bottomMid.x, 18), boxW - 18),
+                y: min(max(bottomMid.y + 12, 18), boxH - 14)
+            )
+
+            ZStack(alignment: .topLeading) {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Palette.lane)
+
+                // Subtle 4x4 alignment grid
+                Path { path in
+                    for i in 1..<4 {
+                        let gx = boxW * CGFloat(i) / 4
+                        let gy = boxH * CGFloat(i) / 4
+                        path.move(to: CGPoint(x: gx, y: 0))
+                        path.addLine(to: CGPoint(x: gx, y: boxH))
+                        path.move(to: CGPoint(x: 0, y: gy))
+                        path.addLine(to: CGPoint(x: boxW, y: gy))
+                    }
+                }
+                .stroke(Color.black.opacity(0.055), lineWidth: 0.75)
+
+                // Canvas center cross mark
+                Path { path in
+                    let arm: CGFloat = 5
+                    path.move(to: CGPoint(x: boxW / 2 - arm, y: boxH / 2))
+                    path.addLine(to: CGPoint(x: boxW / 2 + arm, y: boxH / 2))
+                    path.move(to: CGPoint(x: boxW / 2, y: boxH / 2 - arm))
+                    path.addLine(to: CGPoint(x: boxW / 2, y: boxH / 2 + arm))
+                }
+                .stroke(Color.black.opacity(0.16), lineWidth: 1)
+
+                // Projected drop shadow
+                quadPath(shadowPts)
+                    .fill(Color.black.opacity(0.12))
+                    .blur(radius: 4)
+
+                // Projected 3D card surface
+                quadPath(projected)
+                    .fill(
+                        LinearGradient(
+                            colors: [Color.white, Color(hex: 0xEEF6F6)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                    .overlay(
+                        quadPath(projected)
+                            .fill(Palette.tilt.opacity(draggingMode == .rotate ? 0.14 : 0.08))
+                    )
+                    .overlay(
+                        quadPath(projected)
+                            .stroke(Palette.tilt, style: StrokeStyle(lineWidth: 1.5, lineJoin: .round))
+                    )
+
+                // Subtle mock content lines projected inside the card so 3D perspective reads immediately
+                projectedInnerBar(cardSize: cardSize, tilt: tiltState, center: cardCenter, scale: segment.scale)
+                    .fill(Palette.tilt.opacity(0.24))
+
+                // Card center dot
+                Circle()
+                    .fill(Palette.tilt)
+                    .frame(width: 5, height: 5)
+                    .position(x: cardCenter.x, y: cardCenter.y)
+
+                // Subtle hint pill while idle
+                if draggingMode == nil {
+                    Text("拖动旋转 3D")
+                        .font(.system(size: 9.5, weight: .medium))
+                        .foregroundStyle(Palette.tiltInk.opacity(0.85))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(Color.white.opacity(0.82)))
+                        .position(x: cardCenter.x, y: max(14, min(cardCenter.y - 16, boxH - 28)))
+                        .allowsHitTesting(false)
+                }
+
+                // Dedicated position handle at the bottom edge of the projected card
+                ZStack {
+                    Capsule()
+                        .fill(draggingMode == .position ? Palette.tilt : Color.white)
+                        .frame(width: 30, height: 18)
+                        .overlay(
+                            Capsule().strokeBorder(Palette.tilt, lineWidth: 1.25)
+                        )
+                        .shadow(color: Color.black.opacity(0.16), radius: 2, y: 1)
+                    Image(systemName: "arrow.up.and.down.and.arrow.left.and.right")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(draggingMode == .position ? Color.white : Palette.tiltInk)
+                }
+                .frame(width: 36, height: 26)
+                .contentShape(Rectangle())
+                .position(handlePos)
+                .onTapGesture(count: 2) { onResetOffset() }
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { v in
+                            if offsetStart == nil {
+                                offsetStart = (committed.offsetX, committed.offsetY)
+                                draggingMode = .position
+                            }
+                            let next = clampedOffset(
+                                x: offsetStart!.x + Double(v.translation.width / boxW),
+                                y: offsetStart!.y + Double(v.translation.height / boxH)
+                            )
+                            onOffsetChange(next.x, next.y)
+                        }
+                        .onEnded { v in
+                            let base = offsetStart ?? (committed.offsetX, committed.offsetY)
+                            let next = clampedOffset(
+                                x: base.x + Double(v.translation.width / boxW),
+                                y: base.y + Double(v.translation.height / boxH)
+                            )
+                            offsetStart = nil
+                            draggingMode = nil
+                            onOffsetEnd(next.x, next.y)
+                        }
+                )
+                .help("拖动调整卡片位置（双击居中）")
+                .accessibilityLabel("3D 卡片位置手柄")
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(Palette.hairline, lineWidth: 1)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .gesture(
+                DragGesture(minimumDistance: 1)
+                    .onChanged { v in
+                        if orbitStart == nil {
+                            orbitStart = (committed.rotateX, committed.rotateY)
+                            draggingMode = .rotate
+                        }
+                        let next = clampedRotation(
+                            x: orbitStart!.x - Double(v.translation.height / boxH) * 60,
+                            y: orbitStart!.y + Double(v.translation.width / boxW) * 60
+                        )
+                        onRotateChange(next.x, next.y)
+                    }
+                    .onEnded { v in
+                        let base = orbitStart ?? (committed.rotateX, committed.rotateY)
+                        let next = clampedRotation(
+                            x: base.x - Double(v.translation.height / boxH) * 60,
+                            y: base.y + Double(v.translation.width / boxW) * 60
+                        )
+                        orbitStart = nil
+                        draggingMode = nil
+                        onRotateEnd(next.x, next.y)
+                    }
+            )
+        }
+        .aspectRatio(canvasAspect, contentMode: .fit)
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("3D 姿态预览卡片")
+    }
+
+    private func quadPath(_ pts: [CGPoint]) -> Path {
+        Path { p in
+            guard pts.count == 4 else { return }
+            p.move(to: pts[0])
+            p.addLine(to: pts[1])
+            p.addLine(to: pts[2])
+            p.addLine(to: pts[3])
+            p.closeSubpath()
+        }
+    }
+
+    private func projectedInnerBar(cardSize: Vec2, tilt: TiltState, center: Vec2, scale: Double) -> Path {
+        let half = cardSize / 2
+        let barCorners = [
+            Vec2(-half.x * 0.72, -half.y * 0.65),
+            Vec2(half.x * 0.72, -half.y * 0.65),
+            Vec2(half.x * 0.72, -half.y * 0.45),
+            Vec2(-half.x * 0.72, -half.y * 0.45),
+        ]
+        let pts = barCorners.map { c -> CGPoint in
+            let q = TiltTrack.project(c, tilt: tilt, cardWidth: cardSize.x) ?? c
+            let pt = center + q * scale
+            return CGPoint(x: pt.x, y: pt.y)
+        }
+        return quadPath(pts)
+    }
+
+    private func clampedRotation(x: Double, y: Double) -> (x: Double, y: Double) {
+        let rx = min(max(x, -30), 30).rounded()
+        let ry = min(max(y, -30), 30).rounded()
+        return (rx, ry)
+    }
+
+    private func clampedOffset(x: Double, y: Double) -> (x: Double, y: Double) {
+        let ox = (min(max(x, -0.5), 0.5) * 1000).rounded() / 1000
+        let oy = (min(max(y, -0.5), 0.5) * 1000).rounded() / 1000
+        return (ox, oy)
     }
 }
 

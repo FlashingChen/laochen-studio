@@ -10,7 +10,7 @@ public struct ProjectInfo: Codable, Equatable, Sendable {
     public var screenFps: Double?
     public var clips: Int
     public var zoomSegments: Int
-    public var tiltKeyframes: Int
+    public var tiltSegments: Int
     public var cameraSegments: Int
     /// The camera recording, nil when the project has none.
     public var camera: CameraSource?
@@ -33,7 +33,7 @@ public struct ProjectInfo: Codable, Equatable, Sendable {
         screenFps = p.sources.screen.fps
         clips = p.timeline.clips.count
         zoomSegments = p.zoomSegments.count
-        tiltKeyframes = p.tiltKeyframes.count
+        tiltSegments = p.tiltSegments.count
         cameraSegments = p.camera.segments.count
         camera = p.sources.camera
         tracks = package.tracks(for: p)

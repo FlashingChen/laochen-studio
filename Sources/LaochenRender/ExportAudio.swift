@@ -35,33 +35,137 @@ final class ExportAudio: @unchecked Sendable {
         var skippedFast = false
         let scale: CMTimeScale = 600_000
 
-        let candidates: [(FileSource?, AudioTrackSettings)] = [(project.sources.mic, project.audio.mic), (project.sources.system, project.audio.system)]
-        for (source, settings) in candidates {
-            guard let file = source?.file, !settings.muted else { continue }
-            let url = packageURL.appendingPathComponent(file)
-            guard FileManager.default.fileExists(atPath: url.path) else { continue }
-            let asset = AVURLAsset(url: url)
-            guard let sourceTrack = try? await asset.loadTracks(withMediaType: .audio).first,
-                  let comp = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else { continue }
-            let assetDuration = (try? await asset.load(.duration).seconds) ?? 0
+        let candidates: [(TrackKind, FileSource?, AudioTrackSettings)] = [
+            (.mic, project.sources.mic, project.audio.mic),
+            (.system, project.sources.system, project.audio.system),
+        ]
+        for (trackKind, baseSource, settings) in candidates {
+            guard !settings.muted else { continue }
+            let overrides = project.trackOverrides[trackKind]
+            guard baseSource != nil || !overrides.isEmpty else { continue }
+
+            // Break each timeline span at override boundaries so every sub-span maps to a single audio source.
+            struct SubSpan {
+                var timelineStart: Double
+                var timelineEnd: Double
+                var sourceStart: Double
+                var sourceEnd: Double
+                var clipSpeed: Double
+                var override: TrackOverride?
+            }
+            var subSpans: [SubSpan] = []
             for span in spans {
-                let at = CMTime(seconds: span.timelineStart - range.lowerBound, preferredTimescale: scale)
-                let timelineLength = CMTime(seconds: span.timelineEnd - span.timelineStart, preferredTimescale: scale)
-                let srcStart = span.sourceStart, srcEnd = min(span.sourceEnd, assetDuration)
-                if span.speed > maxStretchSpeed + 1e-9 || srcEnd - srcStart <= 0.001 {
-                    if span.speed > maxStretchSpeed + 1e-9 { skippedFast = true }
-                    comp.insertEmptyTimeRange(CMTimeRange(start: at, duration: timelineLength))
-                    continue
+                var breaks: [Double] = [span.sourceStart, span.sourceEnd]
+                for ov in overrides {
+                    if ov.start > span.sourceStart + 1e-6 && ov.start < span.sourceEnd - 1e-6 { breaks.append(ov.start) }
+                    if ov.end > span.sourceStart + 1e-6 && ov.end < span.sourceEnd - 1e-6 { breaks.append(ov.end) }
                 }
-                let srcRange = CMTimeRange(start: CMTime(seconds: srcStart, preferredTimescale: scale),
-                                           duration: CMTime(seconds: srcEnd - srcStart, preferredTimescale: scale))
-                do { try comp.insertTimeRange(srcRange, of: sourceTrack, at: at) } catch {
-                    throw LaochenError(.exportFailed, "Cannot place \(file) on the timeline: \(error.localizedDescription)")
+                breaks.sort()
+                for (a, b) in zip(breaks, breaks.dropFirst()) where b - a > 1e-6 {
+                    let mid = (a + b) * 0.5
+                    let ov = overrides.first { mid >= $0.start - 1e-9 && mid < $0.end - 1e-9 }
+                    let tlStart = span.timelineStart + (a - span.sourceStart) / span.speed
+                    let tlEnd = span.timelineStart + (b - span.sourceStart) / span.speed
+                    subSpans.append(SubSpan(timelineStart: tlStart, timelineEnd: tlEnd, sourceStart: a, sourceEnd: b,
+                                            clipSpeed: span.speed, override: ov))
                 }
-                if abs(span.speed - 1) > 1e-9 {
-                    comp.scaleTimeRange(CMTimeRange(start: at, duration: srcRange.duration),
-                                        toDuration: CMTime(seconds: (srcEnd - srcStart) / span.speed, preferredTimescale: scale))
+            }
+
+            guard let comp = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else { continue }
+            var loadedAssets: [String: (asset: AVURLAsset, track: AVAssetTrack, duration: Double)] = [:]
+            func loadAudioTrack(file: String) async -> (asset: AVURLAsset, track: AVAssetTrack, duration: Double)? {
+                if let cached = loadedAssets[file] { return cached }
+                let url = packageURL.appendingPathComponent(file)
+                guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+                let asset = AVURLAsset(url: url)
+                guard let track = try? await asset.loadTracks(withMediaType: .audio).first else { return nil }
+                let dur = (try? await asset.load(.duration).seconds) ?? 0
+                let entry = (asset, track, dur)
+                loadedAssets[file] = entry
+                return entry
+            }
+
+            var placedAny = false
+            for sub in subSpans {
+                let at = CMTime(seconds: sub.timelineStart - range.lowerBound, preferredTimescale: scale)
+                let timelineLen = sub.timelineEnd - sub.timelineStart
+                let timelineDuration = CMTime(seconds: timelineLen, preferredTimescale: scale)
+
+                if let ov = sub.override, let assetMeta = project.mediaAsset(id: ov.assetId) {
+                    let effectiveSpeed = sub.clipSpeed * ov.effectiveSpeed
+                    if effectiveSpeed > maxStretchSpeed + 1e-9 {
+                        skippedFast = true
+                        comp.insertEmptyTimeRange(CMTimeRange(start: at, duration: timelineDuration))
+                        continue
+                    }
+                    guard let entry = await loadAudioTrack(file: assetMeta.file) else {
+                        comp.insertEmptyTimeRange(CMTimeRange(start: at, duration: timelineDuration))
+                        continue
+                    }
+                    let mappedStart = ov.assetTime(atSourceTime: sub.sourceStart)
+                    let mappedEnd = ov.assetTime(atSourceTime: sub.sourceEnd)
+                    let aStart: Double
+                    let aEnd: Double
+                    let subSlotDur = sub.sourceEnd - sub.sourceStart
+                    switch (mappedStart, mappedEnd) {
+                    case (.sample(let s, _, false), .sample(let e, _, false)):
+                        aStart = s
+                        aEnd = min(e, entry.duration)
+                    case (.sample(let s, _, false), .sample(let e, _, true)):
+                        aStart = s
+                        aEnd = min(e, entry.duration)
+                    case (.sample(let s, _, false), .ended):
+                        aStart = s
+                        aEnd = min(ov.sourceEnd, entry.duration)
+                    default:
+                        comp.insertEmptyTimeRange(CMTimeRange(start: at, duration: timelineDuration))
+                        continue
+                    }
+                    let audioLen = aEnd - aStart
+                    guard audioLen > 0.001 else {
+                        comp.insertEmptyTimeRange(CMTimeRange(start: at, duration: timelineDuration))
+                        continue
+                    }
+                    let srcRange = CMTimeRange(start: CMTime(seconds: aStart, preferredTimescale: scale),
+                                               duration: CMTime(seconds: audioLen, preferredTimescale: scale))
+                    do { try comp.insertTimeRange(srcRange, of: entry.track, at: at) } catch {
+                        throw LaochenError(.exportFailed, "Cannot place \(assetMeta.file) on the timeline: \(error.localizedDescription)")
+                    }
+                    placedAny = true
+                    let targetAudioTL = (ov.fit == .speed) ? timelineLen : min(timelineLen, audioLen / max(sub.clipSpeed, 1e-9))
+                    if abs(targetAudioTL - audioLen) > 1e-4 {
+                        comp.scaleTimeRange(CMTimeRange(start: at, duration: srcRange.duration),
+                                            toDuration: CMTime(seconds: targetAudioTL, preferredTimescale: scale))
+                    }
+                    if targetAudioTL < timelineLen - 0.001 && subSlotDur > 0 {
+                        let tailAt = CMTime(seconds: (sub.timelineStart - range.lowerBound) + targetAudioTL, preferredTimescale: scale)
+                        let tailDur = CMTime(seconds: timelineLen - targetAudioTL, preferredTimescale: scale)
+                        comp.insertEmptyTimeRange(CMTimeRange(start: tailAt, duration: tailDur))
+                    }
+                } else if let file = baseSource?.file, let entry = await loadAudioTrack(file: file) {
+                    let srcStart = sub.sourceStart, srcEnd = min(sub.sourceEnd, entry.duration)
+                    if sub.clipSpeed > maxStretchSpeed + 1e-9 || srcEnd - srcStart <= 0.001 {
+                        if sub.clipSpeed > maxStretchSpeed + 1e-9 { skippedFast = true }
+                        comp.insertEmptyTimeRange(CMTimeRange(start: at, duration: timelineDuration))
+                        continue
+                    }
+                    let srcRange = CMTimeRange(start: CMTime(seconds: srcStart, preferredTimescale: scale),
+                                               duration: CMTime(seconds: srcEnd - srcStart, preferredTimescale: scale))
+                    do { try comp.insertTimeRange(srcRange, of: entry.track, at: at) } catch {
+                        throw LaochenError(.exportFailed, "Cannot place \(file) on the timeline: \(error.localizedDescription)")
+                    }
+                    placedAny = true
+                    if abs(sub.clipSpeed - 1) > 1e-9 {
+                        comp.scaleTimeRange(CMTimeRange(start: at, duration: srcRange.duration),
+                                            toDuration: CMTime(seconds: (srcEnd - srcStart) / sub.clipSpeed, preferredTimescale: scale))
+                    }
+                } else {
+                    comp.insertEmptyTimeRange(CMTimeRange(start: at, duration: timelineDuration))
                 }
+            }
+            if !placedAny {
+                composition.removeTrack(comp)
+                continue
             }
             let p = AVMutableAudioMixInputParameters(track: comp)
             p.setVolume(Float(pow(10.0, settings.gain / 20.0)), at: .zero)

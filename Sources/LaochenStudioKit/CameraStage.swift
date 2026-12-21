@@ -49,12 +49,13 @@ struct CameraStage {
 
     /// Nil when the project has no camera.
     init?(stage: StageLayout, project: Project) {
-        guard let source = project.sources.camera else { return nil }
+        guard project.hasCamera else { return nil }
         self.stage = stage
         overlay = CameraOverlay(settings: project.camera, timeMap: project.timeMap)
         key = CameraOverlay.aspectKey(for: stage.canvas)
         layout = project.camera.layouts[key]
-        if let s = source.size, s.count == 2, s[0] > 0, s[1] > 0 { cameraAspect = Double(s[0]) / Double(s[1]) } else { cameraAspect = 4.0 / 3.0 }
+        let camSize = project.sources.camera?.size ?? project.trackOverrides.camera.compactMap { project.mediaAsset(id: $0.assetId)?.size }.first
+        if let s = camSize, s.count == 2, s[0] > 0, s[1] > 0 { cameraAspect = Double(s[0]) / Double(s[1]) } else { cameraAspect = 4.0 / 3.0 }
         mirror = project.camera.mirror
         roundness = project.camera.roundness
         cardRadius = project.style.cornerRadius * stage.canvas.styleUnit

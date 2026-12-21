@@ -166,6 +166,16 @@ struct TimelineScene: Equatable {
         var start: Double, end: Double
         var sourceStart: Double, sourceEnd: Double
     }
+    /// Visual badge for a replaced track interval on the timeline.
+    struct OverrideBadge: Equatable {
+        var id: String
+        var track: TrackKind
+        var label: String
+        var fit: FitMode
+        var pieces: [ClosedRange<Double>]
+        var start: Double { pieces.first?.lowerBound ?? 0 }
+        var end: Double { pieces.last?.upperBound ?? 0 }
+    }
 
     var duration: Double
     var clips: [ClipItem]
@@ -177,9 +187,11 @@ struct TimelineScene: Equatable {
     var clicks: [Double]
     var keys: [Double]
     var idle: [IdleItem] = []
-    /// The camera lane: only when the project has a camera source (the lane is absent otherwise).
+    /// The camera lane: only when the project has a camera source or camera override (the lane is absent otherwise).
     var hasCamera = false
     var cameras: [CameraItem] = []
+    /// Replaced intervals on the screen track (drawn as subtle source badges on clips).
+    var screenOverrides: [OverrideBadge] = []
     /// Which auxiliary lanes (3D tilt, mask, camera) are currently expanded. Empty by default (all 3 collapsed).
     var visibleAuxTracks: Set<AuxiliaryTrack> = []
 
@@ -267,13 +279,20 @@ struct TimelineScene: Equatable {
                 return IdleItem(start: a, end: b, sourceStart: r.sourceStart, sourceEnd: r.sourceEnd)
             }
         }
-        let cameras: [CameraItem] = p.sources.camera == nil ? [] : p.camera.segments.sorted { $0.start < $1.start }.compactMap { c in
+        let cameras: [CameraItem] = !p.hasCamera ? [] : p.camera.segments.sorted { $0.start < $1.start }.compactMap { c in
             let spans = map.spans(forSource: c.start, c.end)
             guard !spans.isEmpty else { return nil }
             return CameraItem(id: c.id, pieces: spans.map { $0.timelineStart...$0.timelineEnd }, mode: c.mode)
         }
+        let screenOverrides: [OverrideBadge] = p.trackOverrides.screen.sorted { $0.start < $1.start }.compactMap { ov in
+            let spans = map.spans(forSource: ov.start, ov.end)
+            guard !spans.isEmpty else { return nil }
+            let name = p.mediaAsset(id: ov.assetId)?.displayName ?? ov.assetId
+            return OverrideBadge(id: ov.id, track: .screen, label: name, fit: ov.fit,
+                                 pieces: spans.map { $0.timelineStart...$0.timelineEnd })
+        }
         return TimelineScene(duration: map.duration, clips: clips, cuts: cuts, zooms: zooms, tilts: tilts, masks: rawMasks, clicks: clicks, keys: keys,
-                             idle: idle, hasCamera: p.sources.camera != nil, cameras: cameras, visibleAuxTracks: visibleAuxTracks)
+                             idle: idle, hasCamera: p.hasCamera, cameras: cameras, screenOverrides: screenOverrides, visibleAuxTracks: visibleAuxTracks)
     }
 
     // MARK: Hit testing

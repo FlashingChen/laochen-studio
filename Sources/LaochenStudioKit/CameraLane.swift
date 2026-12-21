@@ -23,7 +23,7 @@ enum CameraLane {
 
     /// A new segment over a timeline range, cut down to the free source stretch it starts in. Nil without room.
     static func addOps(project p: Project, slot: ClosedRange<Double>, mode: CameraMode = .full) -> [EditOp]? {
-        guard p.sources.camera != nil,
+        guard p.hasCamera,
               let a = p.timeMap.source(forTimeline: min(max(slot.lowerBound, 0), p.timelineDuration), edge: .start),
               let b = p.timeMap.source(forTimeline: min(max(slot.upperBound, 0), p.timelineDuration), edge: .end),
               let free = freeStretch(p, aroundSource: a.source) else { return nil }
@@ -74,7 +74,7 @@ enum CameraLane {
     /// What a double-click on the webcam does at the playhead: leave the full segment there, make a hidden one full,
     /// or add a full segment from `slot` (the free stretch of the lane at the playhead). Nil when nothing fits.
     static func toggleFullOps(project p: Project, atTimeline t: Double, slot: ClosedRange<Double>?) -> [EditOp]? {
-        guard p.sources.camera != nil else { return nil }
+        guard p.hasCamera else { return nil }
         if let c = segment(p, atTimeline: t) {
             if c.mode == .full { return [.cameraRemove(CameraRemoveOp(id: c.id))] }
             return [.cameraUpdate(CameraUpdateOp(id: c.id, mode: .full))]

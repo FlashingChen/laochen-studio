@@ -41,10 +41,13 @@ public enum ErrorCode: String, Codable, Sendable, CaseIterable {
     case tiltNotFound = "tilt_not_found"
     case cameraNotFound = "camera_not_found"
     case maskNotFound = "mask_not_found"
+    case assetNotFound = "asset_not_found"
+    case overrideNotFound = "override_not_found"
     case duplicateId = "duplicate_id"
     case zoomOverlap = "zoom_overlap"
     case tiltOverlap = "tilt_overlap"
     case cameraOverlap = "camera_overlap"
+    case overrideOverlap = "override_overlap"
     // Values
     case invalidValue = "invalid_value"
     case invalidOp = "invalid_op"

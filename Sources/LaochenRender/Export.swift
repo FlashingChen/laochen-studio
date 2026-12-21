@@ -253,11 +253,9 @@ private final class Unchecked<T>: @unchecked Sendable {
 }
 
 public enum Exporter {
-    /// Loads the cursor track of a project package, if it has one.
+    /// Loads the effective cursor track of a project package (base spliced with any screen replacement overrides).
     public static func loadCursor(project: Project, packageURL: URL) -> CursorTrack? {
-        guard let file = project.sources.cursor?.file,
-              let data = try? Data(contentsOf: packageURL.appendingPathComponent(file)) else { return nil }
-        return CursorTrack.parse(data)
+        ProjectPackage(url: packageURL).loadEffectiveCursorTrack(for: project)
     }
 
     /// Frame times of an export: constant fps from the range start. Pure, so tests can check it.

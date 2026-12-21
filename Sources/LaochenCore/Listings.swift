@@ -189,3 +189,79 @@ extension Project {
         }
     }
 }
+
+// MARK: - Replaceable tracks listing
+
+public struct TrackOverrideListing: Codable, Equatable, Sendable {
+    public var id: String
+    public var track: TrackKind
+    public var assetId: String
+    public var displayName: String
+    public var file: String
+    public var hasCursor: Bool
+    public var start: Double
+    public var end: Double
+    public var timelineStart: Double?
+    public var timelineEnd: Double?
+    public var sourceStart: Double
+    public var sourceEnd: Double
+    public var fit: FitMode
+    public var effectiveSpeed: Double
+}
+
+public struct TrackSlotInfo: Codable, Equatable, Sendable {
+    public var track: TrackKind
+    public var originalFile: String?
+    public var hasOriginal: Bool
+    public var overrides: [TrackOverrideListing]
+}
+
+public struct TrackListResult: Codable, Equatable, Sendable {
+    public var tracks: [TrackSlotInfo]
+    public var mediaAssets: [MediaAsset]
+}
+
+extension Project {
+    public func trackOverrideListings(for kind: TrackKind) -> [TrackOverrideListing] {
+        let map = timeMap
+        return trackOverrides[kind].sorted { $0.start < $1.start }.map { ov in
+            let asset = mediaAsset(id: ov.assetId)
+            let spans = map.spans(forSource: ov.start, ov.end)
+            return TrackOverrideListing(
+                id: ov.id,
+                track: ov.track,
+                assetId: ov.assetId,
+                displayName: asset?.displayName ?? ov.assetId,
+                file: asset?.file ?? "",
+                hasCursor: asset?.cursorFile != nil,
+                start: ov.start,
+                end: ov.end,
+                timelineStart: spans.first?.timelineStart,
+                timelineEnd: spans.last?.timelineEnd,
+                sourceStart: ov.sourceStart,
+                sourceEnd: ov.sourceEnd,
+                fit: ov.fit,
+                effectiveSpeed: ov.effectiveSpeed
+            )
+        }
+    }
+
+    public func trackList(filter: TrackKind? = nil) -> TrackListResult {
+        let kinds: [TrackKind] = filter.map { [$0] } ?? TrackKind.allCases
+        let slots = kinds.map { kind -> TrackSlotInfo in
+            let original: String? = switch kind {
+            case .screen: sources.screen.file
+            case .camera: sources.camera?.file
+            case .mic: sources.mic?.file
+            case .system: sources.system?.file
+            }
+            return TrackSlotInfo(
+                track: kind,
+                originalFile: original,
+                hasOriginal: original != nil,
+                overrides: trackOverrideListings(for: kind)
+            )
+        }
+        return TrackListResult(tracks: slots, mediaAssets: mediaAssets)
+    }
+}

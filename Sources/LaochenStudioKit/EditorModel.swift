@@ -88,6 +88,8 @@ final class EditorModel {
 
     private(set) var scene: TimelineScene
     private(set) var cursorTrack: CursorTrack?
+    @ObservationIgnored private var lastScreenOverrides: [TrackOverride] = []
+    @ObservationIgnored private var lastMediaAssets: [MediaAsset] = []
     private(set) var micPeaks: WaveformPeaks?
     private(set) var systemPeaks: WaveformPeaks?
     private(set) var checkpoints: [CheckpointInfo] = []
@@ -115,7 +117,14 @@ final class EditorModel {
         didSet { if skimTime != oldValue { preview.redraw() } }
     }
 
-    private struct AudioKey: Equatable { var timeline: Timeline; var audio: AudioSettings; var mic: String?; var system: String? }
+    private struct AudioKey: Equatable {
+        var timeline: Timeline
+        var audio: AudioSettings
+        var mic: String?
+        var system: String?
+        var micOverrides: [TrackOverride]
+        var systemOverrides: [TrackOverride]
+    }
 
     var project: Project { session.displayProject }
 
@@ -169,7 +178,7 @@ final class EditorModel {
         self.session = session
         self.host = host
         self.agent = AgentPanelModel(session: session)
-        let track = try? session.package.loadCursorTrack(for: session.project)
+        let track = session.package.loadEffectiveCursorTrack(for: session.project)
         cursorTrack = track
         visibleAuxTracks = Self.defaultVisibleAuxTracks(for: session.displayProject)
         scene = TimelineScene.build(project: session.displayProject, track: track)
@@ -238,6 +247,11 @@ final class EditorModel {
 
     private func projectChanged() {
         let p = session.displayProject
+        if lastScreenOverrides != p.trackOverrides.screen || lastMediaAssets != p.mediaAssets {
+            lastScreenOverrides = p.trackOverrides.screen
+            lastMediaAssets = p.mediaAssets
+            cursorTrack = session.package.loadEffectiveCursorTrack(for: p)
+        }
         scene = TimelineScene.build(project: p, track: cursorTrack)
         playback.setDuration(p.timelineDuration)
         preview.update(project: stageProject, cursorTrack: cursorTrack)
@@ -245,7 +259,7 @@ final class EditorModel {
         if let id = selectedTiltId, !p.tiltSegments.contains(where: { $0.id == id }) { selectedTiltId = nil }
         if let id = selectedMaskId, !p.masks.contains(where: { $0.id == id }) { selectedMaskId = nil }
         if let id = selectedCameraId, !p.camera.segments.contains(where: { $0.id == id }) { selectedCameraId = nil }
-        if p.sources.camera == nil {
+        if !p.hasCamera {
             selectedCameraId = nil
             cameraWindowSelected = false
             visibleAuxTracks.remove(.camera)
@@ -260,13 +274,15 @@ final class EditorModel {
             refreshCheckpoints()
         }
         let c = session.project
-        let key = AudioKey(timeline: c.timeline, audio: c.audio, mic: c.sources.mic?.file, system: c.sources.system?.file)
+        let key = AudioKey(timeline: c.timeline, audio: c.audio, mic: c.sources.mic?.file, system: c.sources.system?.file,
+                           micOverrides: c.trackOverrides.mic, systemOverrides: c.trackOverrides.system)
         if key != lastAudioKey { rebuildAudio() }
     }
 
     private func rebuildAudio() {
         let c = session.project
-        lastAudioKey = AudioKey(timeline: c.timeline, audio: c.audio, mic: c.sources.mic?.file, system: c.sources.system?.file)
+        lastAudioKey = AudioKey(timeline: c.timeline, audio: c.audio, mic: c.sources.mic?.file, system: c.sources.system?.file,
+                                micOverrides: c.trackOverrides.mic, systemOverrides: c.trackOverrides.system)
         audioTask?.cancel()
         let url = session.package.url
         audioTask = Task { [weak self] in
@@ -366,7 +382,7 @@ final class EditorModel {
         var result = Set<AuxiliaryTrack>()
         if !project.tiltSegments.isEmpty { result.insert(.tilt) }
         if !project.masks.isEmpty { result.insert(.mask) }
-        if project.sources.camera != nil && !project.camera.segments.isEmpty { result.insert(.camera) }
+        if project.hasCamera && !project.camera.segments.isEmpty { result.insert(.camera) }
         return result
     }
 
@@ -671,7 +687,51 @@ final class EditorModel {
 
     // MARK: Camera
 
-    var hasCamera: Bool { committedProject.sources.camera != nil }
+    var hasCamera: Bool { committedProject.hasCamera }
+
+    // MARK: Replaceable tracks (GUI)
+
+    func replaceTrackFromPanel(track: TrackKind, start: Double? = nil, end: Double? = nil, source: Bool = false) {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.title = "替换 \(track.rawValue) 轨道素材"
+        panel.message = track.isVideo
+            ? "选择视频文件 (.mov / .mp4) 或 .laochen 工程包"
+            : "选择音频或视频文件 (.wav / .m4a / .mp3 / .mp4 / .mov) 或 .laochen 工程包"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                _ = try await self.session.replaceTrack(
+                    track: track,
+                    fromPath: url.path,
+                    start: start,
+                    end: end,
+                    source: source,
+                    fromStart: nil,
+                    fromEnd: nil,
+                    fit: .speed,
+                    regenerateZoom: track == .screen,
+                    author: .user
+                )
+                self.banner = nil
+            } catch let e as LaochenError {
+                self.banner = e.message
+            } catch {
+                self.banner = error.localizedDescription
+            }
+        }
+    }
+
+    func revertTrackOverride(id: String) {
+        commit("track revert \(id)", [.trackRevert(TrackRevertOp(id: id))])
+    }
+
+    func clearTrackOverrides(track: TrackKind) {
+        commit("track clear \(track.rawValue)", [.trackClear(TrackClearOp(track: track))])
+    }
     var hasCameraSelection: Bool { selectedCameraId != nil || cameraWindowSelected }
 
     func clearCameraSelection() {

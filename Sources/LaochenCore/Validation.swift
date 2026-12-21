@@ -41,6 +41,7 @@ extension Project {
         try validateTilts(sourceDuration: duration)
         try validateMasks(sourceDuration: duration)
         try validateCamera(sourceDuration: duration)
+        try validateTrackOverrides(sourceDuration: duration)
         try validateCursorAndStyle()
         try validateAudio()
         try validateOutput()
@@ -197,7 +198,7 @@ extension Project {
 
     private func validateCamera(sourceDuration: Double) throws {
         let cam = camera
-        guard sources.camera != nil || (cam.segments.isEmpty && cam.layouts.isEmpty) else {
+        guard hasCamera || (cam.segments.isEmpty && cam.layouts.isEmpty) else {
             throw LaochenError(.invalidProject, "The project has camera segments or layouts but no camera source.")
         }
         var seen = Set<String>()
@@ -236,6 +237,54 @@ extension Project {
         }
         guard cam.roundness.isFinite, (0...0.5).contains(cam.roundness) else {
             throw LaochenError(.invalidValue, "Camera roundness must be between 0 and 0.5 (0.5 is a circle).")
+        }
+    }
+
+    private func validateTrackOverrides(sourceDuration: Double) throws {
+        var assetIds = Set<String>()
+        for asset in mediaAssets {
+            guard assetIds.insert(asset.id).inserted else {
+                throw LaochenError(.duplicateId, "Duplicate media asset id \(asset.id).")
+            }
+            guard !asset.file.isEmpty else {
+                throw LaochenError(.invalidProject, "Media asset \(asset.id) has an empty file path.")
+            }
+            guard asset.duration.isFinite, asset.duration > 0 else {
+                throw LaochenError(.invalidProject, "Media asset \(asset.id) duration must be positive.")
+            }
+        }
+        var overrideIds = Set<String>()
+        for kind in TrackKind.allCases {
+            let list = trackOverrides[kind]
+            for ov in list {
+                guard overrideIds.insert(ov.id).inserted else {
+                    throw LaochenError(.duplicateId, "Duplicate track override id \(ov.id).")
+                }
+                guard ov.track == kind else {
+                    throw LaochenError(.invalidProject, "Track override \(ov.id) is stored under \(kind.rawValue) but has track \(ov.track.rawValue).")
+                }
+                guard let asset = mediaAsset(id: ov.assetId) else {
+                    throw LaochenError(.assetNotFound, "Track override \(ov.id) references missing media asset \(ov.assetId).")
+                }
+                guard ov.start.isFinite, ov.end.isFinite, ov.start >= -Limits.timeTolerance,
+                      ov.end <= sourceDuration + Limits.timeTolerance else {
+                    throw LaochenError(.outOfRange, "Track override \(ov.id) is outside the source (0...\(fmt(sourceDuration))).")
+                }
+                guard ov.end - ov.start > Limits.minClipLength else {
+                    throw LaochenError(.invalidRange, "Track override \(ov.id) must end after it starts.")
+                }
+                guard ov.sourceStart.isFinite, ov.sourceEnd.isFinite, ov.sourceStart >= -Limits.timeTolerance,
+                      ov.sourceEnd <= asset.duration + Limits.timeTolerance else {
+                    throw LaochenError(.outOfRange, "Track override \(ov.id) asset subrange is outside \(asset.displayName) (0...\(fmt(asset.duration))).")
+                }
+                guard ov.sourceEnd - ov.sourceStart > Limits.minClipLength else {
+                    throw LaochenError(.invalidRange, "Track override \(ov.id) asset subrange must have positive length.")
+                }
+            }
+            let sorted = list.sorted { $0.start < $1.start }
+            for (a, b) in zip(sorted, sorted.dropFirst()) where b.start < a.end - 1e-9 {
+                throw LaochenError(.overrideOverlap, "Track overrides \(a.id) and \(b.id) overlap on \(kind.rawValue).")
+            }
         }
     }
 

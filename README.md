@@ -4,9 +4,9 @@
 
 # Laochen Studio
 
-**Open-source macOS screen recorder and lightweight video editor for creators — an open-source Screen Studio alternative in a 6.8 MB native app.**
+**6.8 MB open-source native macOS screen recorder & lightweight editor — MIT licensed, zero subscriptions, zero export paywalls.**
 
-<sub>Record your webcam, screen, and voiceover in sync. Polish it yourself on the timeline, or let your own AI (Claude Code, Codex, Antigravity, Orca) handle rough cuts, retake removal, camera switching, and zoom framing—sharing the exact same visual timeline and undo history.</sub>
+<sub>Record tutorials, talking-head walkthroughs, and software demos with smooth auto-zoom, camera framing, and scrolling-safe local privacy blur. Edit every cut yourself on a native timeline — or share the exact same project with your own AI (Claude Code, Codex, Antigravity, Orca) for rough cuts and repeatable demos.</sub>
 
 [Website](https://studio.chenyuxia.com) · English · [简体中文](README.zh-CN.md)
 
@@ -21,41 +21,33 @@
 
 <img src="docs/assets/editor-3d.jpg" width="880" alt="Laochen Studio editor with webcam PiP, screen recording, 3D tilt, auto-zoom timeline, and interactive stage" />
 
-<sub>Sync webcam, screen, and voiceover in one native Metal stage—with auto-zoom, 3D tilt, camera lanes, and a shared visual timeline you and your AI can edit side by side.</sub>
+<sub>Native Metal stage with webcam framing, spring-damped auto-zoom, 3D tilt, and a timeline you and your AI share directly.</sub>
 
 </div>
 
 ---
 
-## Why Creators Use Laochen Studio
-
-Most macOS recorders force a choice: pay for a closed editor where you still manually trim every pause, or hand your raw clip to a black-box cloud AI.
-
-**Laochen Studio** is free, open-source, and runs locally on your Mac with **no built-in LLMs and no API keys**. Record your camera, screen, and voice in one take, then edit visually or bring the AI you already use (**Claude Code**, **Codex**, **Antigravity**, or **Orca**) to clear out the tedious rough-cut work—while you stay in full control of the timeline.
-
----
-
 ## Core Highlights
 
-### 1. Record Webcam, Screen & Voice in Sync — Switch Between Full Camera and Rounded PiP
-Open on full-screen camera when speaking directly to viewers, shrink smoothly into a rounded picture-in-picture bubble during walkthroughs, and hide the camera whenever you need the whole canvas. It automatically shrinks out of the way during zooms, and each aspect ratio remembers its own camera placement.
+### 1. Ready to Ship Out of the Recorder: Camera, Cursor & Auto-Zoom Flow Together
+Switch smoothly between full-screen camera and rounded picture-in-picture, shrink out of the way automatically during zooms, and remember separate camera placement per aspect ratio. Spring-damped auto-zoom, vector cursor redraw, and subtle 3D tilt segments give walkthroughs polish on the first pass.
 
-### 2. You Record Raw Takes, Your AI Clears the Rough Cut — Not a Black Box
-Let your existing AI agent remove dead air, trim flubs and retakes (keeping the cleanest pass), speed up idle waits, switch camera layouts, and arrange zooms. Every AI change lands directly on your visual timeline with **shared `⌘Z` undo history and safety checkpoints**—tweak or revert anything in seconds. No API keys required; install the CLI in one click via **`Laochen Studio → 安装命令行工具 (laochen)…`**.
+### 2. Local Privacy Blur That Tracks Scrolling & Zooms
+Cover API keys, emails, billing dashboards, or DMs with a soft frosted blur (default, with gentle fade-in/out) or mosaic. Masks follow scrolling and moving content, stay locked through zooms and 3D tilts, and render 100% locally—nothing leaves your Mac.
 
-### 3. Auto-Zoom, 3D Tilt & Soft Privacy Blur That Tracks Motion
-Clicks and typing turn into smooth, spring-damped zooms and tasteful 3D tilt segments automatically. Box an API key, email, billing dashboard, or DM to cover it with a **soft frosted blur** (default, with smooth fade-in/out) or mosaic—it follows scrolling and moving content and stays locked in place through zooms, 3D tilts, screenshots, and exports.
+### 3. Editable Native Projects, Not a Black Box
+No built-in paid models and no API keys. Bring your existing AI (Claude Code, Codex, Antigravity, or Orca) to trim dead air, remove retakes, and speed up idle waits. Every change lands directly on your visual timeline with a shared `⌘Z` undo stack and safety checkpoints—tweak or revert anything anytime. Install the CLI in one click from **`Laochen Studio → 安装命令行工具 (laochen)…`**.
 
-### 4. One Take, Multi-Aspect Export — 4K MP4 & Lightweight GIF in Under 7 MB
-Export multiple aspect ratios from a single recording—**Douyin `4:3`, Xiaohongshu `3:4`, Bilibili / YouTube `16:9`, vertical `9:16`, plus `1:1` and `source`**—up to 4K 120 fps MP4 or animated GIF, straight from a **6.8 MB Apple Silicon native app** with **no Electron bloat and no ffmpeg required**. Cancelling or failing an export never deletes an existing video file.
+### 4. 6.8 MB Native Mac App, Multi-Aspect Export, Zero Paywalls
+No Electron, no ffmpeg. Export `16:9`, `4:3`, `3:4`, `9:16`, `1:1`, and `source`—up to 4K 60 fps MP4 or lightweight GIF—from a single recording. Cancelling or failing an export never deletes an existing file. Completely free and MIT licensed.
 
-### 5. Bonus: Let AI Record a Pure-Software Demo When You Don't Want to Be on Camera
-Occasionally need a quick UI clip without turning on your mic or webcam? As a bonus capability, your AI can drive a product demo smoothly for you. Before touching your mouse, a small **top-right approval prompt** shows the estimated duration and waits for your click to allow (never captured in the video). Press `Esc` anytime to stop immediately; when bound to a window, it auto-stops if the window moves.
+### Optional: Repeatable Software Demos When UI Changes
+When a UI update would otherwise force ten retakes, your AI can drive and record a clean software demo on its own. A non-captured top-right prompt shows the estimated duration and waits for your click to allow; press `Esc` anytime to stop immediately.
 
 <div align="center">
-<img src="docs/assets/laochen-act-demo.gif" width="820" alt="Bonus automated demo recorded with laochen act and exported via native Metal GIF" />
+<img src="docs/assets/laochen-act-demo.gif" width="820" alt="Automated demo recorded with laochen act and exported via native Metal GIF" />
 <br />
-<sub>Bonus capability: a 15-second pure-software demo driven by <code>laochen act</code> (cursor, typing, scrolling), auto-zoomed, and exported directly to GIF via native Metal—no manual recording, no ffmpeg.</sub>
+<sub>Optional workflow: a 15-second demo driven by <code>laochen act</code> (cursor, typing, scrolling), auto-zoomed, and exported directly to GIF via native Metal—no ffmpeg.</sub>
 </div>
 
 ---

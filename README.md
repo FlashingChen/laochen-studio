@@ -4,7 +4,9 @@
 
 # Laochen Studio
 
-**Open-source macOS screen recording and automated demo infrastructure for humans and AI agents.**
+**6.8 MB open-source native macOS screen recorder & lightweight editor — MIT licensed, zero subscriptions, zero export paywalls.**
+
+<sub>Record tutorials, talking-head walkthroughs, and software demos with smooth auto-zoom, camera framing, and scrolling-safe local privacy blur. Edit every cut yourself on a native timeline — or share the exact same project with your own AI (Claude Code, Codex, Antigravity, Orca) for rough cuts and repeatable demos.</sub>
 
 [Website](https://studio.chenyuxia.com) · English · [简体中文](README.zh-CN.md)
 
@@ -17,35 +19,94 @@
 
 <br />
 
-<img src="docs/assets/laochen-act-demo.gif" width="880" alt="Laochen Studio automated demo recorded with laochen act and exported via native Metal GIF" />
+<img src="docs/assets/editor-3d.jpg" width="880" alt="Laochen Studio editor with webcam PiP, screen recording, 3D tilt, auto-zoom timeline, and interactive stage" />
 
-<sub>15-second demo driven end to end by <code>laochen act</code> (cursor, typing, scrolling), auto-zoomed, and exported directly to GIF via native Metal — zero manual intervention, no ffmpeg.</sub>
+<sub>Native Metal stage with webcam framing, spring-damped auto-zoom, 3D tilt, and a timeline you and your AI share directly.</sub>
 
 </div>
 
 ---
 
-**What's New in v0.6.0**
+## Core Highlights
 
-- **Privacy redaction that never drifts:** Box an API key, email, or DM to soften it with blur (or mosaic) and gentle fades—it even tracks moving or scrolling content. Stays locked in place through zooms and 3D tilts, across screenshots and exports.
-- **AI records your demo, only after you say yes:** Before touching your mouse, a small top-right prompt tells you how long the run will take and waits for your click to allow (never captured in the video). Press `Esc` anytime to stop immediately; when tied to a window, it stops automatically if the window moves.
-- **Under 7 MB native Mac app — 4K and GIF built in:** No Electron bloat—the installer is just 6.8 MB. Export MP4 or GIF straight from the app without ffmpeg, and cancelling or failing never deletes an existing video.
-- **No API keys — bring the AI you already use:** Works with Claude Code, Codex, Antigravity, and Orca on the exact same project and undo history. One click in the menu bar (`Laochen Studio → 安装命令行工具 (laochen)…`) sets up the CLI.
+### 1. Ready to Ship Out of the Recorder: Camera, Cursor & Auto-Zoom Flow Together
+Switch smoothly between full-screen camera and rounded picture-in-picture, shrink out of the way automatically during zooms, and remember separate camera placement per aspect ratio. Spring-damped auto-zoom, vector cursor redraw, and subtle 3D tilt segments give walkthroughs polish on the first pass.
+
+### 2. Local Privacy Blur That Tracks Scrolling & Zooms
+Cover API keys, emails, billing dashboards, or DMs with a soft frosted blur (default, with gentle fade-in/out) or mosaic. Masks follow scrolling and moving content, stay locked through zooms and 3D tilts, and render 100% locally—nothing leaves your Mac.
+
+### 3. Editable Native Projects, Not a Black Box
+No built-in paid models and no API keys. Bring your existing AI (Claude Code, Codex, Antigravity, or Orca) to trim dead air, remove retakes, and speed up idle waits. Every change lands directly on your visual timeline with a shared `⌘Z` undo stack and safety checkpoints—tweak or revert anything anytime. Install the CLI in one click from **`Laochen Studio → 安装命令行工具 (laochen)…`**.
+
+### 4. 6.8 MB Native Mac App, Multi-Aspect Export, Zero Paywalls
+No Electron, no ffmpeg. Export `16:9`, `4:3`, `3:4`, `9:16`, `1:1`, and `source`—up to 4K 60 fps MP4 or lightweight GIF—from a single recording. Cancelling or failing an export never deletes an existing file. Completely free and MIT licensed.
+
+### Optional: Repeatable Software Demos When UI Changes
+When a UI update would otherwise force ten retakes, your AI can drive and record a clean software demo on its own. A non-captured top-right prompt shows the estimated duration and waits for your click to allow; press `Esc` anytime to stop immediately.
+
+<div align="center">
+<img src="docs/assets/laochen-act-demo.gif" width="820" alt="Automated demo recorded with laochen act and exported via native Metal GIF" />
+<br />
+<sub>Optional workflow: a 15-second demo driven by <code>laochen act</code> (cursor, typing, scrolling), auto-zoomed, and exported directly to GIF via native Metal—no ffmpeg.</sub>
+</div>
 
 ---
 
-## Why This Exists
+## Recording & Editing Features
 
-Recording a clean product demo after shipping a feature is repetitive. Most macOS recorders are built strictly for manual mouse editing, or wrap closed cloud models around fragile exports.
+Everything else stays native, fast, and accessible from both the GUI and CLI:
 
-**Laochen Studio** is an open, local-first recording and editing host designed around an open Agent protocol. There are no built-in LLMs and no API keys. Bring your existing coding agent — **Claude Code**, **Codex**, **Antigravity**, or **Orca** — and drive the exact same in-process session that the native SwiftUI/AppKit UI uses.
+- **Capture targets & isolated tracks**: Display, window (front-to-back hover picker), or area capture; single-capsule HUD with live camera preview drawer; isolated `screen.mov`, `mic.wav`, `system.wav`, `camera.mov`, and privacy-safe `cursor.jsonl` (modifiers only, never typed characters).
+- **Auto-zoom, cursor & idle compression**: Click/typing activity clusters into critically damped spring camera moves (auto-follow or manual framing); vector cursor redraw with click ripples/pulses; automatic idle speed-up (`8×`) or cut via `laochen edit idle`.
+- **3D tilt segments**: Non-overlapping source-time 3D motion segments (`rotateX/Y/Z`, perspective, scale, X/Y offset) with adjacent-segment blending.
+- **Webcam & styling**: Rounded PiP, `full`, and `hidden` camera segments with border and shrink-on-zoom; solid, OKLab gradient, bundled, or macOS desktop wallpapers with remembered defaults.
+- **Privacy masks that stay put**: Blur (default) or mosaic redactions with smooth fade-in/out that can follow moving content; stays locked through zooms and 3D tilts across screenshots and exports (`--end-rect` / `--keyframes` available via CLI).
+- **Multi-aspect export**: Export `source`, `16:9`, `4:3`, `1:1`, `3:4`, and `9:16` up to 4K 120 fps, or animated GIF directly from the app and CLI—existing files are never deleted if an export is cancelled or fails.
+- **Logical project library**: Group, rename, duplicate (APFS clone), and trash `.laochen` packages via UI or `laochen project batch` without moving files on disk.
+
+<div align="center">
+<img src="docs/assets/library.jpg" width="820" alt="Laochen Studio project library" />
+<br />
+<sub>Logical project library with groups, instant APFS cloning, and non-destructive organization.</sub>
+</div>
 
 ---
 
-## What Makes It Different
+## Under the Hood: CLI & Automation Reference
 
-### 1. `laochen act` — Human-Like AI Demo Director
-Any agent can script and record a product demo in one shot with **zero LLM thinking pauses** between actions. `laochen act` runs inside `LaochenStudio.app` using macOS Accessibility (`AXIsProcessTrusted()`) and posts real `CGEvent`s along quadratic Bézier paths with Fitts-law velocity, quintic ease-in-out timing, hover pauses, natural WPM typing, and smooth pixel scrolling. `CursorRecorder` captures the motion live so `AutoZoom` and click ripples work automatically.
+### Single Write Path over Unix Socket IPC (56 Methods)
+Every edit — GUI drag, Inspector control, Assistant prompt, or CLI call — flows through `LaochenStudio.app` over a local Unix socket (`~/Library/Application Support/LaochenStudio/laochen.sock`). Humans and agents are equal clients sharing one `⌘Z` undo stack (`LAOCHEN_AUTHOR=user|agent|cli`), named checkpoints, and atomic batch edits via `laochen apply -` (stdin JSON, with `--dry-run` validation).
+
+### Bidirectional Source-to-Timeline `TimeMap`
+Zoom segments, 3D tilt segments, camera segments, and recorded events live in **source time**. When an agent cuts or speeds up clips from raw tracks (`screen.mov`, `mic.wav`, `system.wav`, `cursor.jsonl`), `timemap` converts cleanly between source time and timeline time without drifting edits:
+
+```sh
+laochen timemap segments --json
+laochen timemap to-timeline 12.0 19.5 --json
+laochen timemap to-source 6.5 --json
+```
+
+### Native Metal GIF Export & Layered Visual Inspection
+Generate animated GIFs directly from the same deterministic Metal renderer used by live preview and MP4 export — no `ffmpeg` pipeline required. Agents can inspect an entire timeline or extract clean screenshots in a single call.
+
+```sh
+# One-shot full project snapshot & deduplicated interaction moments
+laochen project dump --json
+laochen project moments --kind click --json
+
+# Contact sheet of evenly spaced frames, range scan, or clean full-res frame
+laochen render --frames auto --out /tmp/grid.jpg --json
+laochen render --from 0 --to 18 --every 3 --layer clean --out /tmp/sheet.jpg --json
+laochen render --frame 6.5 --source --layer cursor --width 1280 --out /tmp/check.png --json
+
+# Export native Metal GIF (width 160-1920, fps 1-30, single aspect; supports --no-wait / status / cancel)
+laochen export --format gif --range 0 18 --fps 12 --width 900 --layer composed --out /tmp/demo.gif --json
+```
+
+Render layers (`--layer`): `composed` (full output with backdrop, zoom, tilt, webcam, cursor), `cursor` (clean screen + vector cursor & click ripples), and `clean` (raw screen frame). Privacy masks apply to all three layers.
+
+### Bonus: `laochen act` — Human-Like AI Demo Director
+When you want a pure-software demo without recording manually, `laochen act` runs inside `LaochenStudio.app` using macOS Accessibility (`AXIsProcessTrusted()`) and posts real `CGEvent`s along quadratic Bézier paths with Fitts-law velocity, quintic ease-in-out timing, hover pauses, natural WPM typing, and smooth pixel scrolling—zero LLM thinking pauses between actions. `CursorRecorder` captures the motion live so `AutoZoom` and click ripples work automatically.
 
 ```sh
 # Read permissions and global window bounds [x, y, width, height]
@@ -70,59 +131,6 @@ laochen record stop --json
 ```
 
 Supported `act` actions: `move`, `click`, `doubleClick`, `rightClick`, `drag`, `scroll`, `type`, `key`, `wait` (single-step subcommands like `laochen act click` and `laochen act scroll` are also available). Pass `--window` to use window-relative coordinates with automatic 24 pt drift abort; every run shows a non-captured top-right approval HUD (mouse click to allow, 60 s auto-cancel, `Esc` aborts within 50 ms).
-
-### 2. Native Metal GIF Export & Layered Visual Inspection
-Generate animated GIFs directly from the same deterministic Metal renderer used by live preview and MP4 export — no `ffmpeg` pipeline required. Agents can inspect an entire timeline or extract clean screenshots in a single call.
-
-```sh
-# One-shot full project snapshot & deduplicated interaction moments
-laochen project dump --json
-laochen project moments --kind click --json
-
-# Contact sheet of evenly spaced frames, range scan, or clean full-res frame
-laochen render --frames auto --out /tmp/grid.jpg --json
-laochen render --from 0 --to 18 --every 3 --layer clean --out /tmp/sheet.jpg --json
-laochen render --frame 6.5 --source --layer cursor --width 1280 --out /tmp/check.png --json
-
-# Export native Metal GIF (width 160-1920, fps 1-30, single aspect; supports --no-wait / status / cancel)
-laochen export --format gif --range 0 18 --fps 12 --width 900 --layer composed --out /tmp/demo.gif --json
-```
-
-Render layers (`--layer`): `composed` (full output with backdrop, zoom, tilt, webcam, cursor), `cursor` (clean screen + vector cursor & click ripples), and `clean` (raw screen frame). Privacy masks apply to all three layers.
-
-### 3. Single Write Path over Unix Socket IPC (56 Methods)
-Every edit — GUI drag, Inspector control, Assistant prompt, or CLI call — flows through `LaochenStudio.app` over a local Unix socket (`~/Library/Application Support/LaochenStudio/laochen.sock`). Humans and agents are equal clients sharing one `⌘Z` undo stack (`LAOCHEN_AUTHOR=user|agent|cli`), named checkpoints, and atomic batch edits via `laochen apply -` (stdin JSON, with `--dry-run` validation).
-
-### 4. Bidirectional Source-to-Timeline `TimeMap`
-Zoom segments, 3D tilt segments, camera segments, and recorded events live in **source time**. When an agent cuts or speeds up clips from raw tracks (`screen.mov`, `mic.wav`, `system.wav`, `cursor.jsonl`), `timemap` converts cleanly between source time and timeline time without drifting edits:
-
-```sh
-laochen timemap segments --json
-laochen timemap to-timeline 12.0 19.5 --json
-laochen timemap to-source 6.5 --json
-```
-
----
-
-## Standard Recording & Editing Features
-
-Everything else you expect from a native macOS recorder stays out of the way and works from both the GUI and CLI:
-
-- **Capture targets & tracks**: Display, window (front-to-back hover picker), or area capture; single-capsule HUD with live camera drawer; isolated `screen.mov`, `mic.wav`, `system.wav`, `camera.mov`, and privacy-safe `cursor.jsonl` (modifiers only, never typed characters).
-- **Auto-zoom, cursor & idle compression**: Click/typing activity clusters into critically damped spring camera moves (auto-follow or manual framing); vector cursor redraw with click ripples/pulses; automatic idle speed-up (`8×`) or cut via `laochen edit idle`.
-- **3D tilt segments**: Non-overlapping source-time 3D motion segments (`rotateX/Y/Z`, perspective, scale, X/Y offset) with adjacent-segment blending.
-- **Webcam & styling**: Rounded PiP, `full`, and `hidden` camera segments with border and shrink-on-zoom; solid, OKLab gradient, bundled, or macOS desktop wallpapers with remembered defaults.
-- **Privacy masks that stay put**: Blur (default) or mosaic redactions with smooth fade-in/out that can follow moving content; stays locked through zooms and 3D tilts across screenshots and exports (`--end-rect` / `--keyframes` available via CLI).
-- **Multi-aspect export**: Export `source`, `16:9`, `4:3`, `1:1`, `3:4`, and `9:16` up to 4K 120 fps, or animated GIF directly from the app and CLI—existing files are never deleted if an export is cancelled or fails.
-- **Logical project library**: Group, rename, duplicate (APFS clone), and trash `.laochen` packages via UI or `laochen project batch` without moving files on disk.
-
-<div align="center">
-<img src="docs/assets/editor-3d.jpg" width="820" alt="Laochen Studio editor and Metal stage" />
-<br />
-<sub>Real-time Metal stage with click-driven zoom and 3D tilt segments.</sub>
-<br /><br />
-<img src="docs/assets/library.jpg" width="820" alt="Laochen Studio project library" />
-</div>
 
 ---
 

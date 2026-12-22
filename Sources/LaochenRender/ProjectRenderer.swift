@@ -19,6 +19,8 @@ public final class ProjectRenderer {
     public let video: SourceVideo
     /// `camera.mov`, nil when the project has no camera or the file cannot be read (then no webcam is drawn).
     public let cameraVideo: SourceVideo?
+    /// Replacement videos opened from `media/` keyed by package-relative path (`media/...`).
+    private var assetVideos: [String: SourceVideo]
 
     private var textureCache: CVMetalTextureCache?
     private var backgroundTextures: [String: (MTLTexture, SIMD2<Float>)] = [:]
@@ -37,30 +39,99 @@ public final class ProjectRenderer {
         if let source = project.sources.camera {
             camera = try? await SourceVideo.open(url: packageURL.appendingPathComponent(source.file), label: "camera")
         }
+        var assetVideos: [String: SourceVideo] = [:]
+        let neededIds = Set((project.trackOverrides.screen + project.trackOverrides.camera).map(\.assetId))
+        for asset in project.mediaAssets where asset.kind == .video && neededIds.contains(asset.id) {
+            if assetVideos[asset.file] == nil,
+               let opened = try? await SourceVideo.open(url: packageURL.appendingPathComponent(asset.file), label: asset.displayName) {
+                assetVideos[asset.file] = opened
+            }
+        }
         return ProjectRenderer(context: ctx, project: project, packageURL: packageURL, cursorTrack: cursorTrack, video: video,
-                               cameraVideo: camera)
+                               cameraVideo: camera, assetVideos: assetVideos)
     }
 
     init(context: MetalContext, project: Project, packageURL: URL, cursorTrack: CursorTrack?, video: SourceVideo,
-         cameraVideo: SourceVideo? = nil) {
+         cameraVideo: SourceVideo? = nil, assetVideos: [String: SourceVideo] = [:]) {
         self.context = context
         self.packageURL = packageURL
         self.video = video
         self.cameraVideo = cameraVideo
+        self.assetVideos = assetVideos
         composer = FrameComposer(project: project, cursor: cursorTrack)
         CVMetalTextureCacheCreate(kCFAllocatorDefault, nil, context.device, nil, &textureCache)
     }
 
-    /// Swaps in an edited project (and its cursor track) without reopening the video.
+    /// Swaps in an edited project (and its cursor track) without reopening the base video.
     public func update(project: Project, cursorTrack: CursorTrack?) {
         composer = FrameComposer(project: project, cursor: cursorTrack)
+    }
+
+    /// Returns `(asset.file, absoluteURL)` pairs for replacement videos not yet opened.
+    public func missingVideoAssets(for project: Project) -> [(file: String, url: URL)] {
+        let neededIds = Set((project.trackOverrides.screen + project.trackOverrides.camera).map(\.assetId))
+        var out: [(String, URL)] = []
+        var seen = Set<String>()
+        for asset in project.mediaAssets where asset.kind == .video && neededIds.contains(asset.id) {
+            if assetVideos[asset.file] == nil && seen.insert(asset.file).inserted {
+                out.append((asset.file, packageURL.appendingPathComponent(asset.file)))
+            }
+        }
+        return out
+    }
+
+    /// Registers a previously opened replacement `SourceVideo` for `asset.file`.
+    public func registerAssetVideo(_ video: SourceVideo, forFile file: String) {
+        assetVideos[file] = video
+    }
+
+    /// Opens any newly referenced replacement video assets in `media/` (safe to call off the main thread).
+    public static func openVideoAssets(for project: Project, packageURL: URL) async -> [(file: String, video: SourceVideo)] {
+        let neededIds = Set((project.trackOverrides.screen + project.trackOverrides.camera).map(\.assetId))
+        var opened: [(String, SourceVideo)] = []
+        var seen = Set<String>()
+        for asset in project.mediaAssets where asset.kind == .video && neededIds.contains(asset.id) {
+            guard seen.insert(asset.file).inserted else { continue }
+            if let v = try? await SourceVideo.open(url: packageURL.appendingPathComponent(asset.file), label: asset.displayName) {
+                opened.append((asset.file, v))
+            }
+        }
+        return opened
+    }
+
+    /// Resolves which `SourceVideo` and asset timestamp should supply a frame at `sourceTime`.
+    public func resolveSource(track: TrackKind, atSourceTime sourceTime: Double) -> (video: SourceVideo?, time: Double) {
+        let base: SourceVideo? = track == .screen ? video : cameraVideo
+        if let ov = project.trackOverride(for: track, atSourceTime: sourceTime),
+           let asset = project.mediaAsset(id: ov.assetId),
+           let ovVideo = assetVideos[asset.file] {
+            switch ov.assetTime(atSourceTime: sourceTime) {
+            case .sample(let t, _, _):
+                return (ovVideo, min(max(0, t), max(0, ovVideo.duration)))
+            case .ended:
+                return (base, sourceTime)
+            }
+        }
+        return (base, sourceTime)
     }
 
     public var project: Project { composer.project }
 
     public func compose(timelineTime: Double, canvas: CanvasSize) throws -> FrameDescription {
-        try composer.compose(timelineTime: timelineTime, canvas: canvas, sourceSize: video.naturalSize,
-                                cameraSize: cameraVideo?.naturalSize, shutter: shutter)
+        let loc = project.timeMap.source(forTimeline: timelineTime) ?? project.timeMap.source(forTimeline: timelineTime, edge: .end)
+        let screenSize: CGSize
+        let camSize: CGSize?
+        if let s = loc?.source {
+            let screenSrc = resolveSource(track: .screen, atSourceTime: s)
+            screenSize = screenSrc.video?.naturalSize ?? video.naturalSize
+            let camSrc = resolveSource(track: .camera, atSourceTime: s)
+            camSize = camSrc.video?.naturalSize
+        } else {
+            screenSize = video.naturalSize
+            camSize = cameraVideo?.naturalSize
+        }
+        return try composer.compose(timelineTime: timelineTime, canvas: canvas, sourceSize: screenSize,
+                                    cameraSize: camSize, shutter: shutter)
     }
 
     // MARK: Rendering
@@ -78,15 +149,19 @@ public final class ProjectRenderer {
     @discardableResult
     public func render(timelineTime: Double, canvas: CanvasSize, into target: MTLTexture) throws -> FrameDescription {
         let description = try compose(timelineTime: timelineTime, canvas: canvas)
-        let frame = try video.frame(at: description.sourceTime)
+        let screenSrc = resolveSource(track: .screen, atSourceTime: description.sourceTime)
+        let frame = try screenSrc.video?.frame(at: screenSrc.time)
         guard let cb = context.queue.makeCommandBuffer() else { throw LaochenError(.renderFailed, "No command buffer.") }
         var hold: CVMetalTexture?
         var sourceTex: MTLTexture?
         if let frame { let (t, c) = try makeTexture(for: frame); sourceTex = t; hold = c }
         var cameraHold: CVMetalTexture?
         var cameraTex: MTLTexture?
-        if description.webcam != nil, let buffer = try? cameraVideo?.frame(at: description.sourceTime) {
-            let (t, c) = try makeTexture(for: buffer); cameraTex = t; cameraHold = c
+        if description.webcam != nil {
+            let camSrc = resolveSource(track: .camera, atSourceTime: description.sourceTime)
+            if let buffer = try? camSrc.video?.frame(at: camSrc.time) {
+                let (t, c) = try makeTexture(for: buffer); cameraTex = t; cameraHold = c
+            }
         }
         try encode(description, source: sourceTex, camera: cameraTex, target: target, commandBuffer: cb)
         cb.commit()

@@ -51,6 +51,8 @@ struct TimelineActions {
     var addCamera: (ClosedRange<Double>) -> Void = { _ in }
     var setCameraMode: (String, CameraMode) -> Void = { _, _ in }
     var removeCamera: (String) -> Void = { _ in }
+    var replaceTrack: (TrackKind, Double?, Double?, Bool) -> Void = { _, _, _, _ in }
+    var revertTrackOverride: (String) -> Void = { _ in }
     /// The pointer zoomed the timeline (pinch, Command-scroll): the new `TimelineViewport.zoom`.
     var zoomChanged: (Double) -> Void = { _ in }
 }
@@ -639,6 +641,30 @@ final class TimelineCanvasView: NSView {
                 drawBadge(label, symbol: nil, in: pill, hot: hoverBadge == .speedBadge(c.id), ctx: ctx)
             }
         }
+        // Subtle source badge for replaced screen intervals.
+        for badge in scene.screenOverrides {
+            for piece in badge.pieces {
+                let x0 = CGFloat(v.x(piece.lowerBound)) + 1, x1 = CGFloat(v.x(piece.upperBound)) - 1
+                guard x1 > x0 + 6, x1 > 0, x0 < bounds.width else { continue }
+                let strip = CGRect(x: x0, y: y + 2, width: x1 - x0, height: 15)
+                ctx.saveGState()
+                ctx.addPath(roundedPath(strip, radius: 4))
+                ctx.setFillColor(Self.accent.withAlphaComponent(0.78).cgColor)
+                ctx.fillPath()
+                if strip.width > 36 {
+                    let fitTag = badge.fit == .speed ? "变速" : (badge.fit == .trim ? "裁切" : "定格")
+                    let text = "\(badge.label) · \(fitTag)"
+                    let attrs: [NSAttributedString.Key: Any] = [
+                        .font: NSFont.systemFont(ofSize: 9.5, weight: .semibold),
+                        .foregroundColor: NSColor.white,
+                    ]
+                    let clipped = strip.insetBy(dx: 5, dy: 0)
+                    ctx.clip(to: clipped)
+                    (text as NSString).draw(in: CGRect(x: clipped.minX, y: clipped.minY + 1, width: clipped.width, height: clipped.height), withAttributes: attrs)
+                }
+                ctx.restoreGState()
+            }
+        }
         // A cut leaves a small notch between the clips on either side of it.
         for t in scene.cuts {
             let x = CGFloat(v.x(t))
@@ -1092,6 +1118,26 @@ final class TimelineCanvasView: NSView {
             }
             menu.addItem(.separator())
             menu.addItem(ClosureMenuItem(title: "删除片段") { [weak self] in self?.actions.removeCamera(id) })
+        case .clip(let clipId):
+            if let clip = scene.clips.first(where: { $0.id == clipId }) {
+                menu.addItem(ClosureMenuItem(title: "替换整轨画面…") { [weak self] in
+                    self?.actions.replaceTrack(.screen, nil, nil, false)
+                })
+                menu.addItem(ClosureMenuItem(title: "替换此片段画面…") { [weak self] in
+                    self?.actions.replaceTrack(.screen, clip.sourceStart, clip.sourceEnd, true)
+                })
+                let overlapping = scene.screenOverrides.filter { $0.start < clip.end - 1e-6 && $0.end > clip.start + 1e-6 }
+                if !overlapping.isEmpty {
+                    menu.addItem(.separator())
+                    for badge in overlapping {
+                        menu.addItem(ClosureMenuItem(title: "恢复原画面 (\(badge.label))") { [weak self] in
+                            self?.actions.revertTrackOverride(badge.id)
+                        })
+                    }
+                }
+            } else {
+                return nil
+            }
         default:
             return nil
         }
@@ -1484,6 +1530,8 @@ struct TimelineRepresentable: NSViewRepresentable {
             addCamera: { m.addCamera(over: $0) },
             setCameraMode: { m.setCameraMode($0, $1) },
             removeCamera: { m.removeCamera($0) },
+            replaceTrack: { track, s, e, isSource in m.replaceTrackFromPanel(track: track, start: s, end: e, source: isSource) },
+            revertTrackOverride: { m.revertTrackOverride(id: $0) },
             zoomChanged: { z in if abs(m.timelineZoom - z) > 1e-6 { m.timelineZoom = z } })
     }
 }

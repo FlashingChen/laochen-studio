@@ -43,13 +43,14 @@ struct Laochen: ParsableCommand {
             "factor": 2}, {"op": "zoom.remove", "id": "z3"} ]}. Op names: edit.split, edit.delete-range, \
             edit.trim, edit.speed, zoom.add, zoom.update, zoom.remove, tilt.add, tilt.update, tilt.remove, \
             mask.add, mask.update, mask.remove, \
-            camera.add, camera.update, camera.remove, camera.set, cursor.set, style.set, audio.set, output.set. Field names match the command flags (camelCase: rotateX, clickEffect).
+            camera.add, camera.update, camera.remove, camera.set, cursor.set, style.set, audio.set, output.set, \
+            track.replace, track.revert, track.clear. Field names match the command flags (camelCase: rotateX, clickEffect).
             zoom.add and zoom.update also take "origin": "auto" (replaceable by zoom regenerate) or "manual" (default).
             """,
         version: cliVersion,
         subcommands: [
             ProjectCommand.self, TimemapCommand.self, EditCommand.self, ZoomCommand.self, TiltCommand.self, MaskCommand.self,
-            CameraCommand.self, CursorCommand.self, StyleCommand.self, AudioCommand.self, OutputCommand.self, Undo.self, Redo.self, History.self,
+            CameraCommand.self, TrackCommand.self, CursorCommand.self, StyleCommand.self, AudioCommand.self, OutputCommand.self, Undo.self, Redo.self, History.self,
             CheckpointCommand.self, Apply.self, RecordCommand.self, ActCommand.self, Render.self, Export.self, AppCommand.self,
         ]
     )

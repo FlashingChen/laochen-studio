@@ -139,7 +139,7 @@ public struct FrameComposer: Sendable {
         timeMap = project.timeMap
         zooms = ZoomTimeline(segments: project.zoomSegments, timeMap: timeMap)
         tilts = TiltTrack(segments: project.tiltSegments, timeMap: timeMap)
-        overlay = project.sources.camera == nil ? nil : CameraOverlay(settings: project.camera, timeMap: timeMap)
+        overlay = project.hasCamera ? CameraOverlay(settings: project.camera, timeMap: timeMap) : nil
         if let cursor, !cursor.events.isEmpty {
             let p = CursorPath(track: cursor, smoothing: project.cursor.smoothing)
             path = p.isEmpty ? nil : p

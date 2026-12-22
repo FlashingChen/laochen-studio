@@ -119,6 +119,21 @@ final class Router {
         var targetWindow: String?
         var coordinateSpace: ActionCoordinateSpace?
     }
+    private struct TrackListParams: Decodable { var track: String? }
+    private struct TrackReplaceParams: Decodable {
+        var track: String
+        var from: String
+        var start: Double?
+        var end: Double?
+        var all: Bool?
+        var source: Bool?
+        var fromStart: Double?
+        var fromEnd: Double?
+        var fit: String?
+        var regenerateZoom: Bool?
+    }
+    private struct TrackRevertParams: Decodable { var id: String }
+    private struct TrackClearParams: Decodable { var track: String }
 
     private func params<T: Decodable>(_ request: IPCRequest, _ type: T.Type) throws -> T {
         do { return try (request.params ?? .object([:])).decoded(T.self) }
@@ -237,7 +252,7 @@ final class Router {
             if let f = p.from, let t = p.to, t < f {
                 throw LaochenError(.invalidRange, "Range end (\(t)) must be >= start (\(f)).")
             }
-            let cursorTrack = try? session.package.loadCursorTrack(for: session.project)
+            let cursorTrack = session.package.loadEffectiveCursorTrack(for: session.project)
             let moments = ProjectMoments.extract(
                 project: session.project,
                 cursor: cursorTrack,
@@ -271,6 +286,8 @@ final class Router {
                 "cursor": try encode(p.cursor),
                 "audio": try encode(p.audio),
                 "output": try encode(p.export),
+                "mediaAssets": try encode(p.mediaAssets),
+                "trackOverrides": try encode(p.trackOverrides),
                 "checkpoints": try encode(try session.package.listCheckpoints()),
             ]
 
@@ -644,6 +661,50 @@ final class Router {
             return try encode(try session.apply(label: "mask remove", ops: ops, dryRun: false, author: EditAuthor.parse(request.author)))
         case "camera.list":
             return try encode(model.session(for: request.project).project.cameraList)
+
+        case "track.list":
+            let p = try params(request, TrackListParams.self)
+            let filter = try p.track.map(TrackKind.parse)
+            return try encode(model.session(for: request.project).project.trackList(filter: filter))
+
+        case "track.replace":
+            let p = try params(request, TrackReplaceParams.self)
+            let track = try TrackKind.parse(p.track)
+            let fit = try p.fit.map(FitMode.parse) ?? .speed
+            let start = p.all == true ? nil : p.start
+            let end = p.all == true ? nil : p.end
+            let session = try model.session(for: request.project)
+            let report = try await session.replaceTrack(
+                track: track,
+                fromPath: p.from,
+                start: start,
+                end: end,
+                source: p.source ?? false,
+                fromStart: p.fromStart,
+                fromEnd: p.fromEnd,
+                fit: fit,
+                regenerateZoom: p.regenerateZoom ?? false,
+                author: EditAuthor.parse(request.author)
+            )
+            return try encode(report)
+
+        case "track.revert":
+            let p = try params(request, TrackRevertParams.self)
+            let session = try model.session(for: request.project)
+            return try encode(try session.apply(label: "track revert \(p.id)",
+                                                ops: [.trackRevert(TrackRevertOp(id: p.id))],
+                                                dryRun: false,
+                                                author: EditAuthor.parse(request.author)))
+
+        case "track.clear":
+            let p = try params(request, TrackClearParams.self)
+            let track = try TrackKind.parse(p.track)
+            let session = try model.session(for: request.project)
+            return try encode(try session.apply(label: "track clear \(track.rawValue)",
+                                                ops: [.trackClear(TrackClearOp(track: track))],
+                                                dryRun: false,
+                                                author: EditAuthor.parse(request.author)))
+
         case "cursor.get":
             return try encode(model.session(for: request.project).project.cursor)
         case "style.get":

@@ -43,6 +43,9 @@ extension Project {
         case .styleSet(let o): try setStyle(o)
         case .audioSet(let o): try setAudio(o)
         case .outputSet(let o): try setOutput(o)
+        case .trackReplace(let o): try replaceTrack(o)
+        case .trackRevert(let o): try revertTrack(o)
+        case .trackClear(let o): try clearTrack(o)
         }
     }
 }
@@ -423,9 +426,9 @@ extension Project {
 
 extension Project {
     private func requireCamera(_ op: String) throws {
-        guard sources.camera != nil else {
+        guard hasCamera else {
             throw LaochenError(.notSupported, "This project has no camera recording, so \(op) cannot be used.",
-                               hint: "Record with `laochen record start --camera` to get a camera track.")
+                               hint: "Record with `laochen record start --camera` or import a camera video with `laochen track replace camera --from <video>`.")
         }
     }
 
@@ -617,8 +620,12 @@ extension Project {
             guard patch.gain != nil || patch.muted != nil else {
                 throw LaochenError(.missingArgument, "audio.set \(name) needs gain and/or muted.")
             }
-            if name == "mic", sources.mic == nil { throw LaochenError(.notSupported, "This project has no microphone track.") }
-            if name == "system", sources.system == nil { throw LaochenError(.notSupported, "This project has no system audio track.") }
+            if name == "mic", sources.mic == nil && trackOverrides.mic.isEmpty {
+                throw LaochenError(.notSupported, "This project has no microphone track.")
+            }
+            if name == "system", sources.system == nil && trackOverrides.system.isEmpty {
+                throw LaochenError(.notSupported, "This project has no system audio track.")
+            }
         }
         if let p = o.mic { apply(p, to: &audio.mic) }
         if let p = o.system { apply(p, to: &audio.system) }
@@ -628,5 +635,111 @@ extension Project {
     private func apply(_ p: AudioPatch, to t: inout AudioTrackSettings) {
         if let g = p.gain { t.gain = g }
         if let m = p.muted { t.muted = m }
+    }
+}
+
+// MARK: - Replaceable tracks
+
+extension Project {
+    mutating func replaceTrack(_ o: TrackReplaceOp) throws -> OpResult {
+        guard let asset = mediaAsset(id: o.assetId) else {
+            throw LaochenError(.assetNotFound, "No media asset with id \(o.assetId).",
+                               hint: "Import media with `laochen track replace <track> --from <file-or-.laochen>`.")
+        }
+        if o.track.isVideo && asset.kind != .video {
+            throw LaochenError(.invalidValue, "Track \(o.track.rawValue) requires a video asset (got \(asset.kind.rawValue) \"\(asset.displayName)\").")
+        }
+        if o.track.isAudio && asset.kind == .video && asset.hasAudio == false {
+            throw LaochenError(.invalidValue, "Asset \"\(asset.displayName)\" has no audio track for \(o.track.rawValue).")
+        }
+
+        let start: Double
+        let end: Double
+        switch (o.start, o.end) {
+        case (nil, nil):
+            start = 0
+            end = sourceDuration
+        case (let s?, let e?):
+            start = try toSourceTime(s, source: o.source, edge: .start, what: "start")
+            end = try toSourceTime(e, source: o.source, edge: .end, what: "end")
+        default:
+            throw LaochenError(.missingArgument, "track.replace needs both start and end, or neither (for whole-track replacement).")
+        }
+        guard end - start > Limits.minClipLength else {
+            throw LaochenError(.invalidRange, "end (\(fmt(end))) must be greater than start (\(fmt(start))).")
+        }
+
+        let aStart = o.sourceStart ?? 0
+        let aEnd = o.sourceEnd ?? asset.duration
+        guard aStart.isFinite, aEnd.isFinite, aStart >= 0, aEnd > aStart + Limits.minClipLength else {
+            throw LaochenError(.invalidRange, "Asset subrange \(fmt(aStart))...\(fmt(aEnd)) is invalid (must satisfy 0 <= sourceStart < sourceEnd).")
+        }
+        guard aEnd <= asset.duration + Limits.timeTolerance else {
+            throw LaochenError(.outOfRange, "sourceEnd \(fmt(aEnd)) is after the end of asset \"\(asset.displayName)\" (\(fmt(asset.duration))).")
+        }
+        let clampedEnd = min(aEnd, asset.duration)
+
+        carveTrackOverrides(for: o.track, start: start, end: end)
+        let fit = o.fit ?? .speed
+        let ov = TrackOverride(
+            id: nextId(.trackOverride),
+            track: o.track,
+            assetId: asset.id,
+            start: start,
+            end: end,
+            sourceStart: aStart,
+            sourceEnd: clampedEnd,
+            fit: fit
+        )
+        var list = trackOverrides[o.track]
+        list.append(ov)
+        list.sort { $0.start < $1.start }
+        trackOverrides[o.track] = list
+
+        return OpResult(
+            op: TrackReplaceOp.opName,
+            summary: "Replaced \(o.track.rawValue) source \(fmt(start))...\(fmt(end)) with \(asset.displayName) (\(fit.rawValue)).",
+            ids: [ov.id]
+        )
+    }
+
+    mutating func revertTrack(_ o: TrackRevertOp) throws -> OpResult {
+        for kind in TrackKind.allCases {
+            if let idx = trackOverrides[kind].firstIndex(where: { $0.id == o.id }) {
+                var list = trackOverrides[kind]
+                list.remove(at: idx)
+                trackOverrides[kind] = list
+                var note = ""
+                if kind == .camera && !hasCamera && (!camera.segments.isEmpty || !camera.layouts.isEmpty) {
+                    camera.segments = []
+                    camera.layouts = [:]
+                    note = " Cleared camera segments/layouts because no camera source remains."
+                }
+                return OpResult(
+                    op: TrackRevertOp.opName,
+                    summary: "Reverted \(kind.rawValue) override \(o.id).\(note)",
+                    ids: [o.id]
+                )
+            }
+        }
+        throw LaochenError(.overrideNotFound, "No track override with id \(o.id).",
+                           hint: "Run `laochen track list` to see active override ids.")
+    }
+
+    mutating func clearTrack(_ o: TrackClearOp) throws -> OpResult {
+        let count = trackOverrides[o.track].count
+        let ids = trackOverrides[o.track].map(\.id)
+        trackOverrides[o.track] = []
+        var note = ""
+        if o.track == .camera && !hasCamera && (!camera.segments.isEmpty || !camera.layouts.isEmpty) {
+            camera.segments = []
+            camera.layouts = [:]
+            note = " Cleared camera segments/layouts because no camera source remains."
+        }
+        return OpResult(
+            op: TrackClearOp.opName,
+            summary: "Cleared \(count) override(s) on \(o.track.rawValue).\(note)",
+            ids: ids
+        )
     }
 }

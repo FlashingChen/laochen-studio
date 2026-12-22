@@ -1207,6 +1207,34 @@ struct CameraPanel: View {
                 .opacity(hasLayout ? 1 : 0.4)
                 .accessibilityLabel("重置摄像头布局")
             }
+            ControlGroup {
+                let camOverrides = model.project.trackOverrides.camera
+                FieldHeader(title: "素材源", value: camOverrides.isEmpty ? (model.project.sources.camera != nil ? "原始录制" : "无") : "已替换 \(camOverrides.count)")
+                HStack(spacing: 8) {
+                    Button { model.replaceTrackFromPanel(track: .camera) } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "arrow.triangle.2.circlepath").font(.system(size: 11))
+                            Text("替换素材…").font(.system(size: 12, weight: .medium))
+                        }
+                        .foregroundStyle(Palette.ink)
+                        .frame(maxWidth: .infinity).frame(height: 26)
+                        .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).fill(Palette.control))
+                    }
+                    .buttonStyle(PressScale(scale: 0.97))
+                    .accessibilityLabel("替换摄像头素材")
+                    if !camOverrides.isEmpty {
+                        Button { model.clearTrackOverrides(track: .camera) } label: {
+                            Text("恢复")
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(Palette.ink)
+                                .frame(height: 26).padding(.horizontal, 10)
+                                .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).fill(Palette.control))
+                        }
+                        .buttonStyle(PressScale(scale: 0.97))
+                        .accessibilityLabel("恢复原始摄像头")
+                    }
+                }
+            }
         }
         .onChange(of: key) { _, _ in draggingFocus = nil }
     }
@@ -1544,14 +1572,19 @@ struct AudioPanel: View {
     var body: some View {
         let p = model.project
         PanelScroll {
-            track(title: "麦克风", symbol: "mic", present: p.sources.mic != nil, settings: p.audio.mic,
+            track(kind: .mic, title: "麦克风", symbol: "mic",
+                  present: p.sources.mic != nil || !p.trackOverrides.mic.isEmpty,
+                  overrides: p.trackOverrides.mic, settings: p.audio.mic,
                   gainOps: { AudioSetOp(mic: AudioPatch(gain: $0)) }, muteOps: { AudioSetOp(mic: AudioPatch(muted: $0)) })
-            track(title: "系统音频", symbol: "speaker.wave.2", present: p.sources.system != nil, settings: p.audio.system,
+            track(kind: .system, title: "系统音频", symbol: "speaker.wave.2",
+                  present: p.sources.system != nil || !p.trackOverrides.system.isEmpty,
+                  overrides: p.trackOverrides.system, settings: p.audio.system,
                   gainOps: { AudioSetOp(system: AudioPatch(gain: $0)) }, muteOps: { AudioSetOp(system: AudioPatch(muted: $0)) })
         }
     }
 
-    private func track(title: String, symbol: String, present: Bool, settings: AudioTrackSettings,
+    private func track(kind: TrackKind, title: String, symbol: String, present: Bool,
+                       overrides: [TrackOverride], settings: AudioTrackSettings,
                        gainOps: @escaping (Double) -> AudioSetOp, muteOps: @escaping (Bool) -> AudioSetOp) -> some View {
         ControlGroup {
             FieldHeader(title: title, value: present ? (settings.muted ? "已静音" : String(format: "%+.0f dB", settings.gain)) : "—")
@@ -1570,8 +1603,33 @@ struct AudioPanel: View {
                 .accessibilityLabel(settings.muted ? "取消静音\(title)" : "静音\(title)")
                 .accessibilityAddTraits(.isButton)
             }
+            .opacity(present ? 1 : 0.4)
+            .allowsHitTesting(present)
+            HStack(spacing: 8) {
+                Button { model.replaceTrackFromPanel(track: kind) } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "arrow.triangle.2.circlepath").font(.system(size: 10.5))
+                        Text(overrides.isEmpty ? "替换音轨…" : "替换 (\(overrides.count))…")
+                            .font(.system(size: 11.5, weight: .medium))
+                    }
+                    .foregroundStyle(Palette.ink)
+                    .frame(maxWidth: .infinity).frame(height: 24)
+                    .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).fill(Palette.control))
+                }
+                .buttonStyle(PressScale(scale: 0.97))
+                .accessibilityLabel("替换\(title)素材")
+                if !overrides.isEmpty {
+                    Button { model.clearTrackOverrides(track: kind) } label: {
+                        Text("恢复")
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(Palette.ink)
+                            .frame(height: 24).padding(.horizontal, 10)
+                            .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).fill(Palette.control))
+                    }
+                    .buttonStyle(PressScale(scale: 0.97))
+                    .accessibilityLabel("恢复原始\(title)")
+                }
+            }
         }
-        .opacity(present ? 1 : 0.4)
-        .allowsHitTesting(present)
     }
 }

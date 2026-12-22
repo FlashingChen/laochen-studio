@@ -52,9 +52,18 @@ final class PreviewController: NSObject {
     }
 
     func update(project: Project, cursorTrack: CursorTrack?) {
+        let overridesChanged = project.trackOverrides != self.project.trackOverrides || project.mediaAssets != self.project.mediaAssets
         self.project = project
         self.cursorTrack = cursorTrack
         revision += 1
+        if overridesChanged, let worker {
+            let p = project
+            let url = packageURL
+            Task { [weak self] in
+                await worker.preloadAssets(for: p, packageURL: url)
+                self?.redraw()
+            }
+        }
         redraw()
     }
 
@@ -128,6 +137,19 @@ final class PreviewWorker: @unchecked Sendable {
         if start { queue.async { self.drain() } }
     }
 
+    func preloadAssets(for project: Project, packageURL: URL) async {
+        let opened = await ProjectRenderer.openVideoAssets(for: project, packageURL: packageURL)
+        let box = OpenedVideosBox(opened)
+        await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+            queue.async {
+                for (file, video) in box.items {
+                    self.renderer.registerAssetVideo(video, forFile: file)
+                }
+                cont.resume()
+            }
+        }
+    }
+
     private func drain() {
         while true {
             lock.lock()
@@ -147,9 +169,13 @@ final class PreviewWorker: @unchecked Sendable {
         let canvas = CanvasSize(width: Int(job.size.width), height: Int(job.size.height))
         do {
             let description = try renderer.compose(timelineTime: job.time, canvas: canvas)
-            let frame = try renderer.video.frame(at: description.sourceTime)
+            let screenSrc = renderer.resolveSource(track: .screen, atSourceTime: description.sourceTime)
+            let frame = try screenSrc.video?.frame(at: screenSrc.time)
             var cameraBuffer: CVPixelBuffer?
-            if description.webcam != nil { cameraBuffer = try? renderer.cameraVideo?.frame(at: description.sourceTime) }
+            if description.webcam != nil {
+                let camSrc = renderer.resolveSource(track: .camera, atSourceTime: description.sourceTime)
+                cameraBuffer = try? camSrc.video?.frame(at: camSrc.time)
+            }
             // Only now take a drawable: holding one through a slow decode would starve the layer.
             guard let drawable = job.layer.layer.nextDrawable(), let cb = ctx.queue.makeCommandBuffer() else { return }
             var hold: CVMetalTexture?
@@ -172,6 +198,11 @@ final class PreviewWorker: @unchecked Sendable {
     }
 }
 
+private final class OpenedVideosBox: @unchecked Sendable {
+    let items: [(String, SourceVideo)]
+    init(_ items: [(String, SourceVideo)]) { self.items = items }
+}
+
 /// Keeps the wrapped source textures alive until the GPU has finished with the frame.
 private final class TextureHold: @unchecked Sendable {
     private let textures: [CVMetalTexture?]
@@ -182,11 +213,14 @@ private final class TextureHold: @unchecked Sendable {
 actor StillRenderer {
     private var renderer: ProjectRenderer?
     private var openedFor: URL?
+    private var openedAssetsSignature: String = ""
 
     func image(project: Project, packageURL: URL, cursorTrack: CursorTrack?, time: Double, canvas: CanvasSize) async throws -> CGImage {
-        if renderer == nil || openedFor != packageURL {
+        let signature = project.mediaAssets.map { "\($0.id):\($0.file)" }.joined(separator: ",")
+        if renderer == nil || openedFor != packageURL || openedAssetsSignature != signature {
             renderer = try await ProjectRenderer.open(project: project, packageURL: packageURL, cursorTrack: cursorTrack)
             openedFor = packageURL
+            openedAssetsSignature = signature
         }
         guard let renderer else { throw LaochenError(.renderFailed, "No renderer.") }
         renderer.update(project: project, cursorTrack: cursorTrack)

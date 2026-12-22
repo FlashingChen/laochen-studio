@@ -376,6 +376,59 @@ public struct AudioSetOp: OpPayload {
     public init(mic: AudioPatch? = nil, system: AudioPatch? = nil) { self.mic = mic; self.system = system }
 }
 
+/// Replaces a core media track (`screen`, `camera`, `mic`, `system`) over a slot range using an already-imported `MediaAsset`.
+public struct TrackReplaceOp: OpPayload {
+    public var track: TrackKind
+    public var assetId: String
+    /// Slot start (nil with `end == nil` replaces the whole track `0...sourceDuration`).
+    public var start: Double?
+    /// Slot end.
+    public var end: Double?
+    /// If true, `start` and `end` are source times; otherwise timeline times.
+    public var source: Bool?
+    /// Optional subrange start inside the asset (seconds, default 0).
+    public var sourceStart: Double?
+    /// Optional subrange end inside the asset (seconds, default asset.duration).
+    public var sourceEnd: Double?
+    /// Fit mode (`speed`, `trim`, `hold`). Defaults to `speed`.
+    public var fit: FitMode?
+    static let opName = "track.replace"
+    static let keys: Set<String> = ["track", "assetId", "start", "end", "source", "sourceStart", "sourceEnd", "fit"]
+    public init(
+        track: TrackKind,
+        assetId: String,
+        start: Double? = nil,
+        end: Double? = nil,
+        source: Bool? = nil,
+        sourceStart: Double? = nil,
+        sourceEnd: Double? = nil,
+        fit: FitMode? = nil
+    ) {
+        self.track = track
+        self.assetId = assetId
+        self.start = start
+        self.end = end
+        self.source = source
+        self.sourceStart = sourceStart
+        self.sourceEnd = sourceEnd
+        self.fit = fit
+    }
+}
+
+public struct TrackRevertOp: OpPayload {
+    public var id: String
+    static let opName = "track.revert"
+    static let keys: Set<String> = ["id"]
+    public init(id: String) { self.id = id }
+}
+
+public struct TrackClearOp: OpPayload {
+    public var track: TrackKind
+    static let opName = "track.clear"
+    static let keys: Set<String> = ["track"]
+    public init(track: TrackKind) { self.track = track }
+}
+
 // MARK: - EditOp
 
 /// One edit operation. Decoded from `{ "op": "edit.split", ... }` as used in `laochen apply` files.
@@ -401,6 +454,9 @@ public enum EditOp: Decodable, Equatable, Sendable {
     case styleSet(StyleSetOp)
     case audioSet(AudioSetOp)
     case outputSet(OutputSetOp)
+    case trackReplace(TrackReplaceOp)
+    case trackRevert(TrackRevertOp)
+    case trackClear(TrackClearOp)
 
     public static let knownNames: [String] = [
         SplitOp.opName, DeleteRangeOp.opName, TrimOp.opName, SpeedOp.opName,
@@ -409,6 +465,7 @@ public enum EditOp: Decodable, Equatable, Sendable {
         MaskAddOp.opName, MaskUpdateOp.opName, MaskRemoveOp.opName,
         CameraAddOp.opName, CameraUpdateOp.opName, CameraRemoveOp.opName, CameraSetOp.opName,
         CursorSetOp.opName, StyleSetOp.opName, AudioSetOp.opName, OutputSetOp.opName,
+        TrackReplaceOp.opName, TrackRevertOp.opName, TrackClearOp.opName,
     ]
 
     public var name: String {
@@ -434,6 +491,9 @@ public enum EditOp: Decodable, Equatable, Sendable {
         case .styleSet: StyleSetOp.opName
         case .audioSet: AudioSetOp.opName
         case .outputSet: OutputSetOp.opName
+        case .trackReplace: TrackReplaceOp.opName
+        case .trackRevert: TrackRevertOp.opName
+        case .trackClear: TrackClearOp.opName
         }
     }
 
@@ -480,6 +540,9 @@ public enum EditOp: Decodable, Equatable, Sendable {
         case StyleSetOp.opName: self = .styleSet(try payload(StyleSetOp.self))
         case AudioSetOp.opName: self = .audioSet(try payload(AudioSetOp.self))
         case OutputSetOp.opName: self = .outputSet(try payload(OutputSetOp.self))
+        case TrackReplaceOp.opName: self = .trackReplace(try payload(TrackReplaceOp.self))
+        case TrackRevertOp.opName: self = .trackRevert(try payload(TrackRevertOp.self))
+        case TrackClearOp.opName: self = .trackClear(try payload(TrackClearOp.self))
         default:
             throw LaochenError(.invalidOp, "Unknown op \"\(name)\".", hint: "Known ops: \(Self.knownNames.joined(separator: ", ")).")
         }

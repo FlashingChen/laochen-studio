@@ -23,6 +23,8 @@ public struct Project: Codable, Equatable, Sendable {
     public var style: StyleSettings
     public var audio: AudioSettings
     public var export: ExportSettings
+    public var mediaAssets: [MediaAsset]
+    public var trackOverrides: TrackOverrides
     public var idCounters: IDCounters
     public var group: String?
 
@@ -39,6 +41,8 @@ public struct Project: Codable, Equatable, Sendable {
         style: StyleSettings = .init(),
         audio: AudioSettings = .init(),
         export: ExportSettings = .init(),
+        mediaAssets: [MediaAsset] = [],
+        trackOverrides: TrackOverrides = .init(),
         idCounters: IDCounters = .init(),
         group: String? = nil
     ) {
@@ -54,13 +58,15 @@ public struct Project: Codable, Equatable, Sendable {
         self.style = style
         self.audio = audio
         self.export = export
+        self.mediaAssets = mediaAssets
+        self.trackOverrides = trackOverrides
         self.idCounters = idCounters
         self.group = group
     }
 
     private enum CodingKeys: String, CodingKey {
         case schemaVersion, name, group, sources, timeline, zoomSegments, tiltSegments, camera, masks
-        case cursor, style, audio, export, idCounters
+        case cursor, style, audio, export, mediaAssets, trackOverrides, idCounters
     }
 
     public init(from decoder: Decoder) throws {
@@ -78,6 +84,8 @@ public struct Project: Codable, Equatable, Sendable {
         style = try c.decodeIfPresent(StyleSettings.self, forKey: .style) ?? .init()
         audio = try c.decodeIfPresent(AudioSettings.self, forKey: .audio) ?? .init()
         export = try c.decodeIfPresent(ExportSettings.self, forKey: .export) ?? .init()
+        mediaAssets = try c.decodeIfPresent([MediaAsset].self, forKey: .mediaAssets) ?? []
+        trackOverrides = try c.decodeIfPresent(TrackOverrides.self, forKey: .trackOverrides) ?? .init()
         idCounters = try c.decodeIfPresent(IDCounters.self, forKey: .idCounters) ?? .init()
     }
 
@@ -679,15 +687,20 @@ public struct IDCounters: Codable, Equatable, Sendable {
     public var tilt: Int
     public var camera: Int
     public var mask: Int
-    public init(clip: Int = 0, zoom: Int = 0, tilt: Int = 0, camera: Int = 0, mask: Int = 0) {
+    public var asset: Int
+    public var trackOverride: Int
+    public init(clip: Int = 0, zoom: Int = 0, tilt: Int = 0, camera: Int = 0, mask: Int = 0,
+                asset: Int = 0, trackOverride: Int = 0) {
         self.clip = clip
         self.zoom = zoom
         self.tilt = tilt
         self.camera = camera
         self.mask = mask
+        self.asset = asset
+        self.trackOverride = trackOverride
     }
 
-    private enum CodingKeys: String, CodingKey { case clip, zoom, tilt, camera, mask }
+    private enum CodingKeys: String, CodingKey { case clip, zoom, tilt, camera, mask, asset, trackOverride }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -696,11 +709,13 @@ public struct IDCounters: Codable, Equatable, Sendable {
         tilt = try c.decodeIfPresent(Int.self, forKey: .tilt) ?? 0
         camera = try c.decodeIfPresent(Int.self, forKey: .camera) ?? 0
         mask = try c.decodeIfPresent(Int.self, forKey: .mask) ?? 0
+        asset = try c.decodeIfPresent(Int.self, forKey: .asset) ?? 0
+        trackOverride = try c.decodeIfPresent(Int.self, forKey: .trackOverride) ?? 0
     }
 }
 
 public enum IDKind: Sendable {
-    case clip, zoom, tilt, camera, mask
+    case clip, zoom, tilt, camera, mask, asset, trackOverride
 
     var prefix: String {
         switch self {
@@ -709,12 +724,14 @@ public enum IDKind: Sendable {
         case .tilt: "t"
         case .camera: "cam"
         case .mask: "m"
+        case .asset: "a"
+        case .trackOverride: "ov"
         }
     }
 }
 
 extension Project {
-    /// Allocates a never-reused id such as `c4`, `z2`, `t1`, `m1`.
+    /// Allocates a never-reused id such as `c4`, `z2`, `t1`, `m1`, `a1`, `ov1`.
     public mutating func nextId(_ kind: IDKind) -> String {
         let existing: [String] = switch kind {
         case .clip: timeline.clips.map(\.id)
@@ -722,6 +739,9 @@ extension Project {
         case .tilt: tiltSegments.map(\.id)
         case .camera: camera.segments.map(\.id)
         case .mask: masks.map(\.id)
+        case .asset: mediaAssets.map(\.id)
+        case .trackOverride:
+            (trackOverrides.screen + trackOverrides.camera + trackOverrides.mic + trackOverrides.system).map(\.id)
         }
         let maxExisting = existing.compactMap { Int($0.dropFirst(kind.prefix.count)) }.max() ?? 0
         let counter: Int
@@ -741,6 +761,12 @@ extension Project {
         case .mask:
             counter = max(idCounters.mask, maxExisting) + 1
             idCounters.mask = counter
+        case .asset:
+            counter = max(idCounters.asset, maxExisting) + 1
+            idCounters.asset = counter
+        case .trackOverride:
+            counter = max(idCounters.trackOverride, maxExisting) + 1
+            idCounters.trackOverride = counter
         }
         return "\(kind.prefix)\(counter)"
     }

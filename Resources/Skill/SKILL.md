@@ -328,6 +328,30 @@ laochen tilt remove t1 --project "$PROJ" --json
 
 Segments are anchored to source time and may not overlap. Rotations are degrees within `±60`; `--perspective` is `0`–`1`; `--scale` is `0.4`–`4.0`; `--offset-x`/`--offset-y` are `-1`–`1`.
 
+### 6b. Replaceable Core Media Tracks (Screen / Camera / Mic / System)
+
+Laochen Studio keeps a fixed three-track model (**Screen**, **Camera**, **Audio**: `mic`/`system`). You can replace a whole track or a specific time range from another `.laochen` package (for `screen`, its `cursor.jsonl` is cloned automatically too!) or from a standalone media file (`.mov` / `.mp4` / `.wav` / `.m4a` / `.mp3`):
+
+```sh
+# Inspect current tracks, media assets, and active overrides
+laochen track list --json
+
+# Replace a screen range with a newly recorded `laochen act` package and regenerate auto-zooms
+laochen track replace screen --from take2.laochen --start 10 --end 25 --fit speed --regenerate-zoom --json
+
+# Import a webcam video into a project (even if it originally had no camera)
+laochen track replace camera --from talking-head.mp4 --all --fit trim --json
+
+# Replace mic or system audio track (supports .wav/.m4a/.mp3/.mp4/.mov or .laochen)
+laochen track replace mic --from voiceover.wav --all --fit hold --json
+
+# Revert one override or clear a track back to the original recording
+laochen track revert ov1 --json
+laochen track clear screen --json
+```
+
+Fit modes: `speed` (smoothly adjusts speed to fill the slot exactly, default), `trim` (plays at 1x, trims if longer), `hold` (plays at 1x, freezes last frame / silence if shorter). Imported assets are cloned into `media/` inside the `.laochen` package so undo, redo, and checkpoints never break. External screen videos without cursor data intentionally show no cursor in that range (never bleeding the old recording's pointer or clicks).
+
 ### 7. Style, Wallpapers, Cursor & Audio
 
 ```sh
@@ -458,6 +482,9 @@ Every op uses camelCase keys (unknown keys are rejected):
 | `style.set` | `background` (`{type, colors}` or `{type: "image", path}`), `padding`, `cornerRadius`, `shadow` (`{radius, opacity, offsetY}`), `aspect` |
 | `audio.set` | `mic` (`{gain, muted}`), `system` (`{gain, muted}`) |
 | `output.set` | `aspect`, `codec`, `fps`, `exportAspects` |
+| `track.replace` | `track` (`screen`\|`camera`\|`mic`\|`system`), `assetId`, `start`, `end`, `source`, `sourceStart`, `sourceEnd`, `fit` (`speed`\|`trim`\|`hold`) |
+| `track.revert` | `id` |
+| `track.clear` | `track` (`screen`\|`camera`\|`mic`\|`system`) |
 
 ---
 

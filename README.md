@@ -170,6 +170,13 @@ flowchart LR
 
 **Requirements:** macOS 15+, Xcode / Swift 6 toolchain (or download the prebuilt DMG/ZIP from Releases).
 
+**One-line installs:** Homebrew installs the app and `laochen` CLI; `npx skills` installs the Agent Skill for Claude Code, Codex, Cursor, Antigravity, and other supported agents.
+
+```sh
+brew install --cask flashingchen/tap/laochen-studio
+npx skills add FlashingChen/laochen-studio
+```
+
 **Prebuilt Release:** The `v0.7.0` arm64 release DMG is **6.7 MiB / 7.0 MB** (ZIP: **6.0 MiB / 6.3 MB**). GitHub Release builds are ad-hoc signed and not Apple-notarized yet. On first launch, if Gatekeeper warns that the app can't be verified or is damaged, clear quarantine once (or click **Open Anyway** in System Settings → Privacy & Security):
 
 ```sh

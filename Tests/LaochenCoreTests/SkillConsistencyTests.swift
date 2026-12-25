@@ -13,6 +13,17 @@ final class SkillConsistencyTests: XCTestCase {
         return try String(contentsOf: skillURL, encoding: .utf8)
     }
 
+    func testPublishedSkillMatchesBundledSkillByteForByte() throws {
+        let testFile = URL(fileURLWithPath: #filePath)
+        let repoRoot = testFile
+            .deletingLastPathComponent() // LaochenCoreTests
+            .deletingLastPathComponent() // Tests
+            .deletingLastPathComponent() // repo root
+        let bundledSkill = try Data(contentsOf: repoRoot.appendingPathComponent("Resources/Skill/SKILL.md"))
+        let publishedSkill = try Data(contentsOf: repoRoot.appendingPathComponent("skills/laochen-studio/SKILL.md"))
+        XCTAssertEqual(publishedSkill, bundledSkill, "The published Agent Skill must match the bundled skill byte-for-byte.")
+    }
+
     func testApplyOpReferenceMatchesEditOpKnownNames() throws {
         let md = try loadSkillMarkdown()
         guard let sectionRange = md.range(of: "## `laochen apply` Op Reference") else {

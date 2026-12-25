@@ -5,9 +5,9 @@
 # Laochen Studio
 <sub>老陈录屏 · 开源原生 macOS 录屏与轻剪工具</sub>
 
-**6.8 MB 开源原生 Mac 录屏，你的 AI 也能直接动手剪。**
+**免费开源 macOS 录屏与 Screen Studio 开源替代，安装包不到 7 MB，AI 也能直接动手剪。**
 
-<sub>MIT 开源免费，无订阅、无水印、无导出付费墙。拍出镜教程还是做软件演示，一步自带平滑跟焦、镜头切换与跟随滚动的本地隐私模糊；接入你手头的 Claude Code、Codex、Antigravity 或 Orca，和你共用同一条原生时间线去气口、删重说、导多画幅——全程可微调、可撤回。</sub>
+<sub>支持摄像头与屏幕录制、本地隐私模糊和 AI 粗剪；屏幕、摄像头、音频轨可整轨或按时间区间局部替换。MIT 开源免费，无订阅、无水印、无导出付费墙；接入你手头的 AI，和你共用同一条原生时间线，所有改动都可微调、可撤回。</sub>
 
 [官网](https://studio.chenyuxia.com/zh-cn/) · [English](README.md) · 简体中文
 
@@ -15,7 +15,7 @@
 [![macOS 15+](https://img.shields.io/badge/macOS-15%2B-000000?style=flat-square&logo=apple&logoColor=white)](#快速开始)
 [![Swift 6](https://img.shields.io/badge/Swift-6-F05138?style=flat-square&logo=swift&logoColor=white)](#快速开始)
 [![Metal](https://img.shields.io/badge/Renderer-Metal-5E5CE6?style=flat-square)](#架构设计)
-[![v0.6.0](https://img.shields.io/badge/v0.6.0-6.8%20MB%20DMG-34C759?style=flat-square)](#快速开始)
+[![v0.7.0](https://img.shields.io/badge/v0.7.0-7.0%20MB%20DMG-34C759?style=flat-square)](#快速开始)
 [![MIT License](https://img.shields.io/badge/License-MIT-007AFF?style=flat-square)](LICENSE)
 
 <br />
@@ -33,16 +33,19 @@
 ### 1. 同一条原生时间线，你和你的 AI Agent 都能改
 不收 API Key、无内置收费模型。直接接入你手头的 AI（Claude Code、Codex、Antigravity 或 Orca）去气口、删口误重说、加速空白等待、切镜头、整理项目库。不是黑盒——所有改动直接落在同一条可视化原生时间线上，共享 `⌘Z` 撤销栈与安全检查点，随时可微调、可撤回。菜单栏一键安装 CLI（`Laochen Studio → 安装命令行工具 (laochen)…`）。
 
-### 2. 录完就体面：出镜构图、平滑跟焦与 3D 倾斜
+### 2. 屏幕 / 摄像头 / 音频轨都能局部替换，不必整片重录
+支持整轨替换，也能只替换指定时间段；自动 Fit-to-Slot 对齐时长。用另一份 `.laochen` 项目的屏幕轨替换时，会一并带入各自独立的光标轨迹，避免串轨。可以先录口播再让 AI 补录软件演示，也可以在 UI 改版后只重录那 20 秒。
+
+### 3. 录完就体面：出镜构图、平滑跟焦与 3D 倾斜
 支持全屏出镜与圆角画中画自由切换，放大时摄像头自动缩小避让，每个导出画幅独立记住位置。配合平滑弹簧跟焦缩放、矢量光标与自然 3D 倾斜，开录即成片——既可在舞台上手拖微调，也可让 Agent 按节奏编排。
 
-### 3. 跟随滚动与缩放的本地隐私模糊
+### 4. 跟随滚动与缩放的本地隐私模糊
 框住 API Key、邮箱、账单或私信，默认柔和磨砂模糊带淡入淡出，也可切换马赛克。100% 本地处理不上传云端，滚屏、放大或 3D 倾斜时紧贴不漂移。
 
-### 4. 6.8 MB 原生轻快，一次导多画幅，导出前零付费墙
+### 5. 不到 7 MB 原生轻快，一次导多画幅，导出前零付费墙
 无需 Electron 与 ffmpeg。一次录制同时导出 `16:9` / `4:3` / `3:4` / `9:16`（以及 `1:1` 与原比例），最高 4K 60fps MP4 与轻量 GIF；取消导出绝不误删旧文件。MIT 彻底开源免费。
 
-### 5. 界面改版了？经你批准，AI 还能亲自上场重录软件演示
+### 6. 界面改版了？经你批准，AI 还能亲自上场重录软件演示
 UI 改版不想重录十遍时，交给 AI 自动操作重录纯软件演示。动手前先在右上角弹出不入画审批弹窗，标明预计时长，你点「允许」才动手；中途随时按 `Esc` 秒停。
 
 <div align="center">
@@ -57,7 +60,7 @@ UI 改版不想重录十遍时，交给 AI 自动操作重录纯软件演示。�
 
 常规功能保持克制，界面与命令行都能调用：
 
-- **多源采集与隐私轨道**：支持显示器、窗口（Z 序悬停点选）、自定义区域录制；单胶囊 HUD 内嵌摄像头预览；独立输出 `screen.mov`、`mic.wav`、`system.wav`、`camera.mov` 与脱敏 `cursor.jsonl`（只记修饰键，绝不记输入的字符内容）。
+- **屏幕 / 摄像头 / 音频轨可替换**：显示器、窗口或区域录制，支持摄像头与屏幕同录；可整轨或按时间段替换屏幕、摄像头、麦克风、系统音频，自动 Fit-to-Slot 对齐时长。来自另一份 `.laochen` 项目的屏幕轨会带入独立光标轨迹。原始媒体与脱敏 `cursor.jsonl` 分开保存（只记修饰键，绝不记输入的字符内容）。
 - **自动缩放、矢量光标与静止加速**：基于点击与输入活动自动聚类生成临界阻尼弹簧运镜（支持自动跟随或手动定格）；高分矢量光标与点击波纹/脉冲；`laochen edit idle` 自动加速（`8×`）或剪除无操作片段。
 - **3D 倾斜片段**：锚定源时间的非重叠 3D 变换（`rotateX/Y/Z`、透视、缩放倍率、X/Y 偏移），相邻片段平滑过渡。
 - **摄像头画中画与样式**：圆角小窗 / `full` / `hidden` 片段切换，支持玻璃边框、缩放时自动缩小；纯色、OKLab 渐变、内置或系统壁纸，自动记忆默认样式。
@@ -75,8 +78,10 @@ UI 改版不想重录十遍时，交给 AI 自动操作重录纯软件演示。�
 
 ## 底层能力：CLI 与自动化参考
 
-### 单写路径 Unix Socket IPC（56 个方法）
+### 单写路径 Unix Socket IPC（60 个方法）
 无论是 GUI 拖拽、侧边栏参数、助手面板还是 CLI 调用，所有写操作都经由本地 Unix Socket（`~/Library/Application Support/LaochenStudio/laochen.sock`）进入 `LaochenStudio.app` 宿主会话。人类和 Agent 100% 平权共享同一条 `⌘Z` 撤销栈（`LAOCHEN_AUTHOR=user|agent|cli`）、命名检查点，以及通过 `laochen apply -`（stdin JSON，支持 `--dry-run`）提交的原子级批量编辑。
+
+可用 `laochen track list` 查看轨道，用 `laochen track replace` 整轨或局部替换，再用 `laochen track revert` 撤回单次替换，或用 `laochen track clear` 清除某轨的全部替换。
 
 ### 双向 `source-to-timeline TimeMap`
 缩放片段、3D 倾斜片段、摄像头片段与光标事件都锚定在**源时间**上。Agent 基于原始轨（`screen.mov`、`mic.wav`、`system.wav`、`cursor.jsonl`）做粗剪或变速时，`timemap` 负责在源时间与时间线时间之间精确双向换算，剪完不错位：
@@ -140,7 +145,7 @@ laochen record stop --json
 ```mermaid
 flowchart LR
     Human["人类创作者 (SwiftUI / AppKit 界面)"] --> Host
-    Agent["AI Agent (Claude Code · Codex · Antigravity · Orca)"] -->|"Unix Socket JSON IPC (56 个方法)"| Host
+    Agent["AI Agent (Claude Code · Codex · Antigravity · Orca)"] -->|"Unix Socket JSON IPC (60 个方法)"| Host
 
     subgraph Host["LaochenStudio.app 宿主进程"]
         direction TB
@@ -166,7 +171,7 @@ flowchart LR
 
 **环境要求：** macOS 15+，Xcode / Swift 6 工具链（或直接从 Releases 下载预编译 DMG/ZIP）。
 
-**预编译版本放行：** `v0.6.0` arm64 安装包仅约 **6.8 MB DMG / 6.1 MB ZIP**。当前 GitHub Release 的 DMG/ZIP 采用 ad-hoc 签名、暂未做 Apple 公证。首次打开若被 Gatekeeper 拦截（「无法验证开发者」或「已损坏」），终端执行一次放行即可（或在「系统设置 → 隐私与安全性」里点「仍要打开」）：
+**预编译版本放行：** `v0.7.0` arm64 DMG 为 **6.7 MiB / 7.0 MB**（ZIP：**6.0 MiB / 6.3 MB**）。当前 GitHub Release 的 DMG/ZIP 采用 ad-hoc 签名、暂未做 Apple 公证。首次打开若被 Gatekeeper 拦截（「无法验证开发者」或「已损坏」），终端执行一次放行即可（或在「系统设置 → 隐私与安全性」里点「仍要打开」）：
 
 ```sh
 xattr -cr /Applications/LaochenStudio.app
@@ -226,7 +231,7 @@ laochen-studio/
 │   ├── LaochenCapture/     # ScreenCaptureKit、ActionRunner、音视频/摄像头写入、光标监听、权限
 │   ├── LaochenRender/      # 纯逻辑 FrameComposer、CameraPath、TiltTrack、Metal 渲染与 GifExporter
 │   ├── LaochenIPC/         # Unix Socket 换行分隔 JSON 协议
-│   ├── LaochenStudioKit/   # 宿主会话、IPC 路由（56 个方法）、SwiftUI/AppKit 界面与录制 HUD
+│   ├── LaochenStudioKit/   # 宿主会话、IPC 路由（60 个方法）、SwiftUI/AppKit 界面与录制 HUD
 │   ├── LaochenStudio/      # App 入口
 │   └── laochen/            # 轻量 CLI 客户端（swift-argument-parser）
 ├── Tests/                  # Core、IPC、Capture、Render、Studio 测试套件

@@ -4,9 +4,9 @@
 
 # Laochen Studio
 
-**The Agent-Native Screen Studio for macOS — 6.8 MB, MIT open-source, zero subscriptions or export paywalls.**
+**A free, open-source macOS screen recorder and Screen Studio alternative — under 7 MB, MIT licensed, with no subscriptions or export paywalls.**
 
-<sub>Record talking-head tutorials and product demos with smooth auto-zoom, camera framing, and scrolling-safe local privacy blur — then let Claude Code, Codex, Antigravity, or your own hands edit cuts, retakes, and multi-aspect exports on the exact same native timeline.</sub>
+<sub>Record your webcam and screen together, add scrolling-safe local privacy blur, then make AI rough cuts and multi-aspect exports on the same native timeline. Replace screen, camera, or audio tracks in a full take or just a time range.</sub>
 
 [Website](https://studio.chenyuxia.com) · English · [简体中文](README.zh-CN.md)
 
@@ -14,7 +14,7 @@
 [![macOS 15+](https://img.shields.io/badge/macOS-15%2B-000000?style=flat-square&logo=apple&logoColor=white)](#quick-start)
 [![Swift 6](https://img.shields.io/badge/Swift-6-F05138?style=flat-square&logo=swift&logoColor=white)](#quick-start)
 [![Metal](https://img.shields.io/badge/Renderer-Metal-5E5CE6?style=flat-square)](#architecture)
-[![v0.6.0](https://img.shields.io/badge/v0.6.0-6.8%20MB%20DMG-34C759?style=flat-square)](#quick-start)
+[![v0.7.0](https://img.shields.io/badge/v0.7.0-7.0%20MB%20DMG-34C759?style=flat-square)](#quick-start)
 [![MIT License](https://img.shields.io/badge/License-MIT-007AFF?style=flat-square)](LICENSE)
 
 <br />
@@ -32,16 +32,19 @@
 ### 1. One Native Timeline, Shared by You and Your AI
 No built-in paid models and no API keys. Bring your existing AI (Claude Code, Codex, Antigravity, or Orca) to trim dead air, remove retakes, speed up idle waits, switch camera cuts, and organize your project library. Nothing is a black box: every edit lands directly on the native timeline with a shared `⌘Z` undo stack and safety checkpoints—tweak or revert anything anytime. Install the CLI in one click from **`Laochen Studio → 安装命令行工具 (laochen)…`**.
 
-### 2. Studio-Ready Camera Framing, Auto-Zoom & 3D Tilt
+### 2. Replace Screen, Camera & Audio Tracks Without Re-Recording Everything
+Replace a whole screen, camera, or audio track, or just the time slot that needs a new take. Fit-to-slot matches the replacement duration automatically. Replacing a screen track from another `.laochen` project brings along its own cursor track, so the pointer stays with the right take. Record your narration first and let AI fill in the software demo, or redo just the 20 seconds affected by a UI update.
+
+### 3. Studio-Ready Camera Framing, Auto-Zoom & 3D Tilt
 Switch smoothly between full-screen camera and rounded picture-in-picture, shrink out of the way automatically during zooms, and remember separate camera placement per aspect ratio. Spring-damped auto-zoom, vector cursor redraw, and subtle 3D tilt segments give walkthroughs polish on the first pass—drag them by hand on the stage, or let your AI arrange them to match your pacing.
 
-### 3. Scrolling-Safe Local Privacy Blur
+### 4. Scrolling-Safe Local Privacy Blur
 Cover API keys, emails, billing dashboards, or DMs with a soft frosted blur (default, with gentle fade-in/out) or mosaic. Masks follow scrolling and moving content, stay locked through zooms and 3D tilts, and render 100% locally—nothing leaves your Mac.
 
-### 4. 6.8 MB Native Mac App, Multi-Aspect 4K & GIF, Zero Paywalls
+### 5. Under 7 MB, Multi-Aspect 4K & GIF, Zero Paywalls
 No Electron, no ffmpeg. Export `16:9`, `4:3`, `3:4`, `9:16`, `1:1`, and `source`—up to 4K 60 fps MP4 or lightweight GIF—from a single recording. Cancelling or failing an export never deletes an existing file. Completely free and MIT licensed.
 
-### 5. UI Changed? Click Allow and Let Your AI Re-Record the Demo
+### 6. UI Changed? Click Allow and Let Your AI Re-Record the Demo
 When a UI update would otherwise force ten retakes, your AI can drive and record a clean software demo on its own. A non-captured top-right approval prompt shows the estimated duration and waits for your click to allow; press `Esc` anytime to stop immediately.
 
 <div align="center">
@@ -56,7 +59,7 @@ When a UI update would otherwise force ten retakes, your AI can drive and record
 
 Everything else stays native, fast, and accessible from both the GUI and CLI:
 
-- **Capture targets & isolated tracks**: Display, window (front-to-back hover picker), or area capture; single-capsule HUD with live camera preview drawer; isolated `screen.mov`, `mic.wav`, `system.wav`, `camera.mov`, and privacy-safe `cursor.jsonl` (modifiers only, never typed characters).
+- **Capture, webcam & replaceable tracks**: Display, window (front-to-back hover picker), or area capture; record your webcam and screen together; replace whole screen, camera, mic, or system audio tracks, or just a time range. Duration fits the slot automatically, and a screen take from another `.laochen` project keeps its separate cursor track. Raw media and privacy-safe `cursor.jsonl` (modifiers only, never typed characters) stay isolated.
 - **Auto-zoom, cursor & idle compression**: Click/typing activity clusters into critically damped spring camera moves (auto-follow or manual framing); vector cursor redraw with click ripples/pulses; automatic idle speed-up (`8×`) or cut via `laochen edit idle`.
 - **3D tilt segments**: Non-overlapping source-time 3D motion segments (`rotateX/Y/Z`, perspective, scale, X/Y offset) with adjacent-segment blending.
 - **Webcam & styling**: Rounded PiP, `full`, and `hidden` camera segments with border and shrink-on-zoom; solid, OKLab gradient, bundled, or macOS desktop wallpapers with remembered defaults.
@@ -74,8 +77,10 @@ Everything else stays native, fast, and accessible from both the GUI and CLI:
 
 ## Under the Hood: CLI & Automation Reference
 
-### Single Write Path over Unix Socket IPC (56 Methods)
+### Single Write Path over Unix Socket IPC (60 Methods)
 Every edit — GUI drag, Inspector control, Assistant prompt, or CLI call — flows through `LaochenStudio.app` over a local Unix socket (`~/Library/Application Support/LaochenStudio/laochen.sock`). Humans and agents are equal clients sharing one `⌘Z` undo stack (`LAOCHEN_AUTHOR=user|agent|cli`), named checkpoints, and atomic batch edits via `laochen apply -` (stdin JSON, with `--dry-run` validation).
+
+Manage replaceable tracks from the CLI with `laochen track list`, `laochen track replace`, `laochen track revert`, and `laochen track clear`.
 
 ### Bidirectional Source-to-Timeline `TimeMap`
 Zoom segments, 3D tilt segments, camera segments, and recorded events live in **source time**. When an agent cuts or speeds up clips from raw tracks (`screen.mov`, `mic.wav`, `system.wav`, `cursor.jsonl`), `timemap` converts cleanly between source time and timeline time without drifting edits:
@@ -139,7 +144,7 @@ Supported `act` actions: `move`, `click`, `doubleClick`, `rightClick`, `drag`, `
 ```mermaid
 flowchart LR
     Human["Human (SwiftUI / AppKit UI)"] --> Host
-    Agent["AI Agent (Claude Code · Codex · Antigravity · Orca)"] -->|"Unix Socket JSON IPC (56 methods)"| Host
+    Agent["AI Agent (Claude Code · Codex · Antigravity · Orca)"] -->|"Unix Socket JSON IPC (60 methods)"| Host
 
     subgraph Host["LaochenStudio.app Host Process"]
         direction TB
@@ -165,7 +170,7 @@ flowchart LR
 
 **Requirements:** macOS 15+, Xcode / Swift 6 toolchain (or download the prebuilt DMG/ZIP from Releases).
 
-**Prebuilt Release:** The `v0.6.0` arm64 release is **~6.8 MB DMG / 6.1 MB ZIP**. GitHub Release builds are ad-hoc signed and not Apple-notarized yet. On first launch, if Gatekeeper warns that the app can't be verified or is damaged, clear quarantine once (or click **Open Anyway** in System Settings → Privacy & Security):
+**Prebuilt Release:** The `v0.7.0` arm64 release DMG is **6.7 MiB / 7.0 MB** (ZIP: **6.0 MiB / 6.3 MB**). GitHub Release builds are ad-hoc signed and not Apple-notarized yet. On first launch, if Gatekeeper warns that the app can't be verified or is damaged, clear quarantine once (or click **Open Anyway** in System Settings → Privacy & Security):
 
 ```sh
 xattr -cr /Applications/LaochenStudio.app
@@ -225,7 +230,7 @@ laochen-studio/
 │   ├── LaochenCapture/     # ScreenCaptureKit, ActionRunner, webcam/audio writers, cursor tap, TCC
 │   ├── LaochenRender/      # Pure FrameComposer, CameraPath, TiltTrack, Metal renderer, GifExporter
 │   ├── LaochenIPC/         # Codable newline-delimited JSON protocol over Unix socket
-│   ├── LaochenStudioKit/   # Host session, IPC router (56 methods), SwiftUI/AppKit UI & HUD
+│   ├── LaochenStudioKit/   # Host session, IPC router (60 methods), SwiftUI/AppKit UI & HUD
 │   ├── LaochenStudio/      # App entry point
 │   └── laochen/            # Thin CLI client (swift-argument-parser)
 ├── Tests/                  # Core, IPC, Capture, Render, Studio test suites

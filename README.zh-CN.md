@@ -171,6 +171,13 @@ flowchart LR
 
 **环境要求：** macOS 15+，Xcode / Swift 6 工具链（或直接从 Releases 下载预编译 DMG/ZIP）。
 
+**极速安装：** Homebrew 一行安装 App 和 `laochen` CLI；`npx skills` 可为 Claude Code、Codex、Cursor、Antigravity 等支持的 Agent 安装 Skill。
+
+```sh
+brew install --cask flashingchen/tap/laochen-studio
+npx skills add FlashingChen/laochen-studio
+```
+
 **预编译版本放行：** `v0.7.0` arm64 DMG 为 **6.7 MiB / 7.0 MB**（ZIP：**6.0 MiB / 6.3 MB**）。当前 GitHub Release 的 DMG/ZIP 采用 ad-hoc 签名、暂未做 Apple 公证。首次打开若被 Gatekeeper 拦截（「无法验证开发者」或「已损坏」），终端执行一次放行即可（或在「系统设置 → 隐私与安全性」里点「仍要打开」）：
 
 ```sh

@@ -473,8 +473,8 @@ Every op uses camelCase keys (unknown keys are rejected):
 | `tilt.add` | `start`, `end`, `rotateX`, `rotateY`, `rotateZ`, `perspective`, `scale`, `offsetX`, `offsetY`, `ease`, `source` |
 | `tilt.update` | `id`, `start`, `end`, `rotateX`, `rotateY`, `rotateZ`, `perspective`, `scale`, `offsetX`, `offsetY`, `ease`, `source` |
 | `tilt.remove` | `id` |
-| `mask.add` | `start`, `end`, `rect` (`[x,y,w,h]`), `endRect`, `keyframes`, `style` (`blur`\|`mosaic`), `intensity`, `source` |
-| `mask.update` | `id`, `start`, `end`, `rect` (`[x,y,w,h]`), `endRect`, `keyframes`, `clearKeyframes`, `style` (`blur`\|`mosaic`), `intensity`, `source` |
+| `mask.add` | `start`, `end`, `rect` (`[x,y,w,h]`), `endRect`, `keyframes`, `style` (`blur`\|`mosaic`), `intensity`, `fadeIn`, `fadeOut`, `source` |
+| `mask.update` | `id`, `start`, `end`, `rect` (`[x,y,w,h]`), `endRect`, `keyframes`, `clearKeyframes`, `style` (`blur`\|`mosaic`), `intensity`, `fadeIn`, `fadeOut`, `source` |
 | `mask.remove` | `id` |
 | `camera.add` | `start`, `end`, `mode` (`full`\|`hidden`), `source` |
 | `camera.update` | `id`, `start`, `end`, `mode` (`full`\|`hidden`), `source` |

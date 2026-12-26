@@ -893,6 +893,19 @@ struct MaskPanel: View {
                 let isPlayheadInside = rawSource >= m.start - 1e-3 && rawSource <= m.end + 1e-3
 
                 ControlGroup {
+                    Button("添加另一个打码", systemImage: "plus") {
+                        if let a = spans.first?.timelineStart, let b = spans.last?.timelineEnd, a < b {
+                            model.addMask(over: a...b)
+                        }
+                    }
+                    ForEach(model.committedProject.masks.filter { $0.id != m.id && $0.start <= rawSource && rawSource < $0.end }, id: \.id) { other in
+                        Button(other.style == .blur ? "切换到模糊打码" : "切换到马赛克打码") {
+                            model.selectMask(other.id)
+                        }
+                    }
+                }
+
+                ControlGroup {
                     FieldHeader(title: "打码样式", value: m.style == .blur ? "模糊" : "马赛克")
                     CapsuleSegmented(items: [
                         SegItem(id: MaskStyle.blur, title: "模糊", symbol: "aqi.medium", accessibility: "模糊"),

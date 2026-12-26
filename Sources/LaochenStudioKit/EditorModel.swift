@@ -389,6 +389,11 @@ final class EditorModel {
     /// Which auxiliary timeline lanes (3D tilt, mask, camera) are expanded.
     /// Fresh projects start collapsed; existing projects auto-expand lanes that already contain segments.
     var visibleAuxTracks: Set<AuxiliaryTrack> = []
+    var timelineHeight: Double {
+        var visibleScene = scene
+        visibleScene.visibleAuxTracks = visibleAuxTracks
+        return visibleScene.height
+    }
     /// Effective expanded auxiliary track count (ignores camera when project has no camera source).
     var visibleAuxTrackCount: Int {
         AuxiliaryTrack.displayOrder.filter { visibleAuxTracks.contains($0) && ($0 != .camera || hasCamera) }.count
@@ -409,7 +414,64 @@ final class EditorModel {
     /// Moves the playhead to the previous or next cut or clip edge.
     func jumpCut(forward: Bool) { seek(to: scene.edge(from: playback.time, forward: forward)) }
 
+    var selectedEffect: EffectCut.Selection? {
+        if let id = selectedZoomId { return .zoom(id) }
+        if let id = selectedTiltId { return .tilt(id) }
+        if let id = selectedMaskId { return .mask(id) }
+        if let id = selectedCameraId { return .camera(id) }
+        return nil
+    }
+
+    private var effectClipboard: EffectClipboard?
+
+    var canCopyEffect: Bool { selectedEffect != nil }
+    var hasEffectClipboard: Bool { effectClipboard != nil }
+    var canPasteEffect: Bool {
+        guard let copy = effectClipboard, let start = committedProject.timeMap.source(forTimeline: playback.time)?.source else { return false }
+        return copy.paste(project: committedProject, sourceStart: start) != nil
+    }
+    var canDuplicateEffect: Bool {
+        guard let selection = selectedEffect, let copy = EffectClipboard(project: committedProject, selection: selection) else { return false }
+        return copy.duplicate(project: committedProject) != nil
+    }
+    var canCutEffect: Bool {
+        guard let selection = selectedEffect else { return false }
+        return EffectCut.ops(project: committedProject, selection: selection, timelineTime: playback.time, operation: .split) != nil
+    }
+    func copyEffect() {
+        guard let selection = selectedEffect else { return }
+        effectClipboard = EffectClipboard(project: committedProject, selection: selection)
+    }
+    func pasteEffect() {
+        guard let copy = effectClipboard else { return }
+        guard let start = committedProject.timeMap.source(forTimeline: playback.time)?.source,
+              let ops = copy.paste(project: committedProject, sourceStart: start) else {
+            showError("无法粘贴：目标空间不足或与同类片段重叠。")
+            return
+        }
+        commit("粘贴动效", ops)
+    }
+    func duplicateEffect() {
+        guard let selection = selectedEffect, let copy = EffectClipboard(project: committedProject, selection: selection) else { return }
+        guard let ops = copy.duplicate(project: committedProject) else {
+            showError("无法创建副本：没有足够的可用空间。")
+            return
+        }
+        commit("创建动效副本", ops)
+    }
+
+    private func cutEffect(_ operation: EffectCut.Operation) -> Bool {
+        guard let selectedEffect else { return false }
+        if let ops = EffectCut.ops(project: committedProject, selection: selectedEffect, timelineTime: playback.time, operation: operation) {
+            commit("编辑动效片段", ops)
+        } else {
+            showError("请将播放头移到所选动效片段内部。")
+        }
+        return true
+    }
+
     func split() {
+        if cutEffect(.split) { return }
         let t = playback.time
         guard t > 0.001, t < scene.duration - 0.001 else { return }
         commit("分割", [.split(SplitOp(time: t))])
@@ -417,6 +479,7 @@ final class EditorModel {
 
     /// Ripple trim the start of the clip under the playhead to the playhead (Q).
     func trimLeft() {
+        if cutEffect(.trimLeft) { return }
         let current = TimelineScene.build(project: committedProject, track: nil)
         guard let result = current.trimLeftOps(at: playback.time) else { return }
         if playback.isPlaying { playback.pause() }
@@ -428,6 +491,7 @@ final class EditorModel {
 
     /// Ripple trim the end of the clip under the playhead to the playhead (W).
     func trimRight() {
+        if cutEffect(.trimRight) { return }
         let current = TimelineScene.build(project: committedProject, track: nil)
         guard let result = current.trimRightOps(at: playback.time) else { return }
         if playback.isPlaying { playback.pause() }
@@ -625,7 +689,12 @@ final class EditorModel {
 
     func addMask(over slot: ClosedRange<Double>) {
         let before = Set(committedProject.masks.map(\.id))
-        guard commit("隐私打码", TimelineScene.addMaskOps(slot)),
+        let count = committedProject.masks.filter { m in
+            committedProject.timeMap.spans(forSource: m.start, m.end).contains { $0.timelineStart < slot.upperBound && slot.lowerBound < $0.timelineEnd }
+        }.count
+        let offset = Double(count % 7) * 0.055
+        let rect = [0.25 + offset, 0.25 + offset, 0.30, 0.16]
+        guard commit("隐私打码", TimelineScene.addMaskOps(slot, rect: rect)),
               let id = session.project.masks.first(where: { !before.contains($0.id) })?.id else { return }
         selection = TimelineSelection()
         selectMask(id)

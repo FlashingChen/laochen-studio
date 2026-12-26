@@ -62,6 +62,22 @@ final class MaskIPCTests: XCTestCase {
         XCTAssertEqual(try host.session(for: nil).project.masks.count, 2)
     }
 
+    func testEditorAddsAndSelectsConcurrentMasks() throws {
+        let (host, _, dir) = try makeHost()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let session = try host.session(for: nil)
+        let editor = EditorModel(session: session, host: host)
+        for _ in 0..<3 { editor.addMask(over: 2...8) }
+        let masks = session.project.masks
+        XCTAssertEqual(masks.count, 3)
+        XCTAssertEqual(Set(masks.map(\.id)).count, 3)
+        XCTAssertEqual(Set(masks.map { $0.rect[0] }).count, 3)
+        editor.selectMask(masks[0].id)
+        XCTAssertEqual(editor.selectedMaskId, masks[0].id)
+        editor.removeMask(masks[1].id)
+        XCTAssertEqual(session.project.masks.count, 2)
+    }
+
     func testTimelineMaskLaneOverlapsAndMoveResize() throws {
         var p = Project.make(name: "TL", size: [1920, 1080], fps: 60, duration: 20)
         p.masks = [

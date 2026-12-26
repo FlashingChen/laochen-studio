@@ -1,5 +1,6 @@
 import AVFoundation
 import CoreVideo
+import ImageIO
 import LaochenCore
 @testable import LaochenRender
 import XCTest
@@ -154,6 +155,102 @@ final class MaskRenderTests: XCTestCase {
         let (masked, description) = try renderer.renderBGRA(timelineTime: 1, canvas: canvas)
         XCTAssertEqual(description.masks.count, 129)
         XCTAssertGreaterThan(meanAbsDiff(original, masked, width: canvas.width, rect: (140, 50, 240, 120)), 15)
+    }
+
+    private func imageBytes(_ image: CGImage) throws -> [UInt8] {
+        let w = image.width, h = image.height
+        var bytes = [UInt8](repeating: 0, count: w * h * 4)
+        let space = CGColorSpaceCreateDeviceRGB()
+        try bytes.withUnsafeMutableBytes { data in
+            let context = try XCTUnwrap(CGContext(data: data.baseAddress, width: w, height: h,
+                bitsPerComponent: 8, bytesPerRow: w * 4, space: space,
+                bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue))
+            context.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        }
+        return bytes
+    }
+
+    func testOverlappingMasksApplyInSequence() async throws {
+        try XCTSkipIf(MetalContext.shared == nil, "no Metal device")
+        let (pkg, base) = try makeProjectAndPackage(masks: [])
+        let renderer = try await ProjectRenderer.open(project: base, packageURL: pkg, cursorTrack: nil)
+        let blur = MaskSegment(id: "blur", start: 0, end: 2, rect: [0.15, 0.1, 0.7, 0.8], style: .blur, intensity: 0.95)
+        let mosaic = MaskSegment(id: "mosaic", start: 0, end: 2, rect: [0.25, 0.2, 0.5, 0.6], style: .mosaic, intensity: 0.8)
+        var p = base
+        p.masks = [mosaic]
+        renderer.update(project: p, cursorTrack: nil)
+        let (mosaicOnly, _) = try renderer.renderBGRA(timelineTime: 1, canvas: canvas)
+        p.masks = [blur, mosaic]
+        renderer.update(project: p, cursorTrack: nil)
+        let (both, _) = try renderer.renderBGRA(timelineTime: 1, canvas: canvas)
+        XCTAssertGreaterThan(meanAbsDiff(mosaicOnly, both, width: canvas.width, rect: (100, 60, 220, 120)), 10,
+            "the second mask must sample the already blurred source")
+    }
+
+    func testOverlappingStylesPreserveEarlierMaskDuringFade() async throws {
+        try XCTSkipIf(MetalContext.shared == nil, "no Metal device")
+        let (pkg, base) = try makeProjectAndPackage(masks: [])
+        let renderer = try await ProjectRenderer.open(project: base, packageURL: pkg, cursorTrack: nil)
+        for firstStyle in [MaskStyle.blur, .mosaic] {
+            for secondStyle in [MaskStyle.blur, .mosaic] {
+                let first = MaskSegment(id: "first", start: 0, end: 2, rect: [0.15, 0.1, 0.7, 0.8], style: firstStyle, intensity: 0.9)
+                let second = MaskSegment(id: "second", start: 0.9, end: 1.8, rect: [0.25, 0.2, 0.5, 0.6], style: secondStyle, intensity: 0.8)
+                var p = base
+                p.masks = [second]
+                renderer.update(project: p, cursorTrack: nil)
+                let (onlySecond, _) = try renderer.renderBGRA(timelineTime: 1, canvas: canvas)
+                p.masks = [first, second]
+                renderer.update(project: p, cursorTrack: nil)
+                let (both, desc) = try renderer.renderBGRA(timelineTime: 1, canvas: canvas)
+                XCTAssertGreaterThan(desc.masks[1].opacity, 0)
+                XCTAssertLessThan(desc.masks[1].opacity, 1)
+                XCTAssertGreaterThan(meanAbsDiff(onlySecond, both, width: canvas.width, rect: (100, 60, 220, 120)), 10,
+                    "earlier \(firstStyle) must survive fading \(secondStyle)")
+            }
+        }
+    }
+
+    func testFiveAndEightMasksAcrossFrameMP4AndGIF() async throws {
+        try XCTSkipIf(MetalContext.shared == nil, "no Metal device")
+        let (pkg, base) = try makeProjectAndPackage(masks: [])
+        let renderer = try await ProjectRenderer.open(project: base, packageURL: pkg, cursorTrack: nil)
+        let (original, _) = try renderer.renderBGRA(timelineTime: 1, canvas: canvas)
+        for count in [5, 8] {
+            var p = base
+            p.masks = (0..<count).map { i in
+                let x = Double(i % 4) * 0.25, y = Double(i / 4) * 0.5
+                return MaskSegment(id: "m\(i)", start: 0, end: 2,
+                    rect: [max(0, x - 0.02), max(0, y - 0.02), min(1 - max(0, x - 0.02), 0.27), min(1 - max(0, y - 0.02), 0.52)],
+                    style: i.isMultiple(of: 2) ? .blur : .mosaic, intensity: 0.9)
+            }
+            try p.validate()
+            for layer in [RenderLayer.clean, .cursor, .composed] {
+                renderer.update(project: RenderService.applyLayer(layer, to: p), cursorTrack: nil)
+                let (frame, desc) = try renderer.renderBGRA(timelineTime: 1, canvas: canvas)
+                XCTAssertEqual(desc.masks.count, count)
+                for i in 0..<count {
+                    let x = (i % 4) * 80, y = (i / 4) * 90
+                    XCTAssertGreaterThan(meanAbsDiff(original, frame, width: 320, rect: (x+10, y+12, x+70, y+78)), 15, "frame \(layer) mask \(i)")
+                }
+            }
+            let mp4 = pkg.deletingLastPathComponent().appendingPathComponent("masked-\(count).mp4")
+            _ = try await Exporter.export(project: p, packageURL: pkg,
+                options: ExportOptions(output: mp4, codec: .h264, canvas: canvas, fps: 5, range: 0.8...1.2)) { _ in }
+            let asset = AVURLAsset(url: mp4)
+            let generator = AVAssetImageGenerator(asset: asset)
+            let (mp4Image, _) = try await generator.image(at: CMTime(seconds: 0.2, preferredTimescale: 600))
+            let mp4Bytes = try imageBytes(mp4Image)
+            let gif = pkg.deletingLastPathComponent().appendingPathComponent("masked-\(count).gif")
+            _ = try await GifExporter.export(project: p, packageURL: pkg, out: gif, range: 0.8...1.2, aspect: "16:9", width: 320, fps: 5)
+            let gifSource = try XCTUnwrap(CGImageSourceCreateWithURL(gif as CFURL, nil))
+            let gifBytes = try imageBytes(try XCTUnwrap(CGImageSourceCreateImageAtIndex(gifSource, 0, nil)))
+            for i in 0..<count {
+                let x = (i % 4) * 80, y = (i / 4) * 90
+                let rect = (x+10, y+12, x+70, y+78)
+                XCTAssertGreaterThan(meanAbsDiff(original, mp4Bytes, width: 320, rect: rect), 15, "MP4 mask \(i)")
+                XCTAssertGreaterThan(meanAbsDiff(original, gifBytes, width: 320, rect: rect), 15, "GIF mask \(i)")
+            }
+        }
     }
 
     func testFadeInOutSmoothlyTransitionsRenderedPixels() async throws {

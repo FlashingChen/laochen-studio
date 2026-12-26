@@ -223,47 +223,18 @@ struct StageOverlay: View {
                     }
                 })
 
-            ForEach(model.project.masks.filter { $0.id != m.id && $0.start <= model.sourceTimeAtPlayhead && model.sourceTimeAtPlayhead < $0.end }, id: \.id) { other in
-                let otherBox = maskRectInStage(other, layout: layout)
+            ForEach(model.project.masks.filter { $0.id == m.id || ($0.start <= model.sourceTimeAtPlayhead && model.sourceTimeAtPlayhead < $0.end) }, id: \.id) { item in
+                let itemBox = maskRectInStage(item, layout: layout)
+                let selected = item.id == m.id
                 RoundedRectangle(cornerRadius: 4, style: .continuous)
-                    .strokeBorder(amber.opacity(0.7), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+                    .strokeBorder(amber.opacity(selected ? 1 : 0.7), style: StrokeStyle(lineWidth: selected ? 2 : 1.5, dash: selected ? [] : [5, 4]))
                     .background(Color.white.opacity(0.001))
-                    .frame(width: otherBox.width, height: otherBox.height)
-                    .offset(x: otherBox.minX, y: otherBox.minY)
-                    .onTapGesture { model.selectMask(other.id) }
-                    .accessibilityLabel("选择其他打码区域")
+                    .frame(width: itemBox.width, height: itemBox.height)
+                    .offset(x: itemBox.minX, y: itemBox.minY)
+                    .gesture(maskDrag(item, card: card))
+                    .zIndex(selected ? 1 : 0)
+                    .accessibilityLabel("隐私打码区域")
             }
-
-            RoundedRectangle(cornerRadius: 4, style: .continuous)
-                .strokeBorder(amber, lineWidth: 2)
-                .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color.white.opacity(0.001)))
-                .shadow(color: .black.opacity(0.28), radius: 4, y: 1)
-                .frame(width: box.width, height: box.height)
-                .offset(x: box.minX, y: box.minY)
-                .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .named(Self.space))
-                    .onChanged { v in
-                        let c = committedMask(m)
-                        if maskMoveStart == nil { maskMoveStart = maskRectAtPlayhead(c) }
-                        let base = maskMoveStart!
-                        let dx = Double(v.translation.width / max(card.width, 1))
-                        let dy = Double(v.translation.height / max(card.height, 1))
-                        let nx = min(max(base[0] + dx, 0), max(0, 1 - base[2]))
-                        let ny = min(max(base[1] + dy, 0), max(0, 1 - base[3]))
-                        let next = [nx, ny, base[2], base[3]].map { ($0 * 1000).rounded() / 1000 }
-                        model.stageEdit("隐私打码", maskUpdateOps(c, rect: next), ended: false)
-                    }
-                    .onEnded { v in
-                        let c = committedMask(m)
-                        let base = maskMoveStart ?? maskRectAtPlayhead(c)
-                        let dx = Double(v.translation.width / max(card.width, 1))
-                        let dy = Double(v.translation.height / max(card.height, 1))
-                        let nx = min(max(base[0] + dx, 0), max(0, 1 - base[2]))
-                        let ny = min(max(base[1] + dy, 0), max(0, 1 - base[3]))
-                        let next = [nx, ny, base[2], base[3]].map { ($0 * 1000).rounded() / 1000 }
-                        model.stageEdit("隐私打码", maskUpdateOps(c, rect: next), ended: true)
-                        maskMoveStart = nil
-                    })
-                .accessibilityLabel("隐私打码区域")
 
             ForEach(Array(corners(box).enumerated()), id: \.offset) { i, p in
                 Circle()
@@ -291,6 +262,7 @@ struct StageOverlay: View {
                             maskResizeStart = nil
                             withAnimation(Motion.snap) { activeGrip = nil }
                         })
+                    .zIndex(2)
                     .accessibilityLabel("调整打码大小")
             }
 
@@ -307,6 +279,32 @@ struct StageOverlay: View {
                     .allowsHitTesting(false)
             }
         }
+    }
+
+    private func maskDrag(_ item: MaskSegment, card: CGRect) -> some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.space))
+            .onChanged { value in
+                let current = committedMask(item)
+                if maskMoveStart == nil {
+                    maskMoveStart = maskRectAtPlayhead(current)
+                    if model.selectedMaskId != item.id { model.selectMask(item.id) }
+                }
+                let next = movedMaskRect(maskMoveStart!, translation: value.translation, cardSize: card.size)
+                model.stageEdit("隐私打码", maskUpdateOps(current, rect: next), ended: false)
+            }
+            .onEnded { value in
+                let current = committedMask(item)
+                let base = maskMoveStart ?? maskRectAtPlayhead(current)
+                let next = movedMaskRect(base, translation: value.translation, cardSize: card.size)
+                model.stageEdit("隐私打码", maskUpdateOps(current, rect: next), ended: true)
+                maskMoveStart = nil
+            }
+    }
+
+    private func movedMaskRect(_ base: [Double], translation: CGSize, cardSize: CGSize) -> [Double] {
+        let x = min(max(base[0] + Double(translation.width / max(cardSize.width, 1)), 0), max(0, 1 - base[2]))
+        let y = min(max(base[1] + Double(translation.height / max(cardSize.height, 1)), 0), max(0, 1 - base[3]))
+        return [x, y, base[2], base[3]].map { ($0 * 1000).rounded() / 1000 }
     }
 
     private func resizeMaskRect(_ base: [Double], corner: Int, translation: CGSize, cardSize: CGSize) -> [Double] {

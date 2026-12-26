@@ -73,6 +73,7 @@ struct WebcamSampleData {
 public final class MetalContext: @unchecked Sendable {
     public let device: MTLDevice
     public let queue: MTLCommandQueue
+    let maskPipeline: MTLRenderPipelineState
     let scenePipeline: MTLRenderPipelineState
     let spritePipeline: MTLRenderPipelineState
     let overlayPipeline: MTLRenderPipelineState
@@ -115,6 +116,7 @@ public final class MetalContext: @unchecked Sendable {
             do { return try device.makeRenderPipelineState(descriptor: d) }
             catch { throw LaochenError(.renderFailed, "Pipeline creation failed: \(error)") }
         }
+        maskPipeline = try pipeline("sceneVS", "maskFS", format: Self.outputFormat, blend: .none)
         scenePipeline = try pipeline("sceneVS", "sceneFS", format: Self.outputFormat, blend: .none)
         spritePipeline = try pipeline("spriteVS", "spriteFS", format: Self.overlayFormat, blend: .add)
         overlayPipeline = try pipeline("sceneVS", "overlayFS", format: Self.outputFormat, blend: .over)

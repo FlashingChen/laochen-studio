@@ -199,6 +199,15 @@ enum ShaderSource {
         return result;
     }
 
+    // Each pass samples the result of the preceding mask, never the original source.
+    fragment float4 maskFS(VOut in [[stage_in]], constant MaskData& mask [[buffer(0)]],
+                           texture2d<float> screen [[texture(0)]], sampler smp [[sampler(0)]]) {
+        float2 size = float2(screen.get_width(), screen.get_height());
+        float2 uv = in.position.xy / size;
+        float3 color = sampleMaskedScreen(screen, smp, uv, size, &mask, 1, false, float2(0), float2(0));
+        return float4(toSRGB(color), 1.0);
+    }
+
     fragment float4 sceneFS(VOut in [[stage_in]],
                             constant SceneUniforms& u [[buffer(0)]],
                             constant float4* colors [[buffer(1)]],

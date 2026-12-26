@@ -414,7 +414,26 @@ final class EditorModel {
     /// Moves the playhead to the previous or next cut or clip edge.
     func jumpCut(forward: Bool) { seek(to: scene.edge(from: playback.time, forward: forward)) }
 
+    private var selectedEffect: EffectCut.Selection? {
+        if let id = selectedZoomId { return .zoom(id) }
+        if let id = selectedTiltId { return .tilt(id) }
+        if let id = selectedMaskId { return .mask(id) }
+        if let id = selectedCameraId { return .camera(id) }
+        return nil
+    }
+
+    private func cutEffect(_ operation: EffectCut.Operation) -> Bool {
+        guard let selectedEffect else { return false }
+        if let ops = EffectCut.ops(project: committedProject, selection: selectedEffect, timelineTime: playback.time, operation: operation) {
+            commit("编辑动效片段", ops)
+        } else {
+            showError("无法在此处编辑所选动效片段。打码片段暂不支持切割。")
+        }
+        return true
+    }
+
     func split() {
+        if cutEffect(.split) { return }
         let t = playback.time
         guard t > 0.001, t < scene.duration - 0.001 else { return }
         commit("分割", [.split(SplitOp(time: t))])
@@ -422,6 +441,7 @@ final class EditorModel {
 
     /// Ripple trim the start of the clip under the playhead to the playhead (Q).
     func trimLeft() {
+        if cutEffect(.trimLeft) { return }
         let current = TimelineScene.build(project: committedProject, track: nil)
         guard let result = current.trimLeftOps(at: playback.time) else { return }
         if playback.isPlaying { playback.pause() }
@@ -433,6 +453,7 @@ final class EditorModel {
 
     /// Ripple trim the end of the clip under the playhead to the playhead (W).
     func trimRight() {
+        if cutEffect(.trimRight) { return }
         let current = TimelineScene.build(project: committedProject, track: nil)
         guard let result = current.trimRightOps(at: playback.time) else { return }
         if playback.isPlaying { playback.pause() }

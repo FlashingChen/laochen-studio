@@ -19,8 +19,9 @@ final class Router {
     private let quit: @MainActor () -> Void
     private let actionApprover: any ActionApproving
     private let actionExecutor: @Sendable ([ActionStep], ActionCancellationToken) async throws -> ActionRunReport
+    private let snapshotProvider: @MainActor (String, Bool, Double, URL) async throws -> WindowSnapshot
     private let windowResolver: @MainActor (String) async throws -> WindowTarget
-    private let windowActivator: @MainActor (WindowTarget) -> Bool
+    private let windowActivator: @MainActor (WindowTarget) async -> Bool
     private let approvalTimeout: TimeInterval
     private var recording: RecordingController { model.recording }
     private var exports: ExportManager { model.exports }
@@ -34,15 +35,26 @@ final class Router {
             try await ActionRunner.run(steps, cancellation: cancellation)
         },
         windowResolver: (@MainActor (String) async throws -> WindowTarget)? = nil,
-        windowActivator: (@MainActor (WindowTarget) -> Bool)? = nil
+        windowActivator: (@MainActor (WindowTarget) async -> Bool)? = nil,
+        snapshotProvider: (@MainActor (String, Bool, Double, URL) async throws -> WindowSnapshot)? = nil
     ) {
         self.model = model
         self.quit = quit
         self.actionApprover = actionApprover ?? ActApprovalHUDController.shared
         self.approvalTimeout = approvalTimeout
         self.windowResolver = windowResolver ?? { query in try await CaptureTargets.findWindow(query: query) }
-        self.windowActivator = windowActivator ?? { target in CaptureTargets.activateWindow(target) }
+        self.windowActivator = windowActivator ?? { target in await CaptureTargets.activateWindow(target) }
+        self.snapshotProvider = snapshotProvider ?? { query, grid, step, output in
+            try await CaptureTargets.snapshotWindow(query: query, grid: grid, gridStep: step, output: output)
+        }
         self.actionExecutor = actionExecutor
+    }
+
+    private func ensureWindowFrontmost(_ target: WindowTarget) async throws {
+        guard await windowActivator(target) else {
+            throw LaochenError(.windowNotFrontmost, "Could not bring the target window to the front.",
+                               hint: "Uncover the window, grant Accessibility permission, and retry. No input events were sent.")
+        }
     }
 
     func handle(_ request: IPCRequest) async -> IPCResponse {
@@ -337,6 +349,13 @@ final class Router {
         case "record.list-targets":
             return try encode(await CaptureTargets.list())
 
+        case "record.snapshot":
+            struct P: Decodable { var window: String; var grid: Bool?; var gridStep: Double?; var out: String }
+            let p = try params(request, P.self)
+            let step = p.gridStep ?? 100
+            try CaptureTargets.validateSnapshot(query: p.window, gridStep: step, output: p.out)
+            return try encode(await snapshotProvider(p.window, p.grid ?? false, step, URL(fileURLWithPath: p.out)))
+
         case "record.start":
             let p = try params(request, RecordingController.StartParams.self)
             let status = try await recording.start(p, group: p.group)
@@ -365,7 +384,7 @@ final class Router {
                 guard let frame = ActionWindowFrame(array: target.frame) else {
                     throw LaochenError(.targetNotFound, "Target window \"\(query)\" reported an invalid frame.")
                 }
-                _ = windowActivator(target)
+                try await ensureWindowFrontmost(target)
                 initialFrame = frame
             }
 
@@ -400,7 +419,7 @@ final class Router {
                     throw LaochenError(.targetNotFound, "Target window \"\(query)\" is no longer valid after approval.")
                 }
                 try ActionWindowGeometry.checkDrift(initial: expectedFrame, current: currentFrame, windowLabel: query)
-                _ = windowActivator(currentTarget)
+                try await ensureWindowFrontmost(currentTarget)
                 executionSteps = try ActionWindowGeometry.resolve(
                     steps: p.steps,
                     coordinateSpace: space,
@@ -411,7 +430,14 @@ final class Router {
             let cancellation = ActionCancellationToken()
             actionApprover.beginExecution(estimate: estimate, cancellation: cancellation)
             defer { actionApprover.endExecution() }
-            return try encode(try await actionExecutor(executionSteps, cancellation))
+            let recordingPath = recording.packagePath
+            let start = recordingPath == nil ? nil : recording.status().elapsed
+            var report = try await actionExecutor(executionSteps, cancellation)
+            if let recordingPath, recording.packagePath == recordingPath {
+                report.startedAtSourceTime = start
+                report.completedAtSourceTime = recording.status().elapsed
+            }
+            return try encode(report)
 
         case "record.stop":
             let outcome = try await recording.stop()
@@ -730,9 +756,28 @@ final class Router {
                 throw LaochenError(.invalidOp, "The batch needs an \"ops\" array.",
                                    hint: "Example: { \"label\": \"rough cut\", \"ops\": [ { \"op\": \"edit.split\", \"time\": 4 } ] }")
             }
-            let data = try JSONEncoder().encode(JSONValue.object(["ops": opsValue]))
+            let dryRun = body["dryRun"]?.boolValue ?? false
+            var wallpapers: [URL] = []
+            let normalized = try opsValue.arrayValue!.map { value -> JSONValue in
+                guard var object = value.objectValue, object["op"]?.stringValue == "style.set",
+                      let wallpaper = object.removeValue(forKey: "wallpaper") else { return value }
+                guard let name = wallpaper.stringValue, !name.isEmpty, object["background"] == nil else {
+                    throw LaochenError(.invalidValue, "style.set wallpaper requires a name or path and cannot be combined with background.")
+                }
+                let source = try Wallpapers.resolve(name)
+                wallpapers.append(source)
+                object["background"] = ["type": "image", "path": .string(Wallpapers.packagePath(for: source))]
+                return .object(object)
+            }
+            let data = try JSONEncoder().encode(JSONValue.object(["ops": .array(normalized)]))
             let ops = try EditOp.decodeList(from: data)
-            let report = try session.apply(label: body["label"]?.stringValue, ops: ops, dryRun: body["dryRun"]?.boolValue ?? false,
+            // Validate the entire batch before importing any files or committing the single undo step.
+            _ = try session.apply(label: body["label"]?.stringValue, ops: ops, dryRun: true,
+                                  author: EditAuthor.parse(request.author))
+            if !dryRun {
+                for image in wallpapers { _ = try Wallpapers.importImage(image, into: session.package.url) }
+            }
+            let report = try session.apply(label: body["label"]?.stringValue, ops: ops, dryRun: dryRun,
                                        author: EditAuthor.parse(request.author))
             return try encode(report)
 

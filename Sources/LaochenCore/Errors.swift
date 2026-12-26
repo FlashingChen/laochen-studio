@@ -23,6 +23,7 @@ public enum ErrorCode: String, Codable, Sendable, CaseIterable {
     case userDenied = "user_denied"
     case approvalTimeout = "approval_timeout"
     case actionCancelled = "action_cancelled"
+    case windowNotFrontmost = "window_not_frontmost"
     // Rendering and export
     case renderFailed = "render_failed"
     case exportFailed = "export_failed"

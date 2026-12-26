@@ -543,6 +543,9 @@ Typed characters are never recorded, only that a key went down.
 
 ## Implementation notes
 
+- Window snapshots support an optional point-coordinate grid; style batches accept named wallpapers in one undo step.
+- Action execution raises and checks the target before and after approval, fails closed if it remains obscured, and reports recording source times. Cursor recording excludes clicks on the app’s own windows.
+
 ### Project and editing
 
 - IPC is a Unix domain socket: `~/Library/Application Support/LaochenStudio/laochen.sock`, mode 0600, newline-delimited JSON. `LAOCHEN_SUPPORT_DIR` overrides the folder.

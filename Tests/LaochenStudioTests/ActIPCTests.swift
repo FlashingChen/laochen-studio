@@ -285,6 +285,29 @@ final class ActIPCTests: XCTestCase {
         XCTAssertEqual(executedSteps[0].y ?? -1, 350, accuracy: 0.01)
     }
 
+    func testActRunAbortsWhenWindowCannotBeRaised() async {
+        for failingAttempt in 1...2 {
+            let approver = MockActionApprover()
+            let spy = ExecutorSpy()
+            var attempts = 0
+            let target = WindowTarget(id: 42, title: "Demo", app: "Demo", frame: [0, 0, 800, 600], onScreen: true)
+            let router = Router(model: AppModel(), quit: {}, actionApprover: approver,
+                actionExecutor: { _, _ in
+                    spy.record(1)
+                    return ActionRunReport(steps: 1, duration: 0, endX: 0, endY: 0)
+                }, windowResolver: { _ in target }, windowActivator: { _ in
+                    attempts += 1
+                    return attempts != failingAttempt
+                })
+            let result = await router.handle(IPCRequest(method: "act.run", params: [
+                "targetWindow": "42", "steps": [["action": "click", "x": 10, "y": 10]],
+            ]))
+            XCTAssertEqual(result.error?.code, ErrorCode.windowNotFrontmost.rawValue)
+            XCTAssertFalse(spy.didRun)
+            XCTAssertEqual(approver.requestCount, failingAttempt == 1 ? 0 : 1)
+        }
+    }
+
     func testActRunAbortsWhenTargetWindowDriftsDuringApproval() async {
         let approver = MockActionApprover()
         approver.nextResult = .approved

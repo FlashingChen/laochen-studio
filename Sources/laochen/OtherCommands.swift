@@ -149,6 +149,7 @@ struct StyleCommand: ParsableCommand {
         )
         @OptionGroup var global: GlobalOptions
         @Option(name: .long, help: "Color, gradient or image path.") var background: String?
+        @Option(name: .long, help: "Wallpaper name or image path.") var wallpaper: String?
         @Option(name: .long, help: "Padding as a fraction of the frame, 0 to 0.4. Each aspect can have its own (3:4 defaults to 0.008): with --aspect it is stored for that aspect; without, for the stage aspect when that is 3:4 or already has one, else shared.") var padding: Double?
         @Option(name: .long, help: "The aspect --padding belongs to: source, 16:9, 4:3, 1:1, 3:4 or 9:16.") var aspect: String?
         @Option(name: .long, help: "Corner radius, 0 to 200.") var cornerRadius: Double?
@@ -156,7 +157,7 @@ struct StyleCommand: ParsableCommand {
 
         func request() throws -> (method: String, params: JSONValue) {
             ("apply", ["label": "style set",
-                       "ops": [op("style.set", ["background": try background.map(parseBackground), "padding": padding.json,
+                       "ops": [op("style.set", ["background": try background.map(parseBackground), "wallpaper": wallpaper.map { .string($0.contains("/") ? absolutePath($0) : $0) }, "padding": padding.json,
                                                 "cornerRadius": cornerRadius.json, "shadow": try shadow.map(parseShadow),
                                                 "aspect": aspect.json])]])
         }
@@ -290,7 +291,7 @@ struct RecordCommand: ParsableCommand {
               laochen record stop --json     # returns the project, auto-zoom already applied
               laochen edit idle --list       # preview idle stretches, then run without --list to compress them
             """,
-        subcommands: [Start.self, Stop.self, Status.self, Pause.self, Resume.self, ListTargets.self, Permissions.self]
+        subcommands: [Start.self, Stop.self, Status.self, Pause.self, Resume.self, ListTargets.self, Snapshot.self, Permissions.self]
     )
 
     struct Start: HostCommand {
@@ -383,6 +384,18 @@ struct RecordCommand: ParsableCommand {
         static let configuration = CommandConfiguration(commandName: "resume", abstract: "Resume a paused recording.")
         @OptionGroup var global: GlobalOptions
         func request() throws -> (method: String, params: JSONValue) { ("record.resume", [:]) }
+    }
+
+    struct Snapshot: HostCommand {
+        static let configuration = CommandConfiguration(commandName: "snapshot", abstract: "Capture a window with optional point-coordinate grid.")
+        @OptionGroup var global: GlobalOptions
+        @Option(name: .long, help: "Window id or title.") var window: String
+        @Flag(name: .long, help: "Draw a coordinate grid.") var grid = false
+        @Option(name: .long, help: "Grid spacing in points.") var gridStep: Double = 100
+        @Option(name: .long, help: "Output PNG or JPEG path.") var out: String
+        func request() throws -> (method: String, params: JSONValue) {
+            ("record.snapshot", ["window": .string(window), "grid": .bool(grid), "gridStep": .number(gridStep), "out": .string(absolutePath(out))])
+        }
     }
 
     struct ListTargets: HostCommand {

@@ -203,3 +203,72 @@ extension XCTestCase {
         return url
     }
 }
+
+final class OwnWindowClickTests: XCTestCase {
+    func testOnlyClicksDeliveredToOwnWindowAreFiltered() {
+        func window(_ pid: Int32, _ rect: CGRect, layer: Int = 0) -> [String: Any] {
+            [kCGWindowOwnerPID as String: pid, kCGWindowBounds as String: rect.dictionaryRepresentation,
+             kCGWindowLayer as String: layer, kCGWindowAlpha as String: 1.0]
+        }
+        let own = window(10, CGRect(x: 100, y: 100, width: 100, height: 100), layer: 3)
+        let other = window(20, CGRect(x: 0, y: 0, width: 300, height: 300))
+        XCTAssertTrue(CursorRecorder.isOwnWindowClick(at: CGPoint(x: 120, y: 120), windows: [own, other], ownPID: 10))
+        XCTAssertFalse(CursorRecorder.isOwnWindowClick(at: CGPoint(x: 20, y: 20), windows: [own, other], ownPID: 10))
+        XCTAssertFalse(CursorRecorder.isOwnWindowClick(at: CGPoint(x: 120, y: 120), windows: [other, own], ownPID: 10))
+    }
+}
+
+@MainActor
+final class WindowSnapshotGridTests: XCTestCase {
+    func testGridPreservesPixelDimensions() throws {
+        let context = CGContext(data: nil, width: 400, height: 200, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        context.setFillColor(CGColor(gray: 1, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: 400, height: 200))
+        let input = context.makeImage()!
+        let result = try CaptureTargets.drawSnapshotGrid(input, frame: CGRect(x: 20, y: 30, width: 200, height: 100), step: 50)
+        XCTAssertEqual(result.width, 400)
+        XCTAssertEqual(result.height, 200)
+        XCTAssertNotEqual(result.dataProvider?.data as Data?, input.dataProvider?.data as Data?)
+    }
+}
+
+final class CursorAutoZoomIntegrationTests: XCTestCase {
+    func testOwnApprovalAndHUDClicksAreOmittedBeforeAutoZoomPlanning() throws {
+        let log = CursorLog()
+        let geometry = CaptureGeometry(rect: CGRect(x: 0, y: 0, width: 1000, height: 800),
+                                       pixelSize: CGSize(width: 2000, height: 1600), scale: 2, windowID: nil)
+        let recorder = CursorRecorder(log: log, geometry: geometry, isOwnClick: { point in
+            func window(_ pid: Int32, _ bounds: CGRect, layer: Int) -> [String: Any] {
+                [kCGWindowOwnerPID as String: pid, kCGWindowBounds as String: bounds.dictionaryRepresentation,
+                 kCGWindowLayer as String: layer, kCGWindowAlpha as String: 1.0]
+            }
+            let windows = [window(10, CGRect(x: 800, y: 20, width: 180, height: 80), layer: 3),
+                           window(10, CGRect(x: 650, y: 20, width: 140, height: 80), layer: 3),
+                           window(20, CGRect(x: 0, y: 0, width: 1000, height: 800), layer: 0)]
+            return CursorRecorder.isOwnWindowClick(at: point, windows: windows, ownPID: 10)
+        })
+        let clock = RecordingClock()
+        clock.setOrigin(100)
+        for (point, time) in [(CGPoint(x: 900, y: 60), 101.0), (CGPoint(x: 700, y: 60), 103.0)] {
+            recorder.emitClick("left", down: true, at: point, abs: time)
+            recorder.emitClick("left", down: false, at: point, abs: time + 0.05)
+        }
+        let hudEvents = log.events(clock: clock, duration: 20)
+        XCTAssertTrue(hudEvents.isEmpty, "Approval and recording HUD clicks must not enter the log")
+        let project = Project.make(name: "Test", size: [2000, 1600], fps: 60, duration: 20)
+        XCTAssertTrue(try project.autoZoomPlan(track: CursorTrack(events: hudEvents)).added.isEmpty)
+
+        recorder.emitClick("left", down: true, at: CGPoint(x: 350, y: 400), abs: 110)
+        recorder.emitClick("left", down: false, at: CGPoint(x: 350, y: 400), abs: 110.05)
+        let events = log.events(clock: clock, duration: 20)
+        XCTAssertEqual(events.count, 2)
+        XCTAssertTrue(events.allSatisfy { $0.type == .click && $0.nx == 0.35 && $0.ny == 0.5 })
+        let plan = try project.autoZoomPlan(track: CursorTrack(events: events))
+        XCTAssertEqual(plan.added.count, 1)
+        let zoom = try XCTUnwrap(plan.added.first)
+        XCTAssertEqual(zoom.center[0], 0.35, accuracy: 0.0001)
+        XCTAssertEqual(zoom.center[1], 0.5, accuracy: 0.0001)
+        XCTAssertGreaterThan(zoom.start, 9, "No zoom should be created for either HUD click")
+    }
+}

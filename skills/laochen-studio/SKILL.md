@@ -128,7 +128,7 @@ Before taking over the mouse or keyboard, `LaochenStudio.app` always shows a nat
    laochen record permissions --json     # verify screenRecording + accessibility are true
    laochen record list-targets --json    # read target window frame [x, y, width, height] in screen points
    ```
-   Coordinates default to `"screen"` (global screen points from the top-left of the main display). When driving a specific app window, pass `--window "<id|title|app>"` (JSON key `targetWindow`) and optionally `--coordinate-space window` (JSON key `coordinateSpace: "window"`) so `x`, `y`, `toX`, `toY` are normalized `0...1` coordinates relative to the target window. The host activates the window before prompting, re-checks after approval, and aborts if the window closed or moved/resized by more than 24 pt.
+   Coordinates default to `"screen"` (global screen points from the top-left of the main display). When driving a specific app window, pass `--window "<id|title|app>"` (JSON key `targetWindow`) and optionally `--coordinate-space window` (JSON key `coordinateSpace: "window"`) so `x`, `y`, `toX`, `toY` are normalized `0...1` coordinates relative to the target window. The host raises and verifies the target before prompting and after approval. It returns `window_not_frontmost` without sending input if the window remains covered or cannot be raised, and aborts if the window closed or moved/resized by more than 24 pt. While a recording is active, the result includes `startedAtSourceTime` and `completedAtSourceTime` for trimming the approval wait. Clicks on LaochenStudio panels are excluded from the cursor log.
 
    > **Input method note:** When using `type` actions with ASCII/English text or shortcuts, switch macOS to an English input source first; leaving a Chinese IME active may intercept keystrokes or trigger candidate popups.
 
@@ -498,3 +498,5 @@ Every op uses camelCase keys (unknown keys are rejected):
 4. Apply: `apply - --json` (or specific CLI commands).
 5. Visual check: `render --frames auto --out /tmp/grid.jpg --json` (or `render --frame <t> --out /tmp/check.png --json`) and inspect the image.
 6. Report clearly: summarize edits made, new timeline duration, checkpoint name, and any exported file paths.
+
+Window preparation: `laochen record snapshot --window <id-or-title> --grid --grid-step 100 --out /tmp/window.png --json` captures the window and returns its global frame, point dimensions and pixel dimensions. Grid labels are window-relative points; divide by the returned width and height for `act --coordinate-space window` normalized coordinates. Use `style.set` with `wallpaper` in `laochen apply` or `laochen style set --wallpaper <name-or-path>` to combine wallpaper with other edits in one undo step.

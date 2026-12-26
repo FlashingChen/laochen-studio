@@ -1,9 +1,26 @@
 import AppKit
+import ApplicationServices
 import AVFoundation
 import CoreGraphics
 import Foundation
+import ImageIO
+import UniformTypeIdentifiers
 import LaochenCore
 @preconcurrency import ScreenCaptureKit
+
+public struct WindowSnapshot: Codable, Sendable {
+    public var frame: [Double]
+    public var width: Double
+    public var height: Double
+    public var pixelWidth: Int
+    public var pixelHeight: Int
+    public var coordinateSpace: String
+
+    public init(frame: [Double], width: Double, height: Double, pixelWidth: Int, pixelHeight: Int, coordinateSpace: String) {
+        self.frame = frame; self.width = width; self.height = height
+        self.pixelWidth = pixelWidth; self.pixelHeight = pixelHeight; self.coordinateSpace = coordinateSpace
+    }
+}
 
 // MARK: - Listing
 
@@ -195,14 +212,132 @@ public enum CaptureTargets {
         )
     }
 
-    /// Brings the target window's owning application to the foreground.
+    /// Validate before asking for screen permission or beginning a capture.
+    public static func validateSnapshot(query: String, gridStep: Double, output: String) throws {
+        guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw LaochenError(.invalidValue, "Snapshot window must be a window id or title.")
+        }
+        guard !output.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              ["png", "jpg", "jpeg"].contains(URL(fileURLWithPath: output).pathExtension.lowercased()) else {
+            throw LaochenError(.invalidValue, "Snapshot output must end in .png, .jpg, or .jpeg.")
+        }
+        guard gridStep.isFinite, (10...2000).contains(gridStep) else {
+            throw LaochenError(.invalidValue, "Grid step must be between 10 and 2000 points.")
+        }
+    }
+
+    /// Captures a target window at its native backing scale and optionally annotates point coordinates.
     @MainActor
-    @discardableResult
-    public static func activateWindow(_ target: WindowTarget) -> Bool {
-        guard let pid = target.pid, let app = NSRunningApplication(processIdentifier: pid) else {
+    public static func snapshotWindow(query: String, grid: Bool, gridStep: Double, output: URL) async throws -> WindowSnapshot {
+        try validateSnapshot(query: query, gridStep: gridStep, output: output.path)
+        guard CGPreflightScreenCaptureAccess() else { throw Permissions.screenRecordingDenied() }
+        let content = try await shareableContent()
+        let window = try pickWindow(content, query: query)
+        let filter = SCContentFilter(desktopIndependentWindow: window)
+        let config = SCStreamConfiguration()
+        config.width = max(1, Int((window.frame.width * CGFloat(filter.pointPixelScale)).rounded()))
+        config.height = max(1, Int((window.frame.height * CGFloat(filter.pointPixelScale)).rounded()))
+        config.showsCursor = false
+        let image: CGImage
+        do { image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config) }
+        catch { throw mapCaptureError(error) }
+        let finalImage = try grid ? drawSnapshotGrid(image, frame: window.frame, step: gridStep) : image
+        let ext = output.pathExtension.lowercased()
+        guard let type = ext == "png" ? UTType.png : (["jpg", "jpeg"].contains(ext) ? UTType.jpeg : nil) else {
+            throw LaochenError(.invalidValue, "Snapshot output must end in .png, .jpg, or .jpeg.")
+        }
+        guard let dest = CGImageDestinationCreateWithURL(output as CFURL, type.identifier as CFString, 1, nil) else {
+            throw LaochenError(.ioError, "Cannot create snapshot at \(output.path).")
+        }
+        CGImageDestinationAddImage(dest, finalImage, nil)
+        guard CGImageDestinationFinalize(dest) else { throw LaochenError(.ioError, "Cannot write snapshot at \(output.path).") }
+        return WindowSnapshot(frame: rectArray(window.frame), width: window.frame.width, height: window.frame.height,
+                              pixelWidth: finalImage.width, pixelHeight: finalImage.height, coordinateSpace: "window")
+    }
+
+    @MainActor
+    static func drawSnapshotGrid(_ image: CGImage, frame: CGRect, step: Double) throws -> CGImage {
+        guard let ctx = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
+                                  bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
+            throw LaochenError(.captureFailed, "Cannot allocate snapshot grid image.")
+        }
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        let sx = CGFloat(image.width) / frame.width, sy = CGFloat(image.height) / frame.height
+        ctx.setStrokeColor(CGColor(gray: 0, alpha: 0.45))
+        ctx.setLineWidth(max(1, sx))
+        for x in stride(from: 0.0, through: frame.width, by: step) {
+            ctx.move(to: CGPoint(x: x * sx, y: 0)); ctx.addLine(to: CGPoint(x: x * sx, y: CGFloat(image.height)))
+        }
+        for y in stride(from: 0.0, through: frame.height, by: step) {
+            ctx.move(to: CGPoint(x: 0, y: CGFloat(image.height) - y * sy)); ctx.addLine(to: CGPoint(x: CGFloat(image.width), y: CGFloat(image.height) - y * sy))
+        }
+        ctx.strokePath()
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+        let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.monospacedSystemFont(ofSize: 11 * sx, weight: .bold),
+                                                     .foregroundColor: NSColor.white, .backgroundColor: NSColor.black.withAlphaComponent(0.7)]
+        for x in stride(from: 0.0, through: frame.width, by: step) {
+            for y in stride(from: 0.0, through: frame.height, by: step) {
+                ("\(Int(x)),\(Int(y))" as NSString).draw(at: CGPoint(x: x * sx + 2, y: max(0, CGFloat(image.height) - y * sy - 16 * sy)), withAttributes: attrs)
+            }
+        }
+        NSGraphicsContext.restoreGraphicsState()
+        guard let result = ctx.makeImage() else { throw LaochenError(.captureFailed, "Cannot create snapshot grid image.") }
+        return result
+    }
+
+    /// Raises the specific AX window, then verifies activation and the visible window stack.
+    @MainActor
+    public static func activateWindow(_ target: WindowTarget) async -> Bool {
+        guard let pid = target.pid, target.frame.count == 4,
+              let app = NSRunningApplication(processIdentifier: pid) else { return false }
+        let element = AXUIElementCreateApplication(pid)
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXWindowsAttribute as CFString, &value) == .success,
+              let windows = value as? [AXUIElement] else { return false }
+        let expected = CGRect(x: target.frame[0], y: target.frame[1], width: target.frame[2], height: target.frame[3])
+        let match = windows.first { window in
+            var position: CFTypeRef?
+            var size: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(window, kAXPositionAttribute as CFString, &position) == .success,
+                  AXUIElementCopyAttributeValue(window, kAXSizeAttribute as CFString, &size) == .success,
+                  let position, let size,
+                  CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID() else { return false }
+            var point = CGPoint.zero
+            var dimensions = CGSize.zero
+            guard AXValueGetValue(position as! AXValue, .cgPoint, &point),
+                  AXValueGetValue(size as! AXValue, .cgSize, &dimensions) else { return false }
+            return abs(point.x - expected.minX) < 2 && abs(point.y - expected.minY) < 2 &&
+                abs(dimensions.width - expected.width) < 2 && abs(dimensions.height - expected.height) < 2
+        }
+        guard let match else { return false }
+        _ = app.activate(options: [.activateAllWindows])
+        _ = AXUIElementPerformAction(match, kAXRaiseAction as CFString)
+        _ = AXUIElementSetAttributeValue(match, kAXMainAttribute as CFString, kCFBooleanTrue)
+        _ = AXUIElementSetAttributeValue(match, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+        for attempt in 0...12 {
+            if NSWorkspace.shared.frontmostApplication?.processIdentifier == pid && windowIsUnobscured(target) { return true }
+            if attempt < 12 { try? await Task.sleep(nanoseconds: 50_000_000) }
+        }
+        return false
+    }
+
+    private static func windowIsUnobscured(_ target: WindowTarget) -> Bool {
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]],
+              target.frame.count == 4 else { return false }
+        let rect = CGRect(x: target.frame[0], y: target.frame[1], width: target.frame[2], height: target.frame[3])
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        for info in list {
+            guard let id = info[kCGWindowNumber as String] as? UInt32 else { continue }
+            if id == target.id { return true }
+            guard let pid = info[kCGWindowOwnerPID as String] as? Int32, pid != ownPID,
+                  let layer = info[kCGWindowLayer as String] as? Int, layer == 0,
+                  let bounds = info[kCGWindowBounds as String] as? NSDictionary,
+                  let other = CGRect(dictionaryRepresentation: bounds), other.intersects(rect) else { continue }
             return false
         }
-        return app.activate()
+        return false
     }
 
     // MARK: Helpers

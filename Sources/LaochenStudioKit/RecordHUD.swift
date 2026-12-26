@@ -7,8 +7,8 @@ struct RecordHUD: View {
     @Bindable var model: RecordModel
     var onClose: (() -> Void)? = nil
 
-    static let idleWidth: CGFloat = 820
-    static let recordingWidth: CGFloat = 340
+    static let idleWidth: CGFloat = 520
+    static let recordingWidth: CGFloat = 228
 
     private var size: CGSize {
         switch model.phase {
@@ -58,14 +58,9 @@ struct RecordHUD: View {
             IconButton(symbol: "xmark", label: "关闭", size: 28, tint: Palette.muted) {
                 onClose?()
             }
-            CapsuleSegmented(items: [
-                SegItem(id: RecordModel.Source.display, title: "屏幕", symbol: "display", accessibility: "录制屏幕"),
-                SegItem(id: RecordModel.Source.window, title: "窗口", symbol: "macwindow", accessibility: "录制窗口"),
-                SegItem(id: RecordModel.Source.area, title: "区域", symbol: "viewfinder.rectangular", accessibility: "录制区域"),
-                SegItem(id: RecordModel.Source.cameraOnly, title: "仅摄像头", symbol: "camera.fill", accessibility: "仅录制摄像头"),
-            ], selection: model.source, height: 34) { model.source = $0 }
-                .frame(width: 332)
-            HStack(spacing: 8) {
+            sourceSelector
+            Spacer(minLength: 0)
+            HStack(spacing: 6) {
                 audioToggle(symbol: "mic", label: "麦克风", on: model.mic, level: model.micLevel) { model.mic.toggle() }
                 audioToggle(symbol: "speaker.wave.2", label: "系统声音", on: model.systemAudio, level: nil,
                             bars: false, enabled: model.source != .cameraOnly) { model.systemAudio.toggle() }
@@ -88,12 +83,53 @@ struct RecordHUD: View {
         .padding(.leading, 10).padding(.trailing, 12)
     }
 
+    @Namespace private var sourceThumb
+
+    private var sourceSelector: some View {
+        let items: [(RecordModel.Source, String, String, String)] = [
+            (.display, "屏幕", "display", "录制整个屏幕"),
+            (.window, "窗口", "macwindow", "录制指定窗口"),
+            (.area, "区域", "rectangle.dashed", "框选录制区域"),
+            (.cameraOnly, "仅镜头", "camera.fill", "仅录制摄像头（不录屏）"),
+        ]
+        return HStack(spacing: 0) {
+            ForEach(items, id: \.0) { item in
+                let on = model.source == item.0
+                Button { withAnimation(Motion.spring) { model.source = item.0 } } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: item.2).font(.system(size: 12))
+                        if on {
+                            Text(item.1).font(.system(size: 12, weight: .semibold))
+                                .lineLimit(1).fixedSize()
+                        }
+                    }
+                    .foregroundStyle(on ? Palette.ink : Palette.muted)
+                    .frame(width: on ? 88 : 36, height: 34)
+                    .background {
+                        if on {
+                            Capsule().fill(.white)
+                                .shadow(color: .black.opacity(0.12), radius: 1, y: 1)
+                                .matchedGeometryEffect(id: "source", in: sourceThumb)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(PressScale(scale: 0.97))
+                .accessibilityLabel(item.3)
+                .accessibilityAddTraits(on ? .isSelected : [])
+                .help(item.3)
+            }
+        }
+        .padding(2)
+        .background(Capsule().fill(Palette.track))
+        .animation(Motion.spring, value: model.source)
+    }
+
     private func audioToggle(symbol: String, label: String, on: Bool, level: Double?, bars: Bool = true, enabled: Bool = true,
                              action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 8) {
-                Image(systemName: symbol).font(.system(size: 14))
-                Text(label).font(.system(size: 11, weight: .medium)).lineLimit(1).fixedSize(horizontal: true, vertical: false)
+            HStack(spacing: 4) {
+                Image(systemName: on ? symbol + ".fill" : symbol).font(.system(size: 14))
                 // The level bars belong to audio; a camera has nothing to meter, so it shows the icon alone.
                 if bars {
                     HStack(spacing: 2) {
@@ -105,7 +141,7 @@ struct RecordHUD: View {
                     .animation(Motion.snap, value: level)
                 }
             }
-            .padding(.horizontal, 10)
+            .padding(.horizontal, 9)
             .foregroundStyle(on ? Palette.ink : Palette.muted)
             .frame(height: 36)
             .background(RoundedRectangle(cornerRadius: Radius.control + 1, style: .continuous).fill(on ? Palette.ink.opacity(0.1) : Palette.ink.opacity(0.04)))
@@ -116,7 +152,7 @@ struct RecordHUD: View {
         .accessibilityLabel(label)
         .accessibilityValue(on ? "开启" : "关闭")
         .accessibilityAddTraits(.isButton)
-        .help(label + (on ? "：已开启" : "：已关闭"))
+        .help(!enabled ? "仅摄像头模式下不可录系统声音" : label + (on ? "：已开启" : "：已关闭"))
     }
 
     private var activeCameraID: String? {
@@ -130,10 +166,9 @@ struct RecordHUD: View {
             Button { model.camera.toggle() } label: {
                 HStack(spacing: 5) {
                     Image(systemName: model.camera ? "video.fill" : "video").font(.system(size: 14))
-                    Text("摄像头").font(.system(size: 11, weight: .medium)).lineLimit(1).fixedSize(horizontal: true, vertical: false)
                 }
                     .foregroundStyle(model.camera ? Palette.ink : Palette.muted)
-                    .frame(width: 78, height: 36)
+                    .frame(width: 32, height: 36)
                     .contentShape(Rectangle())
             }
             .buttonStyle(PressScale(scale: 0.96))
@@ -161,8 +196,9 @@ struct RecordHUD: View {
             }
             .buttonStyle(PressScale(scale: 0.94))
             .accessibilityLabel(model.cameraDrawerOpen ? "收起摄像头预览" : "展开摄像头预览")
+            .help(model.cameraDrawerOpen ? "收起摄像头预览" : "展开摄像头预览")
         }
-        .frame(width: 99, height: 36)
+        .frame(width: 53, height: 36)
         .background(RoundedRectangle(cornerRadius: Radius.control + 1, style: .continuous).fill(filled ? Palette.ink.opacity(0.1) : Palette.ink.opacity(0.04)))
         .clipShape(RoundedRectangle(cornerRadius: Radius.control + 1, style: .continuous))
     }
@@ -342,16 +378,15 @@ struct RecordHUD: View {
             Spacer()
             HStack(spacing: 6) {
                 Button { model.togglePause() } label: {
-                    Label(model.phase == .paused ? "继续" : "暂停", systemImage: model.phase == .paused ? "play.fill" : "pause.fill")
-                        .font(.system(size: 11, weight: .medium)).lineLimit(1).fixedSize()
-                        .padding(.horizontal, 10).frame(height: 32)
+                    Image(systemName: model.phase == .paused ? "play.fill" : "pause.fill")
+                        .font(.system(size: 12, weight: .medium)).frame(width: 34, height: 32)
                         .background(Palette.ink.opacity(0.06), in: Capsule())
-                }.buttonStyle(.plain).help(model.phase == .paused ? "继续录制" : "暂停录制")
+                }.buttonStyle(.plain).accessibilityLabel(model.phase == .paused ? "继续录制" : "暂停录制").help(model.phase == .paused ? "继续录制" : "暂停录制")
                 Button { model.stop() } label: {
-                    Label("停止", systemImage: "stop.fill").font(.system(size: 11, weight: .semibold)).lineLimit(1).fixedSize()
-                        .foregroundStyle(.white).padding(.horizontal, 10).frame(height: 32)
+                    Image(systemName: "stop.fill").font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.white).frame(width: 34, height: 32)
                         .background(Palette.record, in: Capsule())
-                }.buttonStyle(.plain).help("停止并保存录制")
+                }.buttonStyle(.plain).accessibilityLabel("停止并保存录制").help("停止并保存录制")
             }
         }
         .padding(.leading, 22).padding(.trailing, 10)

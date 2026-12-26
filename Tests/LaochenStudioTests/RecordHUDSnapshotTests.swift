@@ -7,8 +7,14 @@ import XCTest
 final class RecordHUDSnapshotTests: XCTestCase {
     func testDumpHUDPNGsWhenRequested() throws {
         guard ProcessInfo.processInfo.environment["LAOCHEN_DUMP_HUD_PNG"] == "1" else { throw XCTSkip("Set LAOCHEN_DUMP_HUD_PNG=1 to render HUD review images.") }
+        Motion.snapshotMode = true
+        defer { Motion.snapshotMode = false }
         let host = AppModel(recentsURL: FileManager.default.temporaryDirectory.appendingPathComponent("hud-recents-\(UUID().uuidString).json"))
         let screen = RecordModel(host: host)
+        screen.setSnapshotCamera(false, cameras: [])
+        screen.source = .display
+        screen.systemAudio = true
+        XCTAssertEqual(screen.source, .display)
         screen.setSnapshotPhase(.idle)
         try render(RecordHUD(model: screen), width: RecordHUD.idleWidth, to: "/tmp/laochen-hud-idle-screen.png")
 
@@ -16,6 +22,8 @@ final class RecordHUDSnapshotTests: XCTestCase {
         camera.setSnapshotCamera(true, cameras: [])
         camera.source = .cameraOnly
         camera.setSnapshotCamera(true, cameras: [])
+        XCTAssertEqual(camera.source, .cameraOnly)
+        XCTAssertTrue(camera.camera)
         camera.setSnapshotPhase(.idle)
         try render(RecordHUD(model: camera), width: RecordHUD.idleWidth, to: "/tmp/laochen-hud-idle-camera-only.png")
 

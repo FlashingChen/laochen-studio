@@ -8,12 +8,13 @@ struct RecordHUD: View {
     var onClose: (() -> Void)? = nil
 
     static let idleWidth: CGFloat = 760
+    static let recordingWidth: CGFloat = 340
 
     private var size: CGSize {
         switch model.phase {
         case .idle: CGSize(width: Self.idleWidth, height: 56)
         case .countdown, .starting: CGSize(width: 64, height: 64)
-        case .recording, .paused, .stopping: CGSize(width: 240, height: 48)
+        case .recording, .paused, .stopping: CGSize(width: Self.recordingWidth, height: 48)
         }
     }
 
@@ -30,7 +31,7 @@ struct RecordHUD: View {
                 idleLayer.frame(width: Self.idleWidth, height: 56).opacity(model.phase == .idle ? 1 : 0).scaleEffect(model.phase == .idle ? 1 : 0.85)
                     .allowsHitTesting(model.phase == .idle)
                 countLayer.frame(width: 64, height: 64).opacity(isCount ? 1 : 0).scaleEffect(isCount ? 1 : 0.85).allowsHitTesting(isCount)
-                recLayer.frame(width: 240, height: 48).opacity(isRec ? 1 : 0).scaleEffect(isRec ? 1 : 0.85).allowsHitTesting(isRec)
+                recLayer.frame(width: Self.recordingWidth, height: 48).opacity(isRec ? 1 : 0).scaleEffect(isRec ? 1 : 0.85).allowsHitTesting(isRec)
             }
             .frame(width: size.width, height: size.height)
             .clipShape(RoundedRectangle(cornerRadius: Radius.sheet, style: .continuous))
@@ -126,10 +127,12 @@ struct RecordHUD: View {
         let filled = model.camera || model.cameraDrawerOpen
         return HStack(spacing: 0) {
             Button { model.camera.toggle() } label: {
-                Image(systemName: model.camera ? "video.fill" : "video")
-                    .font(.system(size: 14))
+                HStack(spacing: 5) {
+                    Image(systemName: model.camera ? "video.fill" : "video").font(.system(size: 14))
+                    Text("摄像头").font(.system(size: 11, weight: .medium)).lineLimit(1).fixedSize(horizontal: true, vertical: false)
+                }
                     .foregroundStyle(model.camera ? Palette.ink : Palette.muted)
-                    .frame(width: 40, height: 36)
+                    .frame(width: 78, height: 36)
                     .contentShape(Rectangle())
             }
             .buttonStyle(PressScale(scale: 0.96))
@@ -137,6 +140,7 @@ struct RecordHUD: View {
             .accessibilityLabel("摄像头")
             .accessibilityValue(model.camera ? "开启" : "关闭")
             .accessibilityAddTraits(.isButton)
+            .help(model.source == .cameraOnly ? "仅摄像头模式已启用" : (model.camera ? "关闭摄像头画中画" : "开启摄像头画中画"))
 
             Rectangle()
                 .fill(Palette.ink.opacity(filled ? 0.14 : 0.08))
@@ -157,7 +161,7 @@ struct RecordHUD: View {
             .buttonStyle(PressScale(scale: 0.94))
             .accessibilityLabel(model.cameraDrawerOpen ? "收起摄像头预览" : "展开摄像头预览")
         }
-        .frame(width: 61, height: 36)
+        .frame(width: 99, height: 36)
         .background(RoundedRectangle(cornerRadius: Radius.control + 1, style: .continuous).fill(filled ? Palette.ink.opacity(0.1) : Palette.ink.opacity(0.04)))
         .clipShape(RoundedRectangle(cornerRadius: Radius.control + 1, style: .continuous))
     }

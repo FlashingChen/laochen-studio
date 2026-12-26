@@ -330,6 +330,8 @@ final class RecordingDefaultsTests: XCTestCase {
     func testHUDBarFrameGeometry() {
         let screenFrame = NSRect(x: 100, y: 50, width: 1440, height: 900)
         let bar = StudioController.hudBarFrame(on: screenFrame)
+        XCTAssertEqual(RecordHUD.idleWidth, 520)
+        XCTAssertEqual(RecordHUD.recordingWidth, 228)
         XCTAssertEqual(bar.width, RecordHUD.idleWidth)
         XCTAssertEqual(bar.height, 56)
         XCTAssertEqual(bar.midX, screenFrame.midX, accuracy: 0.001)

@@ -494,7 +494,7 @@ final class StudioController {
         Task { await rm.refreshTargets() }
     }
 
-    private static let hudPanelWidth: CGFloat = 596
+    private static let hudPanelWidth: CGFloat = RecordHUD.idleWidth
 
     /// The floating live camera picture, draggable; placed once in the bottom right of the screen the HUD is on.
     private func showCameraPreview() {
@@ -712,6 +712,8 @@ final class StudioController {
             } else {
                 for p in displayPickerPanels { p.orderOut(nil) }
             }
+        case .cameraOnly:
+            hideOverlays()
         }
         hudPanel?.orderFrontRegardless()
     }
@@ -811,6 +813,8 @@ final class StudioController {
             }
         case .area:
             break
+        case .cameraOnly:
+            hideOverlays()
         }
     }
 

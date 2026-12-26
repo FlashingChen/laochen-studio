@@ -29,6 +29,23 @@ final class CameraRenderTests: XCTestCase {
         return try await ProjectRenderer.open(project: project, packageURL: pkg, cursorTrack: nil)
     }
 
+    func testCameraOnlyRendersPrimaryCameraAtLandscapeAndPortraitAspects() async throws {
+        try XCTSkipIf(MetalContext.shared == nil, "no Metal device")
+        let pkg = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: pkg) }
+        try Fixture.writeVideo(to: pkg.appendingPathComponent("camera.mov"), size: CGSize(width: 1280, height: 720), seconds: 2, fps: 5,
+                               color: (b: 0, g: 255, r: 0))
+        let project = Project.makeCameraOnly(name: "Camera only", size: [1280, 720], fps: 5, duration: 2)
+        let r = try await ProjectRenderer.open(project: project, packageURL: pkg, cursorTrack: nil)
+        for canvas in [CanvasSize(width: 320, height: 180), CanvasSize(width: 180, height: 320)] {
+            let (bytes, description) = try r.renderBGRA(timelineTime: 0.5, canvas: canvas)
+            XCTAssertNil(description.webcam, "The main camera must not be rendered as a corner overlay.")
+            XCTAssertEqual(description.cardOpacity, 1, accuracy: 1e-9)
+            let center = ((canvas.height / 2) * canvas.width + canvas.width / 2) * 4
+            XCTAssertGreaterThan(Int(bytes[center + 1]), 180)
+        }
+    }
+
     func testWindowPixelsAreTheCameraAndTheCardIsStillThere() async throws {
         let (pkg, project) = try makePackage(segments: [CameraSegment(id: "cam1", start: 1, end: 2)])
         let r = try await renderer(project, pkg)

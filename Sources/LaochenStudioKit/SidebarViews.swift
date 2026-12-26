@@ -55,21 +55,13 @@ struct SidebarTabs: View {
                         Image(systemName: tab.symbol)
                             .font(.system(size: 13, weight: on ? .medium : .regular))
                             .frame(width: 16)
-                        // Only the selected tab names itself, inside the sliding pill.
-                        if on {
-                            Text(tab.title)
-                                .font(.system(size: 12, weight: .medium))
-                                .lineLimit(1)
-                                .fixedSize(horizontal: true, vertical: false)
-                                .transition(.asymmetric(
-                                    insertion: .opacity.combined(with: .scale(scale: 0.9, anchor: .leading)),
-                                    removal: .opacity))
-                        }
+                        Text(tab.title)
+                            .font(.system(size: 12, weight: .medium))
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                     }
                     .foregroundStyle(on ? Palette.accent : Palette.muted)
-                    .padding(.horizontal, on ? 10 : 0)
-                    // The selected tab keeps its ideal width; the others share what is left evenly.
-                    .frame(minWidth: 30, maxWidth: on ? nil : .infinity)
+                    .frame(maxWidth: .infinity)
                     .frame(height: 30)
                     .background {
                         if on {
@@ -79,7 +71,6 @@ struct SidebarTabs: View {
                     }
                     .contentShape(Rectangle())
                 }
-                .layoutPriority(on ? 1 : 0)
                 .buttonStyle(PressScale(scale: 0.96))
                 .help(tab.title)
                 .accessibilityLabel(tab.title)

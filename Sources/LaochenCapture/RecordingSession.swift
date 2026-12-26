@@ -8,6 +8,7 @@ import LaochenCore
 
 public struct RecordingOptions: Sendable {
     public var target: CaptureTargetSpec
+    public var cameraOnly: Bool
     public var microphone: Bool
     /// Microphone device id from `record list-targets`; nil means the default microphone.
     public var microphoneDeviceID: String?
@@ -20,10 +21,11 @@ public struct RecordingOptions: Sendable {
     public var fps: Int
     public var output: URL
 
-    public init(target: CaptureTargetSpec, microphone: Bool = false, microphoneDeviceID: String? = nil,
+    public init(target: CaptureTargetSpec = .display(id: nil), cameraOnly: Bool = false, microphone: Bool = false, microphoneDeviceID: String? = nil,
                 systemAudio: Bool = false, camera: Bool = false, cameraDeviceID: String? = nil,
                 codec: String = "hevc", fps: Int = 60, output: URL) {
         self.target = target
+        self.cameraOnly = cameraOnly
         self.microphone = microphone
         self.microphoneDeviceID = microphoneDeviceID
         self.systemAudio = systemAudio
@@ -97,6 +99,7 @@ public final class RecordingSession: NSObject, SCStreamOutput, SCStreamDelegate,
 
     private var stream: SCStream?
     private var camera: CameraRecorder?
+    private var microphoneEngine: AVAudioEngine?
     private var recorder: CursorRecorder?
     private var geometry: CaptureGeometry?
     private let cursorLog = CursorLog()
@@ -121,11 +124,11 @@ public final class RecordingSession: NSObject, SCStreamOutput, SCStreamDelegate,
         case .recording, .paused, .stopping: elapsed = clock.duration(stoppingAt: hostSeconds())
         default: elapsed = 0
         }
-        let (frames, dropped) = sampleQueue.sync { (video?.frames ?? 0, video?.dropped ?? 0) }
+        let (frames, dropped) = sampleQueue.sync { (video?.frames ?? camera?.frames ?? 0, video?.dropped ?? 0) }
         return RecordingStatus(
             state: st, path: package.url.path, target: summary, elapsed: elapsed, frames: frames, droppedFrames: dropped,
             cursorEvents: cursorLog.count, microphone: options.microphone, systemAudio: options.systemAudio,
-            camera: options.camera, codec: video?.codecName, inputSource: recorder?.source, keyEventsCaptured: recorder?.keyEventsCaptured ?? false,
+            camera: options.camera || options.cameraOnly, codec: video?.codecName, inputSource: recorder?.source, keyEventsCaptured: recorder?.keyEventsCaptured ?? false,
             warnings: w)
     }
 
@@ -141,25 +144,30 @@ public final class RecordingSession: NSObject, SCStreamOutput, SCStreamDelegate,
 
     @MainActor
     public func start() async throws {
+        if options.cameraOnly && options.systemAudio {
+            throw LaochenError(.invalidValue, "System audio capture is unavailable in camera-only mode because it requires ScreenCaptureKit.",
+                               hint: "Turn off --system-audio, or record a screen source.")
+        }
         let permissions = PermissionStatus.current()
-        guard permissions.screenRecording else {
+        guard options.cameraOnly || permissions.screenRecording else {
             _ = CGRequestScreenCaptureAccess() // shows the macOS prompt once; the grant only applies after a restart
             throw Permissions.screenRecordingDenied()
         }
         if options.microphone {
             guard await Permissions.ensureMicrophone() else { throw Permissions.microphoneDenied() }
         }
-        if options.camera {
+        if options.camera || options.cameraOnly {
             // The person or agent asked for the camera, so macOS may ask once.
             guard await Permissions.ensureCamera() else { throw Permissions.cameraDenied() }
         }
-        let target = try await CaptureTargets.resolve(options.target)
+        let target = options.cameraOnly ? nil : try await CaptureTargets.resolve(options.target)
         resolved = target
-        lock.withLock { targetSummary = target.summary }
+        lock.withLock { targetSummary = target?.summary ?? "Camera only" }
 
         _ = try ProjectPackage.createEmpty(at: options.output)
         do {
-            try await startCapture(target: target, permissions: permissions)
+            if options.cameraOnly { try await startCameraOnly() }
+            else if let target { try await startCapture(target: target, permissions: permissions) }
         } catch {
             await abort()
             try? FileManager.default.removeItem(at: package.url)
@@ -239,7 +247,32 @@ public final class RecordingSession: NSObject, SCStreamOutput, SCStreamDelegate,
         setState(.recording)
     }
 
+    @MainActor
+    private func startCameraOnly() async throws {
+        let marker: [String: Any] = ["state": "recording", "pid": Int(ProcessInfo.processInfo.processIdentifier),
+                                     "startedAt": ISO8601DateFormatter().string(from: Date()), "mode": "camera-only"]
+        try JSONSerialization.data(withJSONObject: marker).write(to: package.url.appendingPathComponent(Self.marker))
+        clock.setOrigin(hostSeconds())
+        if options.microphone {
+            let engine = AVAudioEngine()
+            let input = engine.inputNode
+            let format = input.outputFormat(forBus: 0)
+            let writer = WavTrackWriter(url: package.url.appendingPathComponent("mic.wav"))
+            micWriter = writer
+            CameraOnlyAudioTap.install(on: input, format: format, clock: clock, writer: writer)
+            engine.prepare()
+            try engine.start()
+            microphoneEngine = engine
+        }
+        let cam = CameraRecorder(deviceID: options.cameraDeviceID, url: package.url.appendingPathComponent("camera.mov"),
+                                 clock: clock, fps: options.fps, codec: options.codec)
+        camera = cam
+        try await cam.start()
+        setState(.recording)
+    }
+
     private func abort() async {
+        if let engine = microphoneEngine { engine.inputNode.removeTap(onBus: 0); engine.stop(); microphoneEngine = nil }
         await MainActor.run { recorder?.stop() }
         try? await stream?.stopCapture()
         await camera?.abort()
@@ -298,6 +331,34 @@ public final class RecordingSession: NSObject, SCStreamOutput, SCStreamDelegate,
             setState(.idle)
             try? FileManager.default.removeItem(at: package.url)
             throw LaochenError(.captureFailed, "No video frames were recorded.")
+        }
+
+        if options.cameraOnly {
+            if let engine = microphoneEngine { engine.inputNode.removeTap(onBus: 0); engine.stop(); microphoneEngine = nil }
+            guard let cam = camera else {
+                setState(.idle)
+                throw LaochenError(.captureFailed, "Camera capture ended before the recording could be saved.")
+            }
+            camera = nil
+            let cameraURL = package.url.appendingPathComponent("camera.mov")
+            guard try await cam.finish(duration: recorded) else {
+                setState(.idle)
+                try? FileManager.default.removeItem(at: package.url)
+                throw LaochenError(.captureFailed, "No camera frames were recorded.")
+            }
+            let probe = try await VideoProbe.probe(cameraURL)
+            var project = Project.makeCameraOnly(name: package.url.deletingPathExtension().lastPathComponent,
+                                                  size: probe.size, fps: probe.fps ?? Double(options.fps), duration: probe.duration)
+            let micOK = micWriter?.finish(duration: probe.duration) ?? false
+            if micOK { project.sources.mic = FileSource(file: "mic.wav") }
+            else if options.microphone { warn("No microphone audio arrived, so mic.wav was not written.") }
+            try package.save(project)
+            try? FileManager.default.removeItem(at: package.url.appendingPathComponent(Self.marker))
+            var final = status()
+            final.state = .idle
+            final.elapsed = probe.duration
+            setState(.idle)
+            return RecordingResult(package: package, project: project, status: final, warnings: lock.withLock { warnings })
         }
 
         // Video first: the project duration comes from the real file.
@@ -419,5 +480,20 @@ public final class RecordingSession: NSObject, SCStreamOutput, SCStreamDelegate,
         lock.lock()
         streamError = error.localizedDescription
         lock.unlock()
+    }
+}
+
+/// Constructed outside actor isolation; AVAudioEngine invokes this on its own realtime queue.
+enum CameraOnlyAudioTap {
+    static func callback(clock: RecordingClock, writer: WavTrackWriter) -> AVAudioNodeTapBlock {
+        { [weak writer] buffer, when in
+            guard let writer, when.hostTime != 0,
+                  let t = clock.relative(AVAudioTime.seconds(forHostTime: when.hostTime)) else { return }
+            writer.append(buffer, start: t)
+        }
+    }
+
+    static func install(on input: AVAudioInputNode, format: AVAudioFormat, clock: RecordingClock, writer: WavTrackWriter) {
+        input.installTap(onBus: 0, bufferSize: 1024, format: format, block: callback(clock: clock, writer: writer))
     }
 }

@@ -372,7 +372,7 @@ extension Project {
             rect: o.rect,
             style: o.style ?? .blur,
             intensity: o.intensity ?? MaskSegment.defaultIntensity,
-            keyframes: resolvedKeyframes
+            keyframes: resolvedKeyframes, fadeIn: o.fadeIn ?? true, fadeOut: o.fadeOut ?? true
         )
         masks.append(m)
         masks.sort { $0.start == $1.start ? $0.id < $1.id : $0.start < $1.start }
@@ -382,7 +382,8 @@ extension Project {
     mutating func updateMask(_ o: MaskUpdateOp) throws -> OpResult {
         let i = try maskIndex(o.id)
         guard o.start != nil || o.end != nil || o.rect != nil || o.endRect != nil
-            || o.keyframes != nil || o.clearKeyframes != nil || o.style != nil || o.intensity != nil else {
+            || o.keyframes != nil || o.clearKeyframes != nil || o.style != nil || o.intensity != nil
+            || o.fadeIn != nil || o.fadeOut != nil else {
             throw LaochenError(.missingArgument, "mask.update needs at least one field to change.")
         }
         if o.endRect != nil && o.keyframes != nil {
@@ -393,6 +394,8 @@ extension Project {
         if let r = o.rect { masks[i].rect = r }
         if let st = o.style { masks[i].style = st }
         if let k = o.intensity { masks[i].intensity = k }
+        if let v = o.fadeIn { masks[i].fadeIn = v }
+        if let v = o.fadeOut { masks[i].fadeOut = v }
         if o.clearKeyframes == true {
             masks[i].keyframes = nil
         } else if let kfs = o.keyframes {

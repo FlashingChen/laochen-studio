@@ -29,6 +29,12 @@ struct TimelineActions {
     var split: () -> Void = {}
     var trimLeft: () -> Void = {}
     var trimRight: () -> Void = {}
+    var copyEffect: () -> Void = {}
+    var pasteEffect: () -> Void = {}
+    var duplicateEffect: () -> Void = {}
+    var canCutEffect: () -> Bool = { false }
+    var canPasteEffect: () -> Bool = { false }
+    var canDuplicateEffect: () -> Bool = { false }
     var togglePlay: () -> Void = {}
     /// Dragging a 3D tilt segment's body: it should start at this timeline time.
     var tiltMoveChanged: (String, Double) -> Void = { _, _ in }
@@ -167,10 +173,7 @@ final class TimelineCanvasView: NSView {
     private var hoverSegment: String? { didSet { if hoverSegment != oldValue { setNeedsDisplay(lanesRect) } } }
     /// The zoom lane down to the last visible auxiliary lane: what hover feedback redraws (not the filmstrip or the waveforms).
     private var lanesRect: CGRect {
-        let count = scene.orderedVisibleAuxTracks.count
-        let bottom = count > 0
-            ? TimelineMetrics.auxY + Double(count - 1) * TimelineMetrics.auxRowExtra + TimelineMetrics.auxH + 4
-            : TimelineMetrics.zoomY + TimelineMetrics.zoomH + 4
+        let bottom = scene.height - 4
         return CGRect(x: 0, y: TimelineMetrics.zoomY - 3, width: bounds.width, height: bottom - TimelineMetrics.zoomY + 3)
     }
     /// A camera, tilt or mask edge was pressed and then dragged (a plain press must not commit anything).
@@ -366,8 +369,8 @@ final class TimelineCanvasView: NSView {
     private static let tilt = rgb(0x0D8A8A)
     private static let tiltInk = rgb(0x0B6B6B)
     /// Privacy masks (warm amber) and their label ink.
-    private static let mask = rgb(0xD97706)
-    private static let maskInk = rgb(0x9A4F04)
+    private static let mask = rgb(0xA37551)
+    private static let maskInk = rgb(0x79583F)
     /// Empty lanes and the clip's wave strip.
     private static let lane = rgb(0xF0F4F9)
     private static let clipFill = rgb(0xE9EEF6)
@@ -728,7 +731,7 @@ final class TimelineCanvasView: NSView {
         var lanes = [(TimelineMetrics.zoomY, TimelineMetrics.zoomH)]
         for aux in scene.orderedVisibleAuxTracks {
             if let rowY = scene.auxRowY(for: aux) {
-                lanes.append((rowY, TimelineMetrics.auxH))
+                lanes.append((rowY, scene.auxHeight(for: aux)))
             }
         }
         ctx.setFillColor(Self.lane.cgColor)
@@ -832,14 +835,13 @@ final class TimelineCanvasView: NSView {
         for m in scene.masks {
             let selected = m.id == selectedMaskId
             let hovered = !selected && m.id == hoverSegment
-            let subH = TimelineMetrics.auxH / Double(max(m.rowCount, 1))
-            let y = CGFloat(rowY + Double(m.row) * subH + (m.rowCount > 1 ? 0.5 : 0))
-            let h = CGFloat(max(subH - (m.rowCount > 1 ? 1.0 : 0), 8))
+            let y = CGFloat(rowY + Double(m.row) * TimelineMetrics.auxRowExtra)
+            let h = CGFloat(TimelineMetrics.auxH)
             for piece in m.pieces {
                 let x0 = CGFloat(v.x(piece.lowerBound)), x1 = CGFloat(v.x(piece.upperBound))
                 guard x1 > x0, x1 > 0, x0 < bounds.width else { continue }
                 let rect = CGRect(x: x0, y: y, width: max(x1 - x0, 6), height: h)
-                let path = roundedPath(rect, radius: min(h / 2, 6))
+                let path = roundedPath(rect, radius: h / 2)
                 ctx.addPath(path)
                 ctx.setFillColor((selected ? Self.mask : Self.mask.withAlphaComponent(hovered ? 0.26 : 0.16)).cgColor)
                 ctx.fillPath()
@@ -847,7 +849,6 @@ final class TimelineCanvasView: NSView {
                     ctx.addPath(path)
                     ctx.setStrokeColor(Self.mask.withAlphaComponent(hovered ? 0.55 : 0.34).cgColor)
                     ctx.setLineWidth(1)
-                    if m.style == .blur { ctx.setLineDash(phase: 0, lengths: [3, 2]) }
                     ctx.strokePath()
                     ctx.setLineDash(phase: 0, lengths: [])
                 }
@@ -1095,29 +1096,35 @@ final class TimelineCanvasView: NSView {
     override func menu(for event: NSEvent) -> NSMenu? {
         let p = convert(event.locationInWindow, from: nil)
         let menu = NSMenu()
-        switch scene.hit(at: p, viewport: viewport) {
-        case .zoomBody(let id), .zoomEdge(let id, _):
-            menu.addItem(ClosureMenuItem(title: "删除缩放") { [weak self] in self?.actions.removeZoom(id) })
-        case .tiltBody(let id), .tiltEdge(let id, _):
-            menu.addItem(ClosureMenuItem(title: "删除 3D 片段") { [weak self] in self?.actions.removeTilt(id) })
-        case .maskBody(let id), .maskEdge(let id, _):
-            let style = scene.masks.first { $0.id == id }?.style
-            for (title, st) in [("模糊", MaskStyle.blur), ("马赛克", MaskStyle.mosaic)] {
-                let item = ClosureMenuItem(title: title) { [weak self] in self?.actions.setMaskStyle(id, st) }
-                item.state = style == st ? .on : .off
+        menu.autoenablesItems = false
+        let hit = scene.hit(at: p, viewport: viewport)
+        // Selection can normally move the playhead; keep it fixed for a context action.
+        let savedTime = playhead
+        switch hit {
+        case .zoomBody(let id), .zoomEdge(let id, _): actions.selectZoom(id)
+        case .tiltBody(let id), .tiltEdge(let id, _): actions.selectTilt(id)
+        case .maskBody(let id), .maskEdge(let id, _): actions.selectMask(id)
+        case .cameraBody(let id), .cameraEdge(let id, _): actions.selectCamera(id)
+        default: break
+        }
+        switch hit {
+        case .zoomBody, .zoomEdge, .tiltBody, .tiltEdge, .maskBody, .maskEdge, .cameraBody, .cameraEdge:
+            actions.seek(savedTime)
+            func add(_ title: String, enabled: Bool = true, _ handler: @escaping () -> Void) {
+                let item = ClosureMenuItem(title: title, handler: handler)
+                item.isEnabled = enabled
                 menu.addItem(item)
             }
+            let canCut = actions.canCutEffect()
+            add("在播放头处切割", enabled: canCut) { [weak self] in self?.actions.split() }
+            add("左切到播放头", enabled: canCut) { [weak self] in self?.actions.trimLeft() }
+            add("右切到播放头", enabled: canCut) { [weak self] in self?.actions.trimRight() }
             menu.addItem(.separator())
-            menu.addItem(ClosureMenuItem(title: "删除打码") { [weak self] in self?.actions.removeMask(id) })
-        case .cameraBody(let id), .cameraEdge(let id, _):
-            let mode = scene.cameras.first { $0.id == id }?.mode
-            for (title, m) in [("全屏", CameraMode.full), ("隐藏", CameraMode.hidden)] {
-                let item = ClosureMenuItem(title: title) { [weak self] in self?.actions.setCameraMode(id, m) }
-                item.state = mode == m ? .on : .off
-                menu.addItem(item)
-            }
+            add("复制") { [weak self] in self?.actions.copyEffect() }
+            add("粘贴到播放头", enabled: actions.canPasteEffect()) { [weak self] in self?.actions.pasteEffect() }
+            add("创建副本", enabled: actions.canDuplicateEffect()) { [weak self] in self?.actions.duplicateEffect() }
             menu.addItem(.separator())
-            menu.addItem(ClosureMenuItem(title: "删除片段") { [weak self] in self?.actions.removeCamera(id) })
+            add("删除") { [weak self] in self?.actions.deleteSelection() }
         case .clip(let clipId):
             if let clip = scene.clips.first(where: { $0.id == clipId }) {
                 menu.addItem(ClosureMenuItem(title: "替换整轨画面…") { [weak self] in
@@ -1511,6 +1518,12 @@ struct TimelineRepresentable: NSViewRepresentable {
             split: { m.split() },
             trimLeft: { m.trimLeft() },
             trimRight: { m.trimRight() },
+            copyEffect: { m.copyEffect() },
+            pasteEffect: { m.pasteEffect() },
+            duplicateEffect: { m.duplicateEffect() },
+            canCutEffect: { m.canCutEffect },
+            canPasteEffect: { m.canPasteEffect },
+            canDuplicateEffect: { m.canDuplicateEffect },
             togglePlay: { m.playback.togglePlay() },
             tiltMoveChanged: { m.tiltMoveChanged(id: $0, to: $1) },
             tiltMoveEnded: { m.tiltMoveEnded(id: $0, to: $1) },

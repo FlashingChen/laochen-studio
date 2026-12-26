@@ -333,7 +333,7 @@ final class CameraLaneTests: XCTestCase {
         let added = try XCTUnwrap(q.camera.segments.last)
         XCTAssertEqual(added.start, 11, accuracy: 1e-9); XCTAssertEqual(added.end, 16, accuracy: 1e-9)
         let pieces = TimelineScene.build(project: q, track: nil).cameras.last?.pieces
-        XCTAssertEqual(pieces?.count, 2, "drawn in two pieces, like a zoom over a cut")
+        XCTAssertEqual(pieces?.count, 1, "a single camera segment remains continuous across a cut")
         // A segment hidden inside the cut is invisible but still a neighbour.
         var h = p
         try h.apply(.cameraAdd(CameraAddOp(start: 12.5, end: 13.5, mode: .hidden, source: true)))

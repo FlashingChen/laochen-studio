@@ -156,7 +156,8 @@ enum ShaderSource {
             float cornerPx = clamp(minHalf * 0.28, 3.0, 14.0);
             float sd = sdRoundRect(localPx, halfPx, cornerPx);
             float featherPx = (style == 0) ? 1.5 : clamp(minHalf * 0.14, 3.0, 6.0);
-            float maskAlpha = (1.0 - smoothstep(-featherPx, 0.5, sd)) * opacity;
+            // Reach zero at the rect boundary so clipping never creates a hard fringe.
+            float maskAlpha = (1.0 - smoothstep(-featherPx, 0.0, sd)) * opacity;
             if (maskAlpha <= 1.0e-4) { continue; }
 
             float2 rMin = r.xy;
@@ -197,6 +198,15 @@ enum ShaderSource {
             result = mix(result, redacted, maskAlpha);
         }
         return result;
+    }
+
+    // Each pass samples the result of the preceding mask, never the original source.
+    fragment float4 maskFS(VOut in [[stage_in]], constant MaskData& mask [[buffer(0)]],
+                           texture2d<float> screen [[texture(0)]], sampler smp [[sampler(0)]]) {
+        float2 size = float2(screen.get_width(), screen.get_height());
+        float2 uv = in.position.xy / size;
+        float3 color = sampleMaskedScreen(screen, smp, uv, size, &mask, 1, false, float2(0), float2(0));
+        return float4(toSRGB(color), 1.0);
     }
 
     fragment float4 sceneFS(VOut in [[stage_in]],

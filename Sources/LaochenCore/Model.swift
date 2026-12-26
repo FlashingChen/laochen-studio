@@ -342,6 +342,9 @@ public struct MaskSegment: Codable, Equatable, Sendable {
     public var intensity: Double
     /// Optional sorted position/size keyframes in source time. When nil or empty, `rect` is used throughout.
     public var keyframes: [MaskKeyframe]?
+    /// Disable the inner fades when a mask is split, keeping redaction continuous.
+    public var fadeIn: Bool
+    public var fadeOut: Bool
 
     public init(
         id: String,
@@ -350,7 +353,8 @@ public struct MaskSegment: Codable, Equatable, Sendable {
         rect: [Double],
         style: MaskStyle = .blur,
         intensity: Double = MaskSegment.defaultIntensity,
-        keyframes: [MaskKeyframe]? = nil
+        keyframes: [MaskKeyframe]? = nil,
+        fadeIn: Bool = true, fadeOut: Bool = true
     ) {
         self.id = id
         self.start = start
@@ -359,9 +363,11 @@ public struct MaskSegment: Codable, Equatable, Sendable {
         self.style = style
         self.intensity = intensity
         self.keyframes = keyframes
+        self.fadeIn = fadeIn
+        self.fadeOut = fadeOut
     }
 
-    private enum CodingKeys: String, CodingKey { case id, start, end, rect, style, intensity, keyframes }
+    private enum CodingKeys: String, CodingKey { case id, start, end, rect, style, intensity, keyframes, fadeIn, fadeOut }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -372,6 +378,8 @@ public struct MaskSegment: Codable, Equatable, Sendable {
         style = try c.decodeIfPresent(MaskStyle.self, forKey: .style) ?? .blur
         intensity = try c.decodeIfPresent(Double.self, forKey: .intensity) ?? Self.defaultIntensity
         keyframes = try c.decodeIfPresent([MaskKeyframe].self, forKey: .keyframes)
+        fadeIn = try c.decodeIfPresent(Bool.self, forKey: .fadeIn) ?? true
+        fadeOut = try c.decodeIfPresent(Bool.self, forKey: .fadeOut) ?? true
     }
 
     /// Whether dynamic position keyframes are enabled for this mask.
@@ -441,9 +449,9 @@ public struct MaskSegment: Codable, Equatable, Sendable {
             let x = min(max(u, 0), 1)
             return x * x * (3 - 2 * x)
         }
-        let fadeIn = smoothstep((t - start) / fade)
-        let fadeOut = smoothstep((end - t) / fade)
-        return min(fadeIn, fadeOut)
+        let inOpacity = fadeIn ? smoothstep((t - start) / fade) : 1
+        let outOpacity = fadeOut ? smoothstep((end - t) / fade) : 1
+        return min(inOpacity, outOpacity)
     }
 }
 

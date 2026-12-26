@@ -183,6 +183,36 @@ public final class ProjectRenderer {
     /// as a dark placeholder. Without `description.webcam` it is not used.
     public func encode(_ f: FrameDescription, source: MTLTexture?, camera: MTLTexture? = nil, target: MTLTexture,
                        commandBuffer: MTLCommandBuffer) throws {
+        var maskedSource = source
+        if let source, !f.masks.isEmpty {
+            let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: MetalContext.outputFormat,
+                width: source.width, height: source.height, mipmapped: false)
+            descriptor.usage = [.renderTarget, .shaderRead]
+            descriptor.storageMode = .private
+            guard let first = context.device.makeTexture(descriptor: descriptor),
+                  let second = context.device.makeTexture(descriptor: descriptor) else {
+                throw LaochenError(.renderFailed, "Could not allocate privacy mask textures.")
+            }
+            for (index, mask) in f.masks.enumerated() {
+                let destination = index.isMultiple(of: 2) ? first : second
+                let maskPass = MTLRenderPassDescriptor()
+                maskPass.colorAttachments[0].texture = destination
+                maskPass.colorAttachments[0].loadAction = .dontCare
+                maskPass.colorAttachments[0].storeAction = .store
+                guard let maskEncoder = commandBuffer.makeRenderCommandEncoder(descriptor: maskPass) else {
+                    throw LaochenError(.renderFailed, "Could not create privacy mask encoder.")
+                }
+                var data = MaskData(rect: SIMD4(Float(mask.rect.x), Float(mask.rect.y), Float(mask.rect.z), Float(mask.rect.w)),
+                    params: SIMD4(mask.style == .mosaic ? 0 : 1, Float(mask.intensity), Float(mask.opacity), 0))
+                maskEncoder.setRenderPipelineState(context.maskPipeline)
+                maskEncoder.setFragmentBytes(&data, length: MemoryLayout<MaskData>.stride, index: 0)
+                maskEncoder.setFragmentTexture(maskedSource, index: 0)
+                maskEncoder.setFragmentSamplerState(context.sampler, index: 0)
+                maskEncoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+                maskEncoder.endEncoding()
+                maskedSource = destination
+            }
+        }
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = target
         pass.colorAttachments[0].loadAction = .dontCare
@@ -204,14 +234,8 @@ public final class ProjectRenderer {
         u.hasSource = source == nil ? 0 : 1
         u.cardOpacity = Float(f.cardOpacity)
         if let source { u.srcSize = SIMD2(Float(source.width), Float(source.height)) }
-        var maskBuffer: [MaskData] = f.masks.prefix(128).map { m in
-            MaskData(
-                rect: SIMD4(Float(m.rect.x), Float(m.rect.y), Float(m.rect.z), Float(m.rect.w)),
-                params: SIMD4(m.style == .mosaic ? 0 : 1, Float(m.intensity), Float(m.opacity), 0)
-            )
-        }
-        u.maskCount = Int32(maskBuffer.count)
-        if maskBuffer.isEmpty { maskBuffer.append(MaskData()) }
+        var maskBuffer = [MaskData()]
+        u.maskCount = 0 // Masks are already applied to the source by the ordered passes above.
         let samples = f.cardSamples.isEmpty ? [f.canvasToLocal] : f.cardSamples
         var mats = samples.map { m in
             InvMat(r0: SIMD4(Float(m[0, 0]), Float(m[0, 1]), Float(m[0, 2]), 0),
@@ -241,8 +265,14 @@ public final class ProjectRenderer {
         enc.setFragmentBytes(&u, length: MemoryLayout<SceneUniforms>.stride, index: 0)
         colors.withUnsafeBytes { enc.setFragmentBytes($0.baseAddress!, length: $0.count, index: 1) }
         mats.withUnsafeMutableBytes { enc.setFragmentBytes($0.baseAddress!, length: $0.count, index: 2) }
-        maskBuffer.withUnsafeMutableBytes { enc.setFragmentBytes($0.baseAddress!, length: $0.count, index: 3) }
-        enc.setFragmentTexture(source ?? context.blankTexture, index: 0)
+        guard let maskGPUBuffer = maskBuffer.withUnsafeBytes({ bytes in
+            context.device.makeBuffer(bytes: bytes.baseAddress!, length: bytes.count, options: .storageModeShared)
+        }) else {
+            enc.endEncoding()
+            throw LaochenError(.renderFailed, "Could not allocate privacy mask buffer.")
+        }
+        enc.setFragmentBuffer(maskGPUBuffer, offset: 0, index: 3)
+        enc.setFragmentTexture(maskedSource ?? context.blankTexture, index: 0)
         enc.setFragmentTexture(bgTexture, index: 1)
         enc.setFragmentSamplerState(context.sampler, index: 0)
         enc.setFragmentSamplerState(context.spriteSampler, index: 1)   // trilinear: a 4K wallpaper on a 1080p canvas

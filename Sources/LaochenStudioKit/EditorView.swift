@@ -48,7 +48,7 @@ struct EditorView: View {
                     .frame(height: Self.timelineBarH)
                     .hairline(.bottom)
                 TimelineRepresentable(model: model)
-                    .frame(height: CGFloat(TimelineMetrics.compactHeight) + CGFloat(model.visibleAuxTrackCount) * CGFloat(TimelineMetrics.auxRowExtra))
+                    .frame(height: CGFloat(model.timelineHeight))
                     .frame(maxWidth: .infinity)
             }
             .background(Palette.surface)

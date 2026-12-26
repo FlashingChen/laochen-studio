@@ -259,11 +259,7 @@ public final class RecordingSession: NSObject, SCStreamOutput, SCStreamDelegate,
             let format = input.outputFormat(forBus: 0)
             let writer = WavTrackWriter(url: package.url.appendingPathComponent("mic.wav"))
             micWriter = writer
-            input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self, weak writer] buffer, when in
-                guard let self, let writer, when.hostTime != 0,
-                      let t = self.clock.relative(AVAudioTime.seconds(forHostTime: when.hostTime)) else { return }
-                writer.append(buffer, start: t)
-            }
+            CameraOnlyAudioTap.install(on: input, format: format, clock: clock, writer: writer)
             engine.prepare()
             try engine.start()
             microphoneEngine = engine
@@ -484,5 +480,20 @@ public final class RecordingSession: NSObject, SCStreamOutput, SCStreamDelegate,
         lock.lock()
         streamError = error.localizedDescription
         lock.unlock()
+    }
+}
+
+/// Constructed outside actor isolation; AVAudioEngine invokes this on its own realtime queue.
+enum CameraOnlyAudioTap {
+    static func callback(clock: RecordingClock, writer: WavTrackWriter) -> AVAudioNodeTapBlock {
+        { [weak writer] buffer, when in
+            guard let writer, when.hostTime != 0,
+                  let t = clock.relative(AVAudioTime.seconds(forHostTime: when.hostTime)) else { return }
+            writer.append(buffer, start: t)
+        }
+    }
+
+    static func install(on input: AVAudioInputNode, format: AVAudioFormat, clock: RecordingClock, writer: WavTrackWriter) {
+        input.installTap(onBus: 0, bufferSize: 1024, format: format, block: callback(clock: clock, writer: writer))
     }
 }

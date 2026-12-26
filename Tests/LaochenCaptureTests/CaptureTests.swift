@@ -203,3 +203,32 @@ extension XCTestCase {
         return url
     }
 }
+
+final class OwnWindowClickTests: XCTestCase {
+    func testOnlyClicksDeliveredToOwnWindowAreFiltered() {
+        func window(_ pid: Int32, _ rect: CGRect, layer: Int = 0) -> [String: Any] {
+            [kCGWindowOwnerPID as String: pid, kCGWindowBounds as String: rect.dictionaryRepresentation,
+             kCGWindowLayer as String: layer, kCGWindowAlpha as String: 1.0]
+        }
+        let own = window(10, CGRect(x: 100, y: 100, width: 100, height: 100), layer: 3)
+        let other = window(20, CGRect(x: 0, y: 0, width: 300, height: 300))
+        XCTAssertTrue(CursorRecorder.isOwnWindowClick(at: CGPoint(x: 120, y: 120), windows: [own, other], ownPID: 10))
+        XCTAssertFalse(CursorRecorder.isOwnWindowClick(at: CGPoint(x: 20, y: 20), windows: [own, other], ownPID: 10))
+        XCTAssertFalse(CursorRecorder.isOwnWindowClick(at: CGPoint(x: 120, y: 120), windows: [other, own], ownPID: 10))
+    }
+}
+
+@MainActor
+final class WindowSnapshotGridTests: XCTestCase {
+    func testGridPreservesPixelDimensions() throws {
+        let context = CGContext(data: nil, width: 400, height: 200, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        context.setFillColor(CGColor(gray: 1, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: 400, height: 200))
+        let input = context.makeImage()!
+        let result = try CaptureTargets.drawSnapshotGrid(input, frame: CGRect(x: 20, y: 30, width: 200, height: 100), step: 50)
+        XCTAssertEqual(result.width, 400)
+        XCTAssertEqual(result.height, 200)
+        XCTAssertNotEqual(result.dataProvider?.data as Data?, input.dataProvider?.data as Data?)
+    }
+}

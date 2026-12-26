@@ -3,6 +3,7 @@ import ImageIO
 import UniformTypeIdentifiers
 import XCTest
 import LaochenCore
+import LaochenIPC
 @testable import LaochenStudioKit
 
 @MainActor
@@ -70,6 +71,24 @@ final class WallpaperTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: s.package.url.appendingPathComponent(path).path))
         _ = try s.undo(steps: 1)
         XCTAssertEqual(s.project.style.background, before)
+    }
+
+    func testApplyWallpaperBatchCanUndo() async throws {
+        let initial = try makeSession()
+        let image = try writeImage("batch.png", width: 1280, height: 720)
+        let host = AppModel()
+        let session = try host.open(path: initial.package.url.path)
+        let before = session.project.style
+        let router = Router(model: host, quit: {})
+        let response = await router.handle(IPCRequest(method: "apply", params: ["ops": [
+            ["op": "style.set", "wallpaper": .string(image.path), "padding": 0.12]
+        ]]))
+        XCTAssertTrue(response.ok, "\(String(describing: response.error))")
+        XCTAssertEqual(session.project.style.background.type, .image)
+        let path = try XCTUnwrap(session.project.style.background.path)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: session.package.url.appendingPathComponent(path).path))
+        _ = try session.undo(steps: 1)
+        XCTAssertEqual(session.project.style, before)
     }
 
     func testMissingAbsoluteImageIsStillRejected() throws {

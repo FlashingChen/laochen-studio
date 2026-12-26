@@ -34,6 +34,8 @@ public struct ActionRunReport: Codable, Equatable, Sendable {
     public var duration: Double
     public var endX: Double
     public var endY: Double
+    public var startedAtSourceTime: Double?
+    public var completedAtSourceTime: Double?
 
     public init(steps: Int, duration: Double, endX: Double, endY: Double) {
         self.steps = steps

@@ -1,4 +1,5 @@
 import AppKit
+import LaochenCore
 import SwiftUI
 import XCTest
 @testable import LaochenStudioKit
@@ -10,6 +11,17 @@ final class RecordHUDSnapshotTests: XCTestCase {
         Motion.snapshotMode = true
         defer { Motion.snapshotMode = false }
         let host = AppModel(recentsURL: FileManager.default.temporaryDirectory.appendingPathComponent("hud-recents-\(UUID().uuidString).json"))
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("tabs-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let project = Project.makeCameraOnly(name: "Snapshot", size: [1280, 720], fps: 30, duration: 2)
+        let pkg = try ProjectPackage.create(at: dir.appendingPathComponent("T.laochen"), project: project)
+        let session = ProjectSession(package: pkg, project: project)
+        let editor = EditorModel(session: session, host: host)
+        editor.tab = .style
+        try render(SidebarTabs(model: editor), width: 300, to: "/tmp/laochen-inspector-tabs-style.png")
+        editor.tab = .audio
+        try render(SidebarTabs(model: editor), width: 300, to: "/tmp/laochen-inspector-tabs-audio.png")
         let screen = RecordModel(host: host)
         screen.setSnapshotCamera(false, cameras: [])
         screen.source = .display

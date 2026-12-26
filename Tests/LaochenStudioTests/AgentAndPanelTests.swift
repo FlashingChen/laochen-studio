@@ -1,4 +1,5 @@
 import XCTest
+import AppKit
 import LaochenCapture
 import LaochenCore
 import LaochenRender
@@ -324,6 +325,60 @@ final class PanelLogicTests: XCTestCase {
         XCTAssertEqual(badge.minY, 12)
         XCTAssertEqual(badge.width, 260)
         XCTAssertEqual(badge.height, 78)
+    }
+
+    @MainActor
+    func testWindowPickerRefreshAndSelectionKeepRecordingTargetInSync() {
+        let host = AppModel(recentsURL: FileManager.default.temporaryDirectory.appendingPathComponent("recents-\(UUID().uuidString).json"))
+        let suiteName = "window-picker-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let model = RecordModel(host: host, defaults: defaults)
+        let a = WindowTarget(id: 1, title: "A", app: "A", frame: [0, 0, 500, 500], onScreen: true)
+        let b = WindowTarget(id: 2, title: "B", app: "B", frame: [0, 0, 500, 500], onScreen: true)
+        let c = WindowTarget(id: 3, title: "C", app: "C", frame: [0, 0, 500, 500], onScreen: true)
+        model.source = .window
+        model.updateWindows([a, b, c])
+        XCTAssertEqual(model.selectedWindow, 1)
+        XCTAssertEqual(WindowPickerGeometry.hitTest(globalPoint: CGPoint(x: 50, y: 50), windows: model.windows)?.id, 1)
+        model.selectedWindow = 2
+        model.updateWindows([b, a, c])
+        XCTAssertEqual(WindowPickerGeometry.hitTest(globalPoint: CGPoint(x: 50, y: 50), windows: model.windows)?.id, 2)
+        XCTAssertEqual(model.selectedWindow, 2)
+        XCTAssertEqual(model.startParams().window, "2")
+        model.updateWindows([a, c])
+        XCTAssertEqual(model.selectedWindow, 2)
+        XCTAssertFalse(model.canRecord)
+        model.updateWindows([a, b, c])
+        XCTAssertTrue(model.canRecord)
+        XCTAssertEqual(model.startParams().window, "2")
+        model.selectedWindow = 3
+        XCTAssertEqual(model.startParams().window, "3")
+        model.selectedWindow = 1
+        XCTAssertEqual(model.startParams().window, "1")
+    }
+
+    @MainActor
+    func testWindowPickerMouseEventsSwitchBetweenWindows() {
+        let model = RecordModel(host: AppModel(recentsURL: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)))
+        let targets = (0..<3).map { index in
+            WindowTarget(id: UInt32(index + 1), title: "\(index)", app: "Test",
+                         frame: [Double(index * 100), 0, 100, 100], onScreen: true)
+        }
+        model.windows = targets
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 300, height: 100), styleMask: .borderless, backing: .buffered, defer: false)
+        let view = WindowPickerNSView(frame: window.contentLayoutRect, screenCGFrame: CGRect(x: 0, y: 0, width: 300, height: 100), model: model,
+                                      onHover: { model.hoveredWindow = $0 }, onSelect: { model.selectedWindow = $0 }, onCancel: {})
+        window.contentView = view
+        for index in [0, 1, 2, 0] {
+            let location = CGPoint(x: index * 100 + 50, y: 50)
+            let move = NSEvent.mouseEvent(with: .mouseMoved, location: location, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0)!
+            let click = NSEvent.mouseEvent(with: .leftMouseDown, location: location, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+            view.mouseMoved(with: move)
+            XCTAssertEqual(model.hoveredWindow, targets[index].id)
+            view.mouseDown(with: click)
+            XCTAssertEqual(model.selectedWindow, targets[index].id)
+        }
     }
 
     @MainActor

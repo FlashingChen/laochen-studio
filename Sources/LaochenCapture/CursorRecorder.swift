@@ -98,6 +98,7 @@ final class CursorLog: @unchecked Sendable {
 final class CursorRecorder: @unchecked Sendable {
     private let log: CursorLog
     private let geometry: CaptureGeometry
+    private let isOwnClick: @Sendable (CGPoint) -> Bool
     private let lock = NSLock()
     private var lastMove = 0.0
     private var lastShape: String?
@@ -115,9 +116,11 @@ final class CursorRecorder: @unchecked Sendable {
 
     static let moveInterval = 1.0 / 120.0
 
-    init(log: CursorLog, geometry: CaptureGeometry) {
+    init(log: CursorLog, geometry: CaptureGeometry,
+         isOwnClick: @escaping @Sendable (CGPoint) -> Bool = CursorRecorder.isOwnWindowClickOnScreen) {
         self.log = log
         self.geometry = geometry
+        self.isOwnClick = isOwnClick
     }
 
     // MARK: Start / stop
@@ -301,9 +304,13 @@ final class CursorRecorder: @unchecked Sendable {
         return false
     }
 
-    private func emitClick(_ button: String, down: Bool, at p: CGPoint, abs: Double) {
-        if let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]],
-           Self.isOwnWindowClick(at: p, windows: windows, ownPID: ProcessInfo.processInfo.processIdentifier) { return }
+    private static func isOwnWindowClickOnScreen(_ point: CGPoint) -> Bool {
+        guard let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return false }
+        return isOwnWindowClick(at: point, windows: windows, ownPID: ProcessInfo.processInfo.processIdentifier)
+    }
+
+    func emitClick(_ button: String, down: Bool, at p: CGPoint, abs: Double) {
+        if isOwnClick(p) { return }
         let m = geometry.map(p)
         log.append(CursorEvent(t: 0, type: .click, x: m.x, y: m.y, nx: m.nx, ny: m.ny, button: button, state: down ? "down" : "up"), at: abs)
     }

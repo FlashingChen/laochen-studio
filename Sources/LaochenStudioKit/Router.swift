@@ -19,6 +19,7 @@ final class Router {
     private let quit: @MainActor () -> Void
     private let actionApprover: any ActionApproving
     private let actionExecutor: @Sendable ([ActionStep], ActionCancellationToken) async throws -> ActionRunReport
+    private let snapshotProvider: @MainActor (String, Bool, Double, URL) async throws -> WindowSnapshot
     private let windowResolver: @MainActor (String) async throws -> WindowTarget
     private let windowActivator: @MainActor (WindowTarget) async -> Bool
     private let approvalTimeout: TimeInterval
@@ -34,7 +35,8 @@ final class Router {
             try await ActionRunner.run(steps, cancellation: cancellation)
         },
         windowResolver: (@MainActor (String) async throws -> WindowTarget)? = nil,
-        windowActivator: (@MainActor (WindowTarget) async -> Bool)? = nil
+        windowActivator: (@MainActor (WindowTarget) async -> Bool)? = nil,
+        snapshotProvider: (@MainActor (String, Bool, Double, URL) async throws -> WindowSnapshot)? = nil
     ) {
         self.model = model
         self.quit = quit
@@ -42,6 +44,9 @@ final class Router {
         self.approvalTimeout = approvalTimeout
         self.windowResolver = windowResolver ?? { query in try await CaptureTargets.findWindow(query: query) }
         self.windowActivator = windowActivator ?? { target in await CaptureTargets.activateWindow(target) }
+        self.snapshotProvider = snapshotProvider ?? { query, grid, step, output in
+            try await CaptureTargets.snapshotWindow(query: query, grid: grid, gridStep: step, output: output)
+        }
         self.actionExecutor = actionExecutor
     }
 
@@ -347,8 +352,9 @@ final class Router {
         case "record.snapshot":
             struct P: Decodable { var window: String; var grid: Bool?; var gridStep: Double?; var out: String }
             let p = try params(request, P.self)
-            return try encode(await CaptureTargets.snapshotWindow(query: p.window, grid: p.grid ?? false,
-                              gridStep: p.gridStep ?? 100, output: URL(fileURLWithPath: p.out)))
+            let step = p.gridStep ?? 100
+            try CaptureTargets.validateSnapshot(query: p.window, gridStep: step, output: p.out)
+            return try encode(await snapshotProvider(p.window, p.grid ?? false, step, URL(fileURLWithPath: p.out)))
 
         case "record.start":
             let p = try params(request, RecordingController.StartParams.self)

@@ -15,6 +15,11 @@ public struct WindowSnapshot: Codable, Sendable {
     public var pixelWidth: Int
     public var pixelHeight: Int
     public var coordinateSpace: String
+
+    public init(frame: [Double], width: Double, height: Double, pixelWidth: Int, pixelHeight: Int, coordinateSpace: String) {
+        self.frame = frame; self.width = width; self.height = height
+        self.pixelWidth = pixelWidth; self.pixelHeight = pixelHeight; self.coordinateSpace = coordinateSpace
+    }
 }
 
 // MARK: - Listing
@@ -207,13 +212,25 @@ public enum CaptureTargets {
         )
     }
 
-    /// Captures a target window at its native backing scale and optionally annotates point coordinates.
-    @MainActor
-    public static func snapshotWindow(query: String, grid: Bool, gridStep: Double, output: URL) async throws -> WindowSnapshot {
-        guard CGPreflightScreenCaptureAccess() else { throw Permissions.screenRecordingDenied() }
+    /// Validate before asking for screen permission or beginning a capture.
+    public static func validateSnapshot(query: String, gridStep: Double, output: String) throws {
+        guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw LaochenError(.invalidValue, "Snapshot window must be a window id or title.")
+        }
+        guard !output.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              ["png", "jpg", "jpeg"].contains(URL(fileURLWithPath: output).pathExtension.lowercased()) else {
+            throw LaochenError(.invalidValue, "Snapshot output must end in .png, .jpg, or .jpeg.")
+        }
         guard gridStep.isFinite, (10...2000).contains(gridStep) else {
             throw LaochenError(.invalidValue, "Grid step must be between 10 and 2000 points.")
         }
+    }
+
+    /// Captures a target window at its native backing scale and optionally annotates point coordinates.
+    @MainActor
+    public static func snapshotWindow(query: String, grid: Bool, gridStep: Double, output: URL) async throws -> WindowSnapshot {
+        try validateSnapshot(query: query, gridStep: gridStep, output: output.path)
+        guard CGPreflightScreenCaptureAccess() else { throw Permissions.screenRecordingDenied() }
         let content = try await shareableContent()
         let window = try pickWindow(content, query: query)
         let filter = SCContentFilter(desktopIndependentWindow: window)

@@ -204,7 +204,7 @@ public final class ProjectRenderer {
         u.hasSource = source == nil ? 0 : 1
         u.cardOpacity = Float(f.cardOpacity)
         if let source { u.srcSize = SIMD2(Float(source.width), Float(source.height)) }
-        var maskBuffer: [MaskData] = f.masks.prefix(128).map { m in
+        var maskBuffer: [MaskData] = f.masks.map { m in
             MaskData(
                 rect: SIMD4(Float(m.rect.x), Float(m.rect.y), Float(m.rect.z), Float(m.rect.w)),
                 params: SIMD4(m.style == .mosaic ? 0 : 1, Float(m.intensity), Float(m.opacity), 0)
@@ -241,7 +241,13 @@ public final class ProjectRenderer {
         enc.setFragmentBytes(&u, length: MemoryLayout<SceneUniforms>.stride, index: 0)
         colors.withUnsafeBytes { enc.setFragmentBytes($0.baseAddress!, length: $0.count, index: 1) }
         mats.withUnsafeMutableBytes { enc.setFragmentBytes($0.baseAddress!, length: $0.count, index: 2) }
-        maskBuffer.withUnsafeMutableBytes { enc.setFragmentBytes($0.baseAddress!, length: $0.count, index: 3) }
+        guard let maskGPUBuffer = maskBuffer.withUnsafeBytes({ bytes in
+            context.device.makeBuffer(bytes: bytes.baseAddress!, length: bytes.count, options: .storageModeShared)
+        }) else {
+            enc.endEncoding()
+            throw LaochenError(.renderFailed, "Could not allocate privacy mask buffer.")
+        }
+        enc.setFragmentBuffer(maskGPUBuffer, offset: 0, index: 3)
         enc.setFragmentTexture(source ?? context.blankTexture, index: 0)
         enc.setFragmentTexture(bgTexture, index: 1)
         enc.setFragmentSamplerState(context.sampler, index: 0)

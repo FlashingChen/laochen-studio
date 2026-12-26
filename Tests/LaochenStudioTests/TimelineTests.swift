@@ -25,6 +25,19 @@ final class TimelineTests: XCTestCase {
         return v
     }
 
+    func testOverlappingMasksHaveDistinctRowsAndHitTargets() throws {
+        var p = try project()
+        p.masks = (0..<5).map { MaskSegment(id: "m\($0)", start: 1, end: 7, rect: [0.1, 0.1, 0.2, 0.2]) }
+        let scene = TimelineScene.build(project: p, track: nil, visibleAuxTracks: [.mask])
+        XCTAssertEqual(Set(scene.masks.map(\.row)).count, 5)
+        XCTAssertEqual(scene.height, TimelineMetrics.compactHeight + 5 * TimelineMetrics.auxRowExtra)
+        let v = viewport(scene)
+        for m in scene.masks {
+            let y = TimelineMetrics.auxY + Double(m.row) * TimelineMetrics.auxRowExtra + 12
+            XCTAssertEqual(scene.hit(at: CGPoint(x: v.x(3), y: y), viewport: v), .maskBody(m.id))
+        }
+    }
+
     func testSceneBuild() throws {
         let p = try project()
         let track = CursorTrack(meta: nil, events: [

@@ -389,6 +389,11 @@ final class EditorModel {
     /// Which auxiliary timeline lanes (3D tilt, mask, camera) are expanded.
     /// Fresh projects start collapsed; existing projects auto-expand lanes that already contain segments.
     var visibleAuxTracks: Set<AuxiliaryTrack> = []
+    var timelineHeight: Double {
+        var visibleScene = scene
+        visibleScene.visibleAuxTracks = visibleAuxTracks
+        return visibleScene.height
+    }
     /// Effective expanded auxiliary track count (ignores camera when project has no camera source).
     var visibleAuxTrackCount: Int {
         AuxiliaryTrack.displayOrder.filter { visibleAuxTracks.contains($0) && ($0 != .camera || hasCamera) }.count
@@ -625,7 +630,12 @@ final class EditorModel {
 
     func addMask(over slot: ClosedRange<Double>) {
         let before = Set(committedProject.masks.map(\.id))
-        guard commit("隐私打码", TimelineScene.addMaskOps(slot)),
+        let count = committedProject.masks.filter { m in
+            committedProject.timeMap.spans(forSource: m.start, m.end).contains { $0.timelineStart < slot.upperBound && slot.lowerBound < $0.timelineEnd }
+        }.count
+        let offset = Double(count % 7) * 0.055
+        let rect = [0.25 + offset, 0.25 + offset, 0.30, 0.16]
+        guard commit("隐私打码", TimelineScene.addMaskOps(slot, rect: rect)),
               let id = session.project.masks.first(where: { !before.contains($0.id) })?.id else { return }
         selection = TimelineSelection()
         selectMask(id)

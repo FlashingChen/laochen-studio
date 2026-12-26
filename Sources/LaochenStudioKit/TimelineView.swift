@@ -167,10 +167,7 @@ final class TimelineCanvasView: NSView {
     private var hoverSegment: String? { didSet { if hoverSegment != oldValue { setNeedsDisplay(lanesRect) } } }
     /// The zoom lane down to the last visible auxiliary lane: what hover feedback redraws (not the filmstrip or the waveforms).
     private var lanesRect: CGRect {
-        let count = scene.orderedVisibleAuxTracks.count
-        let bottom = count > 0
-            ? TimelineMetrics.auxY + Double(count - 1) * TimelineMetrics.auxRowExtra + TimelineMetrics.auxH + 4
-            : TimelineMetrics.zoomY + TimelineMetrics.zoomH + 4
+        let bottom = scene.height - 4
         return CGRect(x: 0, y: TimelineMetrics.zoomY - 3, width: bounds.width, height: bottom - TimelineMetrics.zoomY + 3)
     }
     /// A camera, tilt or mask edge was pressed and then dragged (a plain press must not commit anything).
@@ -728,7 +725,7 @@ final class TimelineCanvasView: NSView {
         var lanes = [(TimelineMetrics.zoomY, TimelineMetrics.zoomH)]
         for aux in scene.orderedVisibleAuxTracks {
             if let rowY = scene.auxRowY(for: aux) {
-                lanes.append((rowY, TimelineMetrics.auxH))
+                lanes.append((rowY, scene.auxHeight(for: aux)))
             }
         }
         ctx.setFillColor(Self.lane.cgColor)
@@ -832,9 +829,8 @@ final class TimelineCanvasView: NSView {
         for m in scene.masks {
             let selected = m.id == selectedMaskId
             let hovered = !selected && m.id == hoverSegment
-            let subH = TimelineMetrics.auxH / Double(max(m.rowCount, 1))
-            let y = CGFloat(rowY + Double(m.row) * subH + (m.rowCount > 1 ? 0.5 : 0))
-            let h = CGFloat(max(subH - (m.rowCount > 1 ? 1.0 : 0), 8))
+            let y = CGFloat(rowY + Double(m.row) * TimelineMetrics.auxRowExtra)
+            let h = CGFloat(TimelineMetrics.auxH)
             for piece in m.pieces {
                 let x0 = CGFloat(v.x(piece.lowerBound)), x1 = CGFloat(v.x(piece.upperBound))
                 guard x1 > x0, x1 > 0, x0 < bounds.width else { continue }

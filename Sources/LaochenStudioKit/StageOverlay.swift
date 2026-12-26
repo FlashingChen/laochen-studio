@@ -223,6 +223,17 @@ struct StageOverlay: View {
                     }
                 })
 
+            ForEach(model.project.masks.filter { $0.id != m.id && $0.start <= model.sourceTimeAtPlayhead && model.sourceTimeAtPlayhead < $0.end }, id: \.id) { other in
+                let otherBox = maskRectInStage(other, layout: layout)
+                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    .strokeBorder(amber.opacity(0.7), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+                    .background(Color.white.opacity(0.001))
+                    .frame(width: otherBox.width, height: otherBox.height)
+                    .offset(x: otherBox.minX, y: otherBox.minY)
+                    .onTapGesture { model.selectMask(other.id) }
+                    .accessibilityLabel("选择其他打码区域")
+            }
+
             RoundedRectangle(cornerRadius: 4, style: .continuous)
                 .strokeBorder(amber, lineWidth: 2)
                 .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color.white.opacity(0.001)))

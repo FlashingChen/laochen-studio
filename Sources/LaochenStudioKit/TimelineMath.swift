@@ -206,9 +206,15 @@ struct TimelineScene: Equatable {
     func auxRowY(for track: AuxiliaryTrack) -> Double? {
         guard let idx = orderedVisibleAuxTracks.firstIndex(of: track) else { return nil }
         return TimelineMetrics.auxY + Double(idx) * TimelineMetrics.auxRowExtra
+            + (track == .camera && orderedVisibleAuxTracks.contains(.mask) ? maskExtraHeight : 0)
     }
 
-    var rowShift: Double { Double(orderedVisibleAuxTracks.count) * TimelineMetrics.auxRowExtra }
+    var maskRowCount: Int { max(1, (masks.map(\.row).max() ?? 0) + 1) }
+    var maskExtraHeight: Double { Double(maskRowCount - 1) * TimelineMetrics.auxRowExtra }
+    func auxHeight(for track: AuxiliaryTrack) -> Double {
+        TimelineMetrics.auxH + (track == .mask ? maskExtraHeight : 0)
+    }
+    var rowShift: Double { Double(orderedVisibleAuxTracks.count) * TimelineMetrics.auxRowExtra + (orderedVisibleAuxTracks.contains(.mask) ? maskExtraHeight : 0) }
     var height: Double { TimelineMetrics.compactHeight + rowShift }
     /// The wave strip at the bottom of the video row (mic and system audio mixed into one waveform).
     static var waveRect: (y: Double, h: Double) {
@@ -254,13 +260,7 @@ struct TimelineScene: Equatable {
                     laneEnds.append(rawMasks[i].end)
                 }
             }
-            let maxRow = max(1, laneEnds.count)
-            for i in rawMasks.indices {
-                let a = rawMasks[i]
-                let overlaps = rawMasks.contains { $0.id != a.id && $0.start < a.end - 1e-6 && a.start < $0.end - 1e-6 }
-                rawMasks[i].rowCount = overlaps ? min(maxRow, 2) : 1
-                if rawMasks[i].rowCount == 2 { rawMasks[i].row %= 2 } else { rawMasks[i].row = 0 }
-            }
+            for i in rawMasks.indices { rawMasks[i].rowCount = laneEnds.count }
         }
         var clicks: [Double] = [], keys: [Double] = []
         for e in track?.events ?? [] {
@@ -315,16 +315,13 @@ struct TimelineScene: Equatable {
             if t >= 0, t <= duration { return .zoomLane }
         }
         for aux in orderedVisibleAuxTracks {
-            guard let rowY = auxRowY(for: aux), y >= rowY - 3, y <= rowY + TimelineMetrics.auxH + 3 else { continue }
+            guard let rowY = auxRowY(for: aux), y >= rowY - 3, y <= rowY + auxHeight(for: aux) + 3 else { continue }
             switch aux {
             case .mask:
                 // Check from top-most / later items first so clicking an overlapping mask picks a predictable one.
                 for m in masks.reversed() {
-                    if m.rowCount > 1 {
-                        let subH = TimelineMetrics.auxH / Double(m.rowCount)
-                        let rowTop = rowY + Double(m.row) * subH
-                        if y < rowTop - 1 || y > rowTop + subH + 1 { continue }
-                    }
+                    let rowTop = rowY + Double(m.row) * TimelineMetrics.auxRowExtra
+                    if y < rowTop || y > rowTop + TimelineMetrics.auxH { continue }
                     let a = v.x(m.start), b = v.x(m.end)
                     guard px >= a - TimelineMetrics.edgeGrab, px <= b + TimelineMetrics.edgeGrab else { continue }
                     let nearStart = abs(px - a) <= TimelineMetrics.edgeGrab, nearEnd = abs(px - b) <= TimelineMetrics.edgeGrab

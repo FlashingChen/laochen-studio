@@ -122,6 +122,40 @@ final class MaskRenderTests: XCTestCase {
         XCTAssertLessThan(outsideBlurDiff, 1.0, "blur must not bleed outside rect")
     }
 
+    func testThreeConcurrentMixedMasksChangeEachRegion() async throws {
+        try XCTSkipIf(MetalContext.shared == nil, "no Metal device")
+        let (pkg, base) = try makeProjectAndPackage(masks: [])
+        let renderer = try await ProjectRenderer.open(project: base, packageURL: pkg, cursorTrack: nil)
+        let (original, _) = try renderer.renderBGRA(timelineTime: 1, canvas: canvas)
+        var p = base
+        p.masks = [
+            MaskSegment(id: "a", start: 0, end: 2, rect: [0.05, 0.2, 0.25, 0.5], style: .blur, intensity: 0.8),
+            MaskSegment(id: "b", start: 0, end: 2, rect: [0.38, 0.2, 0.25, 0.5], style: .mosaic, intensity: 0.8),
+            MaskSegment(id: "c", start: 0, end: 2, rect: [0.70, 0.2, 0.25, 0.5], style: .blur, intensity: 0.8),
+        ]
+        try p.validate()
+        renderer.update(project: p, cursorTrack: nil)
+        let (masked, description) = try renderer.renderBGRA(timelineTime: 1, canvas: canvas)
+        XCTAssertEqual(description.masks.count, 3)
+        for rect in [(20, 45, 90, 120), (125, 45, 195, 120), (230, 45, 300, 120)] {
+            XCTAssertGreaterThan(meanAbsDiff(original, masked, width: canvas.width, rect: rect), 15)
+        }
+    }
+
+    func testMasksBeyond128ReachMetalShader() async throws {
+        try XCTSkipIf(MetalContext.shared == nil, "no Metal device")
+        let (pkg, base) = try makeProjectAndPackage(masks: [])
+        let renderer = try await ProjectRenderer.open(project: base, packageURL: pkg, cursorTrack: nil)
+        let (original, _) = try renderer.renderBGRA(timelineTime: 1, canvas: canvas)
+        var p = base
+        p.masks = (0..<128).map { MaskSegment(id: "m\($0)", start: 0, end: 2, rect: [0, 0, 0.02, 0.02], style: .mosaic) }
+        p.masks.append(MaskSegment(id: "last", start: 0, end: 2, rect: [0.4, 0.2, 0.4, 0.6], style: .blur, intensity: 0.8))
+        renderer.update(project: p, cursorTrack: nil)
+        let (masked, description) = try renderer.renderBGRA(timelineTime: 1, canvas: canvas)
+        XCTAssertEqual(description.masks.count, 129)
+        XCTAssertGreaterThan(meanAbsDiff(original, masked, width: canvas.width, rect: (140, 50, 240, 120)), 15)
+    }
+
     func testFadeInOutSmoothlyTransitionsRenderedPixels() async throws {
         try XCTSkipIf(MetalContext.shared == nil, "no Metal device")
         let (pkg, base) = try makeProjectAndPackage(masks: [])

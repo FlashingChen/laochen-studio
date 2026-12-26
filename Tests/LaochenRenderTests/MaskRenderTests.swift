@@ -92,6 +92,25 @@ final class MaskRenderTests: XCTestCase {
         return count > 0 ? sum / Double(count) : 0
     }
 
+    func testSplitMaskRedactsEveryFrameAroundSeam() async throws {
+        try XCTSkipIf(MetalContext.shared == nil, "no Metal device")
+        let (pkg, base) = try makeProjectAndPackage(masks: [])
+        let renderer = try await ProjectRenderer.open(project: base, packageURL: pkg, cursorTrack: nil)
+        var split = base
+        split.masks = [
+            MaskSegment(id: "left", start: 0, end: 1, rect: [0.1, 0.2, 0.3, 0.4], style: .mosaic, intensity: 0.7, fadeOut: false),
+            MaskSegment(id: "right", start: 1, end: 2, rect: [0.1, 0.2, 0.3, 0.4], style: .mosaic, intensity: 0.7, fadeIn: false)
+        ]
+        for time in [0.98, 1.0, 1.02] {
+            renderer.update(project: base, cursorTrack: nil)
+            let (original, _) = try renderer.renderBGRA(timelineTime: time, canvas: canvas)
+            renderer.update(project: split, cursorTrack: nil)
+            let (redacted, frame) = try renderer.renderBGRA(timelineTime: time, canvas: canvas)
+            XCTAssertTrue(frame.masks.contains { $0.opacity > 0.999 })
+            XCTAssertGreaterThan(meanAbsDiff(original, redacted, width: canvas.width, rect: (36, 40, 124, 104)), 40)
+        }
+    }
+
     func testMosaicAndBlurRedactInsideRectAndLeaveOutsideIntact() async throws {
         try XCTSkipIf(MetalContext.shared == nil, "no Metal device")
         let (pkg, base) = try makeProjectAndPackage(masks: [])

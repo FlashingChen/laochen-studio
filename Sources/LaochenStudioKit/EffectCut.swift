@@ -25,15 +25,13 @@ enum EffectCut {
             guard operation == .split else { return [update] }
             return [update, .cameraAdd(CameraAddOp(start: source, end: s.end, mode: s.mode, source: true))]
         case .mask(let id):
-            // Independent mask fades would reveal the underlying content at a split seam.
-            guard operation != .split else { return nil }
             guard let s = project.masks.first(where: { $0.id == id }), valid(s.start, s.end) else { return nil }
             let boundary = MaskKeyframe(time: source, rect: s.rect(atSourceTime: source))
             let left = s.hasKeyframes ? (s.keyframes ?? []).filter { $0.time < source - 1e-9 } + [boundary] : nil
             let right = s.hasKeyframes ? [boundary] + (s.keyframes ?? []).filter { $0.time > source + 1e-9 } : nil
-            let update = EditOp.maskUpdate(MaskUpdateOp(id: id, start: operation == .trimLeft ? source : nil, end: operation == .trimLeft ? nil : source, keyframes: operation == .trimLeft ? right : left, source: true))
+            let update = EditOp.maskUpdate(MaskUpdateOp(id: id, start: operation == .trimLeft ? source : nil, end: operation == .trimLeft ? nil : source, keyframes: operation == .trimLeft ? right : left, fadeOut: operation == .split ? false : nil, source: true))
             guard operation == .split else { return [update] }
-            return [update, .maskAdd(MaskAddOp(start: source, end: s.end, rect: s.rect, keyframes: right, style: s.style, intensity: s.intensity, source: true))]
+            return [update, .maskAdd(MaskAddOp(start: source, end: s.end, rect: s.rect, keyframes: right, style: s.style, intensity: s.intensity, fadeIn: false, fadeOut: s.fadeOut, source: true))]
         }
     }
 }

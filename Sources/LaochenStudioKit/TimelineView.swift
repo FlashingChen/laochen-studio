@@ -29,6 +29,12 @@ struct TimelineActions {
     var split: () -> Void = {}
     var trimLeft: () -> Void = {}
     var trimRight: () -> Void = {}
+    var copyEffect: () -> Void = {}
+    var pasteEffect: () -> Void = {}
+    var duplicateEffect: () -> Void = {}
+    var canCutEffect: () -> Bool = { false }
+    var canPasteEffect: () -> Bool = { false }
+    var canDuplicateEffect: () -> Bool = { false }
     var togglePlay: () -> Void = {}
     /// Dragging a 3D tilt segment's body: it should start at this timeline time.
     var tiltMoveChanged: (String, Double) -> Void = { _, _ in }
@@ -1090,29 +1096,35 @@ final class TimelineCanvasView: NSView {
     override func menu(for event: NSEvent) -> NSMenu? {
         let p = convert(event.locationInWindow, from: nil)
         let menu = NSMenu()
-        switch scene.hit(at: p, viewport: viewport) {
-        case .zoomBody(let id), .zoomEdge(let id, _):
-            menu.addItem(ClosureMenuItem(title: "删除缩放") { [weak self] in self?.actions.removeZoom(id) })
-        case .tiltBody(let id), .tiltEdge(let id, _):
-            menu.addItem(ClosureMenuItem(title: "删除 3D 片段") { [weak self] in self?.actions.removeTilt(id) })
-        case .maskBody(let id), .maskEdge(let id, _):
-            let style = scene.masks.first { $0.id == id }?.style
-            for (title, st) in [("模糊", MaskStyle.blur), ("马赛克", MaskStyle.mosaic)] {
-                let item = ClosureMenuItem(title: title) { [weak self] in self?.actions.setMaskStyle(id, st) }
-                item.state = style == st ? .on : .off
+        menu.autoenablesItems = false
+        let hit = scene.hit(at: p, viewport: viewport)
+        // Selection can normally move the playhead; keep it fixed for a context action.
+        let savedTime = playhead
+        switch hit {
+        case .zoomBody(let id), .zoomEdge(let id, _): actions.selectZoom(id)
+        case .tiltBody(let id), .tiltEdge(let id, _): actions.selectTilt(id)
+        case .maskBody(let id), .maskEdge(let id, _): actions.selectMask(id)
+        case .cameraBody(let id), .cameraEdge(let id, _): actions.selectCamera(id)
+        default: break
+        }
+        switch hit {
+        case .zoomBody, .zoomEdge, .tiltBody, .tiltEdge, .maskBody, .maskEdge, .cameraBody, .cameraEdge:
+            actions.seek(savedTime)
+            func add(_ title: String, enabled: Bool = true, _ handler: @escaping () -> Void) {
+                let item = ClosureMenuItem(title: title, handler: handler)
+                item.isEnabled = enabled
                 menu.addItem(item)
             }
+            let canCut = actions.canCutEffect()
+            add("在播放头处切割", enabled: canCut) { [weak self] in self?.actions.split() }
+            add("左切到播放头", enabled: canCut) { [weak self] in self?.actions.trimLeft() }
+            add("右切到播放头", enabled: canCut) { [weak self] in self?.actions.trimRight() }
             menu.addItem(.separator())
-            menu.addItem(ClosureMenuItem(title: "删除打码") { [weak self] in self?.actions.removeMask(id) })
-        case .cameraBody(let id), .cameraEdge(let id, _):
-            let mode = scene.cameras.first { $0.id == id }?.mode
-            for (title, m) in [("全屏", CameraMode.full), ("隐藏", CameraMode.hidden)] {
-                let item = ClosureMenuItem(title: title) { [weak self] in self?.actions.setCameraMode(id, m) }
-                item.state = mode == m ? .on : .off
-                menu.addItem(item)
-            }
+            add("复制") { [weak self] in self?.actions.copyEffect() }
+            add("粘贴到播放头", enabled: actions.canPasteEffect()) { [weak self] in self?.actions.pasteEffect() }
+            add("创建副本", enabled: actions.canDuplicateEffect()) { [weak self] in self?.actions.duplicateEffect() }
             menu.addItem(.separator())
-            menu.addItem(ClosureMenuItem(title: "删除片段") { [weak self] in self?.actions.removeCamera(id) })
+            add("删除") { [weak self] in self?.actions.deleteSelection() }
         case .clip(let clipId):
             if let clip = scene.clips.first(where: { $0.id == clipId }) {
                 menu.addItem(ClosureMenuItem(title: "替换整轨画面…") { [weak self] in
@@ -1506,6 +1518,12 @@ struct TimelineRepresentable: NSViewRepresentable {
             split: { m.split() },
             trimLeft: { m.trimLeft() },
             trimRight: { m.trimRight() },
+            copyEffect: { m.copyEffect() },
+            pasteEffect: { m.pasteEffect() },
+            duplicateEffect: { m.duplicateEffect() },
+            canCutEffect: { m.canCutEffect },
+            canPasteEffect: { m.canPasteEffect },
+            canDuplicateEffect: { m.canDuplicateEffect },
             togglePlay: { m.playback.togglePlay() },
             tiltMoveChanged: { m.tiltMoveChanged(id: $0, to: $1) },
             tiltMoveEnded: { m.tiltMoveEnded(id: $0, to: $1) },

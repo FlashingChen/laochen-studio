@@ -414,7 +414,7 @@ final class EditorModel {
     /// Moves the playhead to the previous or next cut or clip edge.
     func jumpCut(forward: Bool) { seek(to: scene.edge(from: playback.time, forward: forward)) }
 
-    private var selectedEffect: EffectCut.Selection? {
+    var selectedEffect: EffectCut.Selection? {
         if let id = selectedZoomId { return .zoom(id) }
         if let id = selectedTiltId { return .tilt(id) }
         if let id = selectedMaskId { return .mask(id) }
@@ -422,12 +422,50 @@ final class EditorModel {
         return nil
     }
 
+    private var effectClipboard: EffectClipboard?
+
+    var canCopyEffect: Bool { selectedEffect != nil }
+    var hasEffectClipboard: Bool { effectClipboard != nil }
+    var canPasteEffect: Bool {
+        guard let copy = effectClipboard, let start = committedProject.timeMap.source(forTimeline: playback.time)?.source else { return false }
+        return copy.paste(project: committedProject, sourceStart: start) != nil
+    }
+    var canDuplicateEffect: Bool {
+        guard let selection = selectedEffect, let copy = EffectClipboard(project: committedProject, selection: selection) else { return false }
+        return copy.duplicate(project: committedProject) != nil
+    }
+    var canCutEffect: Bool {
+        guard let selection = selectedEffect else { return false }
+        return EffectCut.ops(project: committedProject, selection: selection, timelineTime: playback.time, operation: .split) != nil
+    }
+    func copyEffect() {
+        guard let selection = selectedEffect else { return }
+        effectClipboard = EffectClipboard(project: committedProject, selection: selection)
+    }
+    func pasteEffect() {
+        guard let copy = effectClipboard else { return }
+        guard let start = committedProject.timeMap.source(forTimeline: playback.time)?.source,
+              let ops = copy.paste(project: committedProject, sourceStart: start) else {
+            showError("无法粘贴：目标空间不足或与同类片段重叠。")
+            return
+        }
+        commit("粘贴动效", ops)
+    }
+    func duplicateEffect() {
+        guard let selection = selectedEffect, let copy = EffectClipboard(project: committedProject, selection: selection) else { return }
+        guard let ops = copy.duplicate(project: committedProject) else {
+            showError("无法创建副本：没有足够的可用空间。")
+            return
+        }
+        commit("创建动效副本", ops)
+    }
+
     private func cutEffect(_ operation: EffectCut.Operation) -> Bool {
         guard let selectedEffect else { return false }
         if let ops = EffectCut.ops(project: committedProject, selection: selectedEffect, timelineTime: playback.time, operation: operation) {
             commit("编辑动效片段", ops)
         } else {
-            showError("无法在此处编辑所选动效片段。打码片段暂不支持切割。")
+            showError("请将播放头移到所选动效片段内部。")
         }
         return true
     }

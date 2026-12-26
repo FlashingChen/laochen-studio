@@ -980,8 +980,17 @@ final class StudioController {
             guard event.window === self.editorWindow else { return event }
             if event.window?.firstResponder is NSText { return event }
             if self.isLibraryVisible { return self.libraryKey(event) }
-            guard event.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return event }
             guard let editor = self.currentEditor else { return event }
+            let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+            if modifiers == .command, editor.exportModel == nil, editor.overlay == .none {
+                switch event.keyCode {
+                case 8 where editor.canCopyEffect: editor.copyEffect(); return nil
+                case 9 where editor.hasEffectClipboard: editor.pasteEffect(); return nil
+                case 2 where editor.canCopyEffect: editor.duplicateEffect(); return nil
+                default: break
+                }
+            }
+            guard modifiers.intersection([.command, .control, .option]).isEmpty else { return event }
             if event.keyCode == 53 {
                 var handled = false
                 withAnimation(Motion.spring) { handled = editor.escape() }

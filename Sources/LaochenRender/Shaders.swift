@@ -156,7 +156,8 @@ enum ShaderSource {
             float cornerPx = clamp(minHalf * 0.28, 3.0, 14.0);
             float sd = sdRoundRect(localPx, halfPx, cornerPx);
             float featherPx = (style == 0) ? 1.5 : clamp(minHalf * 0.14, 3.0, 6.0);
-            float maskAlpha = (1.0 - smoothstep(-featherPx, 0.5, sd)) * opacity;
+            // Reach zero at the rect boundary so clipping never creates a hard fringe.
+            float maskAlpha = (1.0 - smoothstep(-featherPx, 0.0, sd)) * opacity;
             if (maskAlpha <= 1.0e-4) { continue; }
 
             float2 rMin = r.xy;

@@ -197,11 +197,13 @@ public struct MaskAddOp: OpPayload {
     public var keyframes: [MaskKeyframe]?
     public var style: MaskStyle?
     public var intensity: Double?
+    public var fadeIn: Bool?
+    public var fadeOut: Bool?
     public var source: Bool?
     static let opName = "mask.add"
-    static let keys: Set<String> = ["start", "end", "rect", "endRect", "keyframes", "style", "intensity", "source"]
+    static let keys: Set<String> = ["start", "end", "rect", "endRect", "keyframes", "style", "intensity", "fadeIn", "fadeOut", "source"]
     public init(start: Double, end: Double, rect: [Double], endRect: [Double]? = nil, keyframes: [MaskKeyframe]? = nil,
-                style: MaskStyle? = nil, intensity: Double? = nil, source: Bool? = nil) {
+                style: MaskStyle? = nil, intensity: Double? = nil, fadeIn: Bool? = nil, fadeOut: Bool? = nil, source: Bool? = nil) {
         self.start = start
         self.end = end
         self.rect = rect
@@ -209,6 +211,8 @@ public struct MaskAddOp: OpPayload {
         self.keyframes = keyframes
         self.style = style
         self.intensity = intensity
+        self.fadeIn = fadeIn
+        self.fadeOut = fadeOut
         self.source = source
     }
 }
@@ -223,12 +227,14 @@ public struct MaskUpdateOp: OpPayload {
     public var clearKeyframes: Bool?
     public var style: MaskStyle?
     public var intensity: Double?
+    public var fadeIn: Bool?
+    public var fadeOut: Bool?
     public var source: Bool?
     static let opName = "mask.update"
-    static let keys: Set<String> = ["id", "start", "end", "rect", "endRect", "keyframes", "clearKeyframes", "style", "intensity", "source"]
+    static let keys: Set<String> = ["id", "start", "end", "rect", "endRect", "keyframes", "clearKeyframes", "style", "intensity", "fadeIn", "fadeOut", "source"]
     public init(id: String, start: Double? = nil, end: Double? = nil, rect: [Double]? = nil,
                 endRect: [Double]? = nil, keyframes: [MaskKeyframe]? = nil, clearKeyframes: Bool? = nil,
-                style: MaskStyle? = nil, intensity: Double? = nil, source: Bool? = nil) {
+                style: MaskStyle? = nil, intensity: Double? = nil, fadeIn: Bool? = nil, fadeOut: Bool? = nil, source: Bool? = nil) {
         self.id = id
         self.start = start
         self.end = end
@@ -238,6 +244,8 @@ public struct MaskUpdateOp: OpPayload {
         self.clearKeyframes = clearKeyframes
         self.style = style
         self.intensity = intensity
+        self.fadeIn = fadeIn
+        self.fadeOut = fadeOut
         self.source = source
     }
 }

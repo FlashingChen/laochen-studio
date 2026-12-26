@@ -7,7 +7,7 @@ struct RecordHUD: View {
     @Bindable var model: RecordModel
     var onClose: (() -> Void)? = nil
 
-    static let idleWidth: CGFloat = 760
+    static let idleWidth: CGFloat = 820
     static let recordingWidth: CGFloat = 340
 
     private var size: CGSize {
@@ -68,7 +68,7 @@ struct RecordHUD: View {
             HStack(spacing: 8) {
                 audioToggle(symbol: "mic", label: "麦克风", on: model.mic, level: model.micLevel) { model.mic.toggle() }
                 audioToggle(symbol: "speaker.wave.2", label: "系统声音", on: model.systemAudio, level: nil,
-                            enabled: model.source != .cameraOnly) { model.systemAudio.toggle() }
+                            bars: false, enabled: model.source != .cameraOnly) { model.systemAudio.toggle() }
                 cameraToggle
             }
             Button { model.record() } label: {
@@ -105,6 +105,7 @@ struct RecordHUD: View {
                     .animation(Motion.snap, value: level)
                 }
             }
+            .padding(.horizontal, 10)
             .foregroundStyle(on ? Palette.ink : Palette.muted)
             .frame(height: 36)
             .background(RoundedRectangle(cornerRadius: Radius.control + 1, style: .continuous).fill(on ? Palette.ink.opacity(0.1) : Palette.ink.opacity(0.04)))

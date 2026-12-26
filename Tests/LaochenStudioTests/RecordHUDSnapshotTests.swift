@@ -13,7 +13,9 @@ final class RecordHUDSnapshotTests: XCTestCase {
         try render(RecordHUD(model: screen), width: RecordHUD.idleWidth, to: "/tmp/laochen-hud-idle-screen.png")
 
         let camera = RecordModel(host: host)
+        camera.setSnapshotCamera(true, cameras: [])
         camera.source = .cameraOnly
+        camera.setSnapshotCamera(true, cameras: [])
         camera.setSnapshotPhase(.idle)
         try render(RecordHUD(model: camera), width: RecordHUD.idleWidth, to: "/tmp/laochen-hud-idle-camera-only.png")
 

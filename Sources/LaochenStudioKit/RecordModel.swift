@@ -138,6 +138,7 @@ final class RecordModel {
     @ObservationIgnored private var cameraLoss: UUID?
     @ObservationIgnored private var countdownTask: Task<Void, Never>?
     @ObservationIgnored private var pollTask: Task<Void, Never>?
+    @ObservationIgnored private var targetRefreshGeneration = 0
     @ObservationIgnored private let meter = MicLevelMonitor()
 
     init(host: AppModel, defaults: UserDefaults = .standard) {
@@ -169,7 +170,7 @@ final class RecordModel {
         guard phase == .idle else { return false }
         switch source {
         case .display: return true
-        case .window: return selectedWindow != nil
+        case .window: return windows.contains { $0.id == selectedWindow }
         case .area: return areaRect != nil
         case .cameraOnly: return true
         }
@@ -240,24 +241,40 @@ final class RecordModel {
     // MARK: Targets
 
     func refreshTargets() async {
-        cameras = CameraDevices.list()
+        targetRefreshGeneration += 1
+        let generation = targetRefreshGeneration
+        let availableCameras = CameraDevices.list()
+        if cameras != availableCameras { cameras = availableCameras }
         do {
             let list = try await CaptureTargets.list()
-            windows = Self.filterOnScreenWindows(list.windows)
-            displays = list.displays
+            guard !Task.isCancelled, generation == targetRefreshGeneration else { return }
+            let windowsChanged = updateWindows(list.windows)
+            let displaysChanged = displays != list.displays
+            if displaysChanged { displays = list.displays }
             if let d = selectedDisplay, !displays.contains(where: { $0.id == d }) { selectedDisplay = nil }
-            if selectedWindow == nil || !windows.contains(where: { $0.id == selectedWindow }) { selectedWindow = windows.first?.id }
-            if let h = hoveredWindow, !windows.contains(where: { $0.id == h }) { hoveredWindow = nil }
             if case .screen? = problem?.kind { problem = nil }
             if problem == nil, !inputNoticeDismissed, !PermissionStatus.current().canTapEvents {
                 problem = Problem(kind: .input, message: "未授予输入监控权限时仅无法记录按键输入，鼠标移动、点击及基于点击的自动缩放仍正常工作。如需记录按键，请授予输入监控或辅助功能权限，然后退出并重新打开应用。")
             }
-            onTargetsUpdated?()
+            if windowsChanged || displaysChanged { onTargetsUpdated?() }
         } catch let e as LaochenError {
+            guard !Task.isCancelled, generation == targetRefreshGeneration else { return }
             problem = Self.problem(from: e)
         } catch {
+            guard !Task.isCancelled, generation == targetRefreshGeneration else { return }
             problem = Problem(kind: .other, message: error.localizedDescription)
         }
+    }
+
+    /// Preserve an explicit choice across temporary omissions in ScreenCaptureKit snapshots.
+    @discardableResult
+    func updateWindows(_ targets: [WindowTarget]) -> Bool {
+        let next = Self.filterOnScreenWindows(targets)
+        let changed = windows != next
+        if changed { windows = next }
+        if selectedWindow == nil { selectedWindow = windows.first?.id }
+        if let h = hoveredWindow, !windows.contains(where: { $0.id == h }) { hoveredWindow = nil }
+        return changed
     }
 
     static func problem(from e: LaochenError) -> Problem {
@@ -339,7 +356,7 @@ final class RecordModel {
         phase = .idle
     }
 
-    private func startParams() -> RecordingController.StartParams {
+    func startParams() -> RecordingController.StartParams {
         var p: RecordingController.StartParams
         switch source {
         case .display: p = .init(display: selectedDisplay, mic: mic, systemAudio: systemAudio)

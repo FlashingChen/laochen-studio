@@ -49,6 +49,7 @@ final class StudioController {
     @ObservationIgnored private var cameraPanel: HUDPanel?
     @ObservationIgnored private var overlayPanel: OverlayPanel?
     @ObservationIgnored private var windowPickerPanels: [OverlayPanel] = []
+    @ObservationIgnored private var windowPickerRefreshTask: Task<Void, Never>?
     @ObservationIgnored private var displayPickerPanels: [OverlayPanel] = []
     @ObservationIgnored private var highlightWindow: NSWindow?
     @ObservationIgnored private var hudMoveObserver: NSObjectProtocol?
@@ -561,6 +562,8 @@ final class StudioController {
     }
 
     private func hideOverlays() {
+        windowPickerRefreshTask?.cancel()
+        windowPickerRefreshTask = nil
         overlayPanel?.orderOut(nil)
         for p in windowPickerPanels {
             p.orderOut(nil)
@@ -693,6 +696,10 @@ final class StudioController {
             hideOverlays()
             return
         }
+        if s != .window {
+            windowPickerRefreshTask?.cancel()
+            windowPickerRefreshTask = nil
+        }
         switch s {
         case .area:
             for p in windowPickerPanels { p.orderOut(nil) }
@@ -703,6 +710,16 @@ final class StudioController {
             overlayPanel?.orderOut(nil)
             for p in displayPickerPanels { p.orderOut(nil) }
             showWindowPickers()
+            if windowPickerRefreshTask == nil {
+                windowPickerRefreshTask = Task { [weak self, weak rm] in
+                    while !Task.isCancelled {
+                        try? await Task.sleep(for: .seconds(1))
+                        guard !Task.isCancelled, let self, let rm,
+                              rm.phase == .idle, rm.source == .window, self.hudPanel?.isVisible == true else { break }
+                        await rm.refreshTargets()
+                    }
+                }
+            }
         case .display:
             overlayPanel?.orderOut(nil)
             for p in windowPickerPanels { p.orderOut(nil) }
@@ -804,6 +821,12 @@ final class StudioController {
         guard let rm = recordModel, rm.phase == .idle, hudPanel?.isVisible == true else { return }
         switch rm.source {
         case .window:
+            let screens = NSScreen.screens
+            if !screens.isEmpty {
+                let mainHeight = screens.first(where: { $0.frame.origin == .zero })?.frame.height ?? screens[0].frame.height
+                let point = WindowPickerGeometry.cgPoint(fromAppKit: NSEvent.mouseLocation, mainDisplayHeight: mainHeight)
+                rm.hoveredWindow = WindowPickerGeometry.hitTest(globalPoint: point, windows: rm.windows)?.id
+            }
             redrawWindowPickers()
         case .display:
             if rm.shouldShowDisplayPickers {

@@ -400,6 +400,26 @@ struct RecordHUD: View {
     // MARK: Window picker and problems
 
     private var selectedWindowPill: some View {
+        Menu {
+            ForEach(model.windows, id: \.id) { target in
+                Button {
+                    model.selectedWindow = target.id
+                } label: {
+                    let title = target.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    let name = target.app ?? "窗口"
+                    Label(title.isEmpty ? name : "\(name) — \(title)",
+                          systemImage: target.id == model.selectedWindow ? "checkmark.circle.fill" : "macwindow")
+                }
+            }
+        } label: {
+            selectedWindowPillContent
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .help("选择窗口")
+    }
+
+    private var selectedWindowPillContent: some View {
         HStack(spacing: 8) {
             if let w = model.windows.first(where: { $0.id == model.selectedWindow }) {
                 if let icon = WindowIconCache.icon(for: w.pid) {
@@ -442,6 +462,9 @@ struct RecordHUD: View {
                     .foregroundStyle(Palette.muted)
                     .lineLimit(1)
             }
+            Image(systemName: "chevron.down")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(Palette.muted)
         }
         .padding(.horizontal, 12)
         .frame(height: 38)

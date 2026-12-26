@@ -72,7 +72,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>NSMicrophoneUsageDescription</key>
     <string>Laochen Studio records your microphone as a separate audio track.</string>
     <key>NSCameraUsageDescription</key>
-    <string>Laochen Studio records your camera as a separate video track when you turn the camera on.</string>
+    <string>Laochen Studio records your camera when you select Camera Only or enable the camera track.</string>
     <key>CFBundleDocumentTypes</key>
     <array>
         <dict>
@@ -101,6 +101,7 @@ PLIST
 
 echo "==> copying CLI"
 cp "$BIN_DIR/laochen" "$BUILD_DIR/laochen"
+cp "$BIN_DIR/laochen" "$APP/Contents/MacOS/laochen"
 
 # No LSUIElement: the app is a normal app when a person opens it. The CLI starts it with `open -g -a ... --args --background`,
 # which keeps it windowless (accessory activation policy, no Dock icon) until the user opens it.
@@ -146,6 +147,7 @@ if [[ "$IDENTITY" == "-" ]]; then
 else
     echo "==> codesign with $IDENTITY"
 fi
+codesign --force --sign "$IDENTITY" --identifier studio.laochen.cli "$APP/Contents/MacOS/laochen"
 codesign --force --sign "$IDENTITY" --identifier studio.laochen.app "$APP"
 codesign --force --sign "$IDENTITY" --identifier studio.laochen.cli "$BUILD_DIR/laochen"
 codesign --verify --verbose=1 "$APP"

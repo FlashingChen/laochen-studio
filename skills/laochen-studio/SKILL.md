@@ -93,6 +93,7 @@ Recording runs inside `LaochenStudio.app`, which holds the macOS TCC permissions
 
    # Or record a display (default: display under pointer), area, or include webcam
    laochen record start --display 1 --system-audio --camera --json
+   laochen record start --camera-only --camera --mic --out ~/Movies/Talk.laochen --json  # no screen capture permission
    laochen record start --area 100,100,1280,720 --display 1 --codec hevc --fps 60 --out /tmp/Demo.laochen --json
    ```
    - `--mic` / `--camera` accept an optional device id from `list-targets` (omit the value for the default device).
@@ -105,6 +106,7 @@ Recording runs inside `LaochenStudio.app`, which holds the macOS TCC permissions
    laochen record resume --json
    ```
    Paused stretches are omitted from all recorded media (`screen.mov`, `mic.wav`, `system.wav`, `camera.mov`, `cursor.jsonl`).
+   In camera-only mode `camera.mov` is the primary video source; no `screen.mov` or `cursor.jsonl` is created. It supports the camera device and microphone options, but not screen targets or system audio.
 
 5. **Stop and chain into editing / export:**
    ```sh

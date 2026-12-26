@@ -140,6 +140,27 @@ final class WavTrackWriter: @unchecked Sendable {
         }
     }
 
+    /// Appends an AVAudioEngine tap buffer on the shared host clock (camera-only recording path).
+    func append(_ pcm: AVAudioPCMBuffer, start: Double) {
+        guard failure == nil, pcm.frameLength > 0 else { return }
+        let format = pcm.format
+        do {
+            if file == nil { try open(for: format) }
+            guard let file, var planner else { return }
+            let frames = Int(pcm.frameLength)
+            let step = planner.plan(start: start, frames: frames)
+            if step.silenceFrames > 0 { try writeSilence(step.silenceFrames, to: file, planner: &planner) }
+            if step.skipFrames < frames {
+                let usable = step.skipFrames == 0 ? pcm : Self.slice(pcm, from: step.skipFrames)
+                if let usable, let out = try convert(usable, to: file.processingFormat, from: format) {
+                    try file.write(from: out)
+                    planner.didWrite(Int(out.frameLength))
+                }
+            }
+            self.planner = planner
+        } catch { failure = error.localizedDescription }
+    }
+
     /// Pads with silence to `duration` and closes the file. Returns false when no audio ever arrived.
     func finish(duration: Double) -> Bool {
         defer { file = nil }

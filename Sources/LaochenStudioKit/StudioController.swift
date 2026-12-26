@@ -712,6 +712,8 @@ final class StudioController {
             } else {
                 for p in displayPickerPanels { p.orderOut(nil) }
             }
+        case .cameraOnly:
+            hideOverlays()
         }
         hudPanel?.orderFrontRegardless()
     }
@@ -811,6 +813,8 @@ final class StudioController {
             }
         case .area:
             break
+        case .cameraOnly:
+            hideOverlays()
         }
     }
 

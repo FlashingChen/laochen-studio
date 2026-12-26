@@ -10,6 +10,7 @@ final class RecordingController {
         var display: UInt32?
         var window: String?
         var area: [Double]?
+        var cameraOnly: Bool?
         var mic: Bool?
         var micDevice: String?
         var systemAudio: Bool?
@@ -52,6 +53,14 @@ final class RecordingController {
                                hint: "Run `laochen record stop` first.")
         }
         let validatedGroup = try Self.validatedGroup(group ?? p.group)
+        let cameraOnly = p.cameraOnly ?? false
+        if cameraOnly && (p.display != nil || p.window != nil || p.area != nil) {
+            throw LaochenError(.invalidValue, "--camera-only cannot be combined with --display, --window, or --area.",
+                               hint: "Remove the screen target options or omit --camera-only.")
+        }
+        if cameraOnly && (p.systemAudio ?? false) {
+            throw LaochenError(.invalidValue, "--system-audio cannot be used with --camera-only because it requires screen capture.")
+        }
         let target: CaptureTargetSpec
         if let window = p.window {
             guard p.area == nil, p.display == nil else {
@@ -71,9 +80,9 @@ final class RecordingController {
         let codec = (p.codec ?? "hevc").lowercased()
         guard codec == "hevc" || codec == "h264" else { throw LaochenError(.invalidValue, "codec must be hevc or h264.") }
 
-        let options = RecordingOptions(target: target, microphone: p.mic ?? false,
+        let options = RecordingOptions(target: target, cameraOnly: cameraOnly, microphone: p.mic ?? false,
                                        microphoneDeviceID: p.micDevice.flatMap { $0 == "default" || $0.isEmpty ? nil : $0 },
-                                       systemAudio: p.systemAudio ?? false, camera: p.camera ?? false,
+                                       systemAudio: p.systemAudio ?? false, camera: cameraOnly || (p.camera ?? false),
                                        cameraDeviceID: p.cameraDevice.flatMap { $0 == "default" || $0.isEmpty ? nil : $0 },
                                        codec: codec, fps: fps,
                                        output: try Self.outputURL(p.out))

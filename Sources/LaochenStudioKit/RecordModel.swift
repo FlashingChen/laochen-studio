@@ -9,7 +9,7 @@ import Observation
 @MainActor
 @Observable
 final class RecordModel {
-    enum Source: Int, CaseIterable { case display, window, area }
+    enum Source: Int, CaseIterable { case display, window, area, cameraOnly }
     enum Phase: Equatable { case idle, countdown(Int), starting, recording, paused, stopping }
 
     struct Problem: Equatable {
@@ -44,6 +44,7 @@ final class RecordModel {
             guard source != oldValue else { return }
             savePrefs()
             if source == .window { Task { await refreshTargets() } }
+            if source == .cameraOnly { camera = true; systemAudio = false }
             onSourceChanged?(source)
             onLayoutChanged?()
         }
@@ -170,6 +171,7 @@ final class RecordModel {
         case .display: return true
         case .window: return selectedWindow != nil
         case .area: return areaRect != nil
+        case .cameraOnly: return true
         }
     }
 
@@ -343,6 +345,7 @@ final class RecordModel {
         case .display: p = .init(display: selectedDisplay, mic: mic, systemAudio: systemAudio)
         case .window: p = .init(window: selectedWindow.map(String.init), mic: mic, systemAudio: systemAudio)
         case .area: p = .init(display: areaDisplay, area: areaRect.map(AreaGeometry.captureArea), mic: mic, systemAudio: systemAudio)
+        case .cameraOnly: p = .init(cameraOnly: true, mic: mic, systemAudio: false)
         }
         p.camera = camera
         p.cameraDevice = cameraID

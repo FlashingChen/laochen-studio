@@ -458,9 +458,9 @@ public final class CameraRecorder: @unchecked Sendable {
     private var attached = false
     private var info: CameraCapture.Running?
 
-    init(deviceID: String?, url: URL, clock: RecordingClock, fps: Int = 30) {
+    init(deviceID: String?, url: URL, clock: RecordingClock, fps: Int = 30, codec: String = "hevc") {
         self.deviceID = deviceID
-        self.writer = CameraTrackWriter(url: url, clock: clock, fps: fps)
+        self.writer = CameraTrackWriter(url: url, clock: clock, fps: fps, codec: codec)
     }
 
     /// The camera was lost while recording (the recording went on).

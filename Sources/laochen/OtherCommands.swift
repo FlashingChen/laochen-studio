@@ -270,13 +270,15 @@ struct Apply: HostCommand {
 struct RecordCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "record",
-        abstract: "Record a display, window or area into a new project.",
+            abstract: "Record a display, window, area or camera-only video into a new project.",
         discussion: """
-            Recording runs inside LaochenStudio.app, which holds the macOS permissions. The first time, macOS asks \
+                Recording runs inside LaochenStudio.app, which holds the macOS permissions. The first time, macOS asks \
             for Screen & System Audio Recording (and Microphone with --mic, Camera with --camera). After granting, run `laochen app quit` \
             once so the permission applies. Check with `laochen record permissions`.
 
-            Files in the new Name.laochen package: screen.mov (HEVC or H.264, system cursor NOT drawn), mic.wav, \
+                Camera-only mode writes camera.mov as the primary video and does not create screen.mov or cursor.jsonl. \
+                It does not request Screen Recording permission. Without --camera-only, files include screen.mov and cursor.jsonl. \
+                Files in the new Name.laochen package: screen.mov (HEVC or H.264, system cursor NOT drawn), mic.wav, \
             system.wav and camera.mov (each only when requested; all start at video time zero and have the video's length), \
             cursor.jsonl (mouse, clicks, scroll, key presses without typed characters, cursor shapes) and, after \
             `record stop`, project.json with one clip over the whole recording plus auto-generated zoom segments.
@@ -305,6 +307,8 @@ struct RecordCommand: ParsableCommand {
                 --camera records the webcam into camera.mov, never cropped or mirrored, on the same clock (default \
                 device, or --camera <deviceID> from list-targets). The camera starts before the screen. macOS asks \
                 for Camera permission once. Without --camera the camera is never touched.
+                --camera-only records camera.mov as the main video without starting ScreenCaptureKit. It can be combined \
+                with --camera <deviceID> and --mic [<deviceID>], and cannot be combined with --display, --window, or --area.
                 --out is the package path; the default is <projects folder>/Recording <date>.laochen (the projects folder is ~/Movies/Laochen Studio unless changed in the app's library).
                 --group assigns the finished recording to a project group upon stop.
                 """
@@ -316,13 +320,20 @@ struct RecordCommand: ParsableCommand {
         @Option(name: .long, help: "Record the microphone: omit the value for the default device, or pass a device id.") var mic: String?
         @Flag(name: .long, help: "Record system audio as a separate track.") var systemAudio = false
         @Option(name: .long, help: "Record the webcam into camera.mov: omit the value for the default camera, or pass a device id.") var camera: String?
+        @Flag(name: .long, help: "Record only the webcam as the primary video; does not request screen-recording permission.") var cameraOnly = false
         @Option(name: .long, help: "Package path, Name.laochen.") var out: String?
         @Option(name: .long, help: "Assign the finished recording to a project group.") var group: String?
         @Option(name: .long, help: "Video codec: hevc (default) or h264.") var codec: String?
         @Option(name: .long, help: "Target frame rate (default 60).") var fps: Int?
 
         func request() throws -> (method: String, params: JSONValue) {
-            var params: [String: JSONValue] = ["mic": .bool(mic != nil), "systemAudio": .bool(systemAudio), "camera": .bool(camera != nil)]
+            if cameraOnly && (display != nil || window != nil || area != nil) {
+                throw CLIFailure(code: "invalid_value", message: "--camera-only cannot be combined with --display, --window, or --area.")
+            }
+            if cameraOnly && systemAudio {
+                throw CLIFailure(code: "invalid_value", message: "--system-audio cannot be combined with --camera-only.")
+            }
+            var params: [String: JSONValue] = ["mic": .bool(mic != nil), "systemAudio": .bool(systemAudio), "camera": .bool(camera != nil), "cameraOnly": .bool(cameraOnly)]
             if let display { params["display"] = .number(Double(display)) }
             if let window { params["window"] = .string(window) }
             if let area {

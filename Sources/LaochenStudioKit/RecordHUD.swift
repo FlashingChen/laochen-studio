@@ -61,11 +61,13 @@ struct RecordHUD: View {
                 SegItem(id: RecordModel.Source.display, title: nil, symbol: "display", accessibility: "显示器"),
                 SegItem(id: RecordModel.Source.window, title: nil, symbol: "macwindow", accessibility: "窗口"),
                 SegItem(id: RecordModel.Source.area, title: nil, symbol: "viewfinder", accessibility: "区域"),
+                SegItem(id: RecordModel.Source.cameraOnly, title: nil, symbol: "person.crop.rectangle", accessibility: "仅摄像头"),
             ], selection: model.source, height: 32) { model.source = $0 }
-                .frame(width: 3 * 44 + 4)
+                .frame(width: 4 * 44 + 6)
             HStack(spacing: 8) {
                 audioToggle(symbol: "mic", label: "麦克风", on: model.mic, level: model.micLevel) { model.mic.toggle() }
-                audioToggle(symbol: "speaker.wave.2", label: "系统声音", on: model.systemAudio, level: nil) { model.systemAudio.toggle() }
+                audioToggle(symbol: "speaker.wave.2", label: "系统声音", on: model.systemAudio, level: nil,
+                            enabled: model.source != .cameraOnly) { model.systemAudio.toggle() }
                 cameraToggle
             }
             Button { model.record() } label: {
@@ -84,7 +86,7 @@ struct RecordHUD: View {
         .padding(.leading, 10).padding(.trailing, 12)
     }
 
-    private func audioToggle(symbol: String, label: String, on: Bool, level: Double?, bars: Bool = true,
+    private func audioToggle(symbol: String, label: String, on: Bool, level: Double?, bars: Bool = true, enabled: Bool = true,
                              action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 8) {
@@ -105,6 +107,8 @@ struct RecordHUD: View {
             .background(RoundedRectangle(cornerRadius: Radius.control + 1, style: .continuous).fill(on ? Palette.ink.opacity(0.1) : Palette.ink.opacity(0.04)))
         }
         .buttonStyle(PressScale(scale: 0.97))
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.35)
         .accessibilityLabel(label)
         .accessibilityValue(on ? "开启" : "关闭")
         .accessibilityAddTraits(.isButton)
@@ -126,6 +130,7 @@ struct RecordHUD: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(PressScale(scale: 0.96))
+            .disabled(model.source == .cameraOnly)
             .accessibilityLabel("摄像头")
             .accessibilityValue(model.camera ? "开启" : "关闭")
             .accessibilityAddTraits(.isButton)

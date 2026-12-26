@@ -12,6 +12,9 @@ public struct Project: Codable, Equatable, Sendable {
     public var schemaVersion: Int
     public var name: String
     public var sources: Sources
+    /// The package's primary picture comes from `sources.screen.file` for legacy projects, or from
+    /// `camera.mov` for a camera-only recording. The latter is a real video source, never a placeholder.
+    public var cameraOnly: Bool
     public var timeline: Timeline
     public var zoomSegments: [ZoomSegment]
     public var tiltSegments: [TiltSegment]
@@ -32,6 +35,7 @@ public struct Project: Codable, Equatable, Sendable {
         schemaVersion: Int = Project.currentSchemaVersion,
         name: String,
         sources: Sources,
+        cameraOnly: Bool = false,
         timeline: Timeline,
         zoomSegments: [ZoomSegment] = [],
         tiltSegments: [TiltSegment] = [],
@@ -49,6 +53,7 @@ public struct Project: Codable, Equatable, Sendable {
         self.schemaVersion = schemaVersion
         self.name = name
         self.sources = sources
+        self.cameraOnly = cameraOnly
         self.timeline = timeline
         self.zoomSegments = zoomSegments
         self.tiltSegments = tiltSegments
@@ -65,7 +70,7 @@ public struct Project: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case schemaVersion, name, group, sources, timeline, zoomSegments, tiltSegments, camera, masks
+        case schemaVersion, name, group, sources, cameraOnly, timeline, zoomSegments, tiltSegments, camera, masks
         case cursor, style, audio, export, mediaAssets, trackOverrides, idCounters
     }
 
@@ -75,6 +80,7 @@ public struct Project: Codable, Equatable, Sendable {
         name = try c.decode(String.self, forKey: .name)
         group = try c.decodeIfPresent(String.self, forKey: .group)
         sources = try c.decode(Sources.self, forKey: .sources)
+        cameraOnly = try c.decodeIfPresent(Bool.self, forKey: .cameraOnly) ?? false
         timeline = try c.decode(Timeline.self, forKey: .timeline)
         zoomSegments = try c.decodeIfPresent([ZoomSegment].self, forKey: .zoomSegments) ?? []
         tiltSegments = try c.decodeIfPresent([TiltSegment].self, forKey: .tiltSegments) ?? []
@@ -102,6 +108,17 @@ public struct Project: Codable, Equatable, Sendable {
             sources: Sources(screen: ScreenSource(file: screenFile, size: size, fps: fps, duration: duration)),
             timeline: Timeline(clips: [])
         )
+        p.timeline.clips = [Clip(id: p.nextId(.clip), sourceStart: 0, sourceEnd: duration, speed: 1)]
+        return p
+    }
+
+    /// Creates a camera-only project. `camera.mov` is the actual primary video source.
+    public static func makeCameraOnly(name: String, size: [Int]? = nil, fps: Double? = nil, duration: Double) -> Project {
+        var p = Project(name: name,
+                        sources: Sources(screen: ScreenSource(file: "camera.mov", size: size, fps: fps, duration: duration)),
+                        cameraOnly: true,
+                        timeline: Timeline(clips: []),
+                        style: StyleSettings(padding: 0, cornerRadius: 0, shadow: Shadow(radius: 0, opacity: 0, offsetY: 0)))
         p.timeline.clips = [Clip(id: p.nextId(.clip), sourceStart: 0, sourceEnd: duration, speed: 1)]
         return p
     }

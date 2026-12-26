@@ -231,10 +231,21 @@ struct TimelineScene: Equatable {
         for (a, b) in zip(map.segments, map.segments.dropFirst()) where abs(b.sourceStart - a.sourceEnd) > 1e-6 {
             cuts.append(a.timelineEnd)
         }
+        func joinedPieces(_ spans: [TimeMapSpan]) -> [ClosedRange<Double>] {
+            var result: [ClosedRange<Double>] = []
+            for span in spans {
+                if let last = result.last, span.timelineStart <= last.upperBound + 1e-6 {
+                    result[result.count - 1] = last.lowerBound...max(last.upperBound, span.timelineEnd)
+                } else {
+                    result.append(span.timelineStart...span.timelineEnd)
+                }
+            }
+            return result
+        }
         let zooms: [ZoomItem] = p.zoomSegments.sorted { $0.start < $1.start }.compactMap { z in
             let spans = map.spans(forSource: z.start, z.end)
             guard !spans.isEmpty else { return nil }
-            return ZoomItem(id: z.id, pieces: spans.map { $0.timelineStart...$0.timelineEnd }, origin: z.origin, scale: z.scale)
+            return ZoomItem(id: z.id, pieces: joinedPieces(spans), origin: z.origin, scale: z.scale)
         }
         let tilts: [TiltItem] = p.tiltSegments.sorted { $0.start < $1.start }.compactMap { t in
             let spans = map.spans(forSource: t.start, t.end)
@@ -282,7 +293,7 @@ struct TimelineScene: Equatable {
         let cameras: [CameraItem] = !p.hasCamera ? [] : p.camera.segments.sorted { $0.start < $1.start }.compactMap { c in
             let spans = map.spans(forSource: c.start, c.end)
             guard !spans.isEmpty else { return nil }
-            return CameraItem(id: c.id, pieces: spans.map { $0.timelineStart...$0.timelineEnd }, mode: c.mode)
+            return CameraItem(id: c.id, pieces: joinedPieces(spans), mode: c.mode)
         }
         let screenOverrides: [OverrideBadge] = p.trackOverrides.screen.sorted { $0.start < $1.start }.compactMap { ov in
             let spans = map.spans(forSource: ov.start, ov.end)

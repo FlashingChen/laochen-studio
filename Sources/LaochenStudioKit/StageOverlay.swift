@@ -20,6 +20,7 @@ struct StageOverlay: View {
 
     @State private var hovering = false
     @State private var moveStart: Vec2?
+    @State private var hoveredMaskId: String?
     @State private var maskMoveStart: [Double]?
     @State private var maskResizeStart: [Double]?
     @State private var pinchStart: Double?
@@ -227,11 +228,12 @@ struct StageOverlay: View {
                 let itemBox = maskRectInStage(item, layout: layout)
                 let selected = item.id == m.id
                 RoundedRectangle(cornerRadius: 4, style: .continuous)
-                    .strokeBorder(amber.opacity(selected ? 1 : 0.7), style: StrokeStyle(lineWidth: selected ? 2 : 1.5, dash: selected ? [] : [5, 4]))
+                    .strokeBorder(amber.opacity(selected ? 0.9 : (hoveredMaskId == item.id ? 0.55 : 0.12)), style: StrokeStyle(lineWidth: selected ? 1.5 : 0.75))
                     .background(Color.white.opacity(0.001))
                     .frame(width: itemBox.width, height: itemBox.height)
                     .offset(x: itemBox.minX, y: itemBox.minY)
                     .gesture(maskDrag(item, card: card))
+                    .onHover { hoveredMaskId = $0 ? item.id : nil }
                     .zIndex(selected ? 1 : 0)
                     .accessibilityLabel("隐私打码区域")
             }
@@ -266,18 +268,7 @@ struct StageOverlay: View {
                     .accessibilityLabel("调整打码大小")
             }
 
-            if box.width > 76, box.height > 28 {
-                let badge = m.hasKeyframes
-                    ? "\(m.style == .mosaic ? "马赛克" : "模糊") · \(m.keyframes?.count ?? 0)帧"
-                    : (m.style == .mosaic ? "马赛克" : "模糊")
-                Text(badge)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 7).frame(height: 18)
-                    .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(amber.opacity(0.88)))
-                    .position(x: box.midX, y: max(14, box.minY - 12))
-                    .allowsHitTesting(false)
-            }
+
         }
     }
 

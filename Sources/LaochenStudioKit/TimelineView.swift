@@ -363,8 +363,8 @@ final class TimelineCanvasView: NSView {
     private static let tilt = rgb(0x0D8A8A)
     private static let tiltInk = rgb(0x0B6B6B)
     /// Privacy masks (warm amber) and their label ink.
-    private static let mask = rgb(0xD97706)
-    private static let maskInk = rgb(0x9A4F04)
+    private static let mask = rgb(0xA37551)
+    private static let maskInk = rgb(0x79583F)
     /// Empty lanes and the clip's wave strip.
     private static let lane = rgb(0xF0F4F9)
     private static let clipFill = rgb(0xE9EEF6)
@@ -835,7 +835,7 @@ final class TimelineCanvasView: NSView {
                 let x0 = CGFloat(v.x(piece.lowerBound)), x1 = CGFloat(v.x(piece.upperBound))
                 guard x1 > x0, x1 > 0, x0 < bounds.width else { continue }
                 let rect = CGRect(x: x0, y: y, width: max(x1 - x0, 6), height: h)
-                let path = roundedPath(rect, radius: min(h / 2, 6))
+                let path = roundedPath(rect, radius: h / 2)
                 ctx.addPath(path)
                 ctx.setFillColor((selected ? Self.mask : Self.mask.withAlphaComponent(hovered ? 0.26 : 0.16)).cgColor)
                 ctx.fillPath()
@@ -843,7 +843,6 @@ final class TimelineCanvasView: NSView {
                     ctx.addPath(path)
                     ctx.setStrokeColor(Self.mask.withAlphaComponent(hovered ? 0.55 : 0.34).cgColor)
                     ctx.setLineWidth(1)
-                    if m.style == .blur { ctx.setLineDash(phase: 0, lengths: [3, 2]) }
                     ctx.strokePath()
                     ctx.setLineDash(phase: 0, lengths: [])
                 }

@@ -1,4 +1,4 @@
-.PHONY: build test app release clean
+.PHONY: build test app release notarize clean
 
 build:
 	swift build
@@ -11,6 +11,9 @@ app:
 
 release:
 	CONFIG=release scripts/build-app.sh
+
+notarize:
+	scripts/notarize-release.sh
 
 clean:
 	rm -rf .build build

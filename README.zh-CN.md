@@ -5,9 +5,9 @@
 # Laochen Studio
 <sub>老陈录屏 · 开源原生 macOS 录屏与轻剪工具</sub>
 
-**免费开源 macOS 录屏与 Screen Studio 开源替代，安装包不到 7 MB，AI 也能直接动手剪。**
+**以 AI 助手为第一公民的原生开源 macOS 录屏和轻量剪辑工具。MIT 开源。Apple 芯片 DMG 实测 9.3 MiB（9.7 MB）。**
 
-<sub>支持摄像头与屏幕录制、本地隐私模糊和 AI 粗剪；屏幕、摄像头、音频轨可整轨或按时间区间局部替换。MIT 开源免费，无订阅、无水印、无导出付费墙；接入你手头的 AI，和你共用同一条原生时间线，所有改动都可微调、可撤回。</sub>
+自己就能把一段演示录完、剪完。也可以把同一条时间线交给你的 AI：它能帮你录屏、删气口、加缩放、给隐私内容打码。
 
 [官网](https://studio.chenyuxia.com/zh-cn/) · [English](README.md) · 简体中文
 
@@ -15,37 +15,61 @@
 [![macOS 15+](https://img.shields.io/badge/macOS-15%2B-000000?style=flat-square&logo=apple&logoColor=white)](#快速开始)
 [![Swift 6](https://img.shields.io/badge/Swift-6-F05138?style=flat-square&logo=swift&logoColor=white)](#快速开始)
 [![Metal](https://img.shields.io/badge/Renderer-Metal-5E5CE6?style=flat-square)](#架构设计)
-[![v0.7.0](https://img.shields.io/badge/v0.7.0-7.0%20MB%20DMG-34C759?style=flat-square)](#快速开始)
+[![v0.7.2](https://img.shields.io/badge/v0.7.2-9.7%20MB%20DMG-34C759?style=flat-square)](#快速开始)
 [![MIT License](https://img.shields.io/badge/License-MIT-007AFF?style=flat-square)](LICENSE)
 
-<br />
+</div>
 
-<img src="docs/assets/editor-3d.jpg" width="880" alt="Laochen Studio 编辑器界面：真人出镜画中画、屏幕录制、3D 倾斜与可视化时间线" />
+## 快速开始
 
-<sub>实时 Metal 舞台：出镜构图、自动跟焦、3D 倾斜与可随时微调的原生时间线。</sub>
+**Homebrew** 会装上 App 和 `laochen` 命令：
+
+```sh
+brew install --cask flashingchen/tap/laochen-studio
+```
+
+**DMG。** [下载 Laochen Studio v0.7.2（Apple 芯片）](https://github.com/FlashingChen/laochen-studio/releases/download/v0.7.2/LaochenStudio-v0.7.2-macos-arm64.dmg)（9.3 MiB / 9.7 MB）。同一版本的 [ZIP](https://github.com/FlashingChen/laochen-studio/releases/download/v0.7.2/LaochenStudio-v0.7.2-macos-arm64.zip) 是 8.5 MiB / 8.9 MB。这个安装包还没有做 Apple 公证。如果系统提示「无法验证开发者」或「已损坏」，终端执行一次下面的命令，或到「系统设置 → 隐私与安全性」里点「仍要打开」：
+
+```sh
+xattr -cr /Applications/LaochenStudio.app
+```
+
+**Agent Skill**，给 Claude Code、Codex、Cursor 和其他支持的助手用：
+
+```sh
+npx skills add FlashingChen/laochen-studio
+```
+
+网页版是同一个产品：[简体中文](https://studio.chenyuxia.com/zh-cn/) · [English](https://studio.chenyuxia.com)。
+
+<div align="center">
+
+<img src="docs/assets/editor-3d.jpg" width="880" alt="Laochen Studio 编辑器：摄像头画中画、屏幕录制、缩放和一条共用的时间线" />
+
+<sub>摄像头、屏幕、缩放，还有一条你和 AI 一起改的时间线。</sub>
 
 </div>
 
 ---
 
-## 核心亮点
+## 你能用它做什么
 
-### 1. 同一条原生时间线，你和你的 AI Agent 都能改
-不收 API Key、无内置收费模型。直接接入你手头的 AI（Claude Code、Codex、Antigravity 或 Orca）去气口、删口误重说、加速空白等待、切镜头、整理项目库。不是黑盒——所有改动直接落在同一条可视化原生时间线上，共享 `⌘Z` 撤销栈与安全检查点，随时可微调、可撤回。菜单栏一键安装 CLI（`Laochen Studio → 安装命令行工具 (laochen)…`）。
+### 隐私打码跟着画面走
+密钥、邮箱、账单、私信用模糊或马赛克盖住。可以叠多块。滚动、放大、倾斜时都贴在原来的内容上。复制、粘贴、切开，接缝不会跳。全部在本机处理，不上传。
 
-### 2. 屏幕 / 摄像头 / 音频轨都能局部替换，不必整片重录
-支持整轨替换，也能只替换指定时间段；自动 Fit-to-Slot 对齐时长。用另一份 `.laochen` 项目的屏幕轨替换时，会一并带入各自独立的光标轨迹，避免串轨。可以先录口播再让 AI 补录软件演示，也可以在 UI 改版后只重录那 20 秒。
+### 只录摄像头，口播不用录屏
+只想对着镜头说话时，单独录摄像头。这时不会申请录屏权限。
 
-### 3. 录完就体面：出镜构图、平滑跟焦与 3D 倾斜
-支持全屏出镜与圆角画中画自由切换，放大时摄像头自动缩小避让，每个导出画幅独立记住位置。配合平滑弹簧跟焦缩放、矢量光标与自然 3D 倾斜，开录即成片——既可在舞台上手拖微调，也可让 Agent 按节奏编排。
+### 屏幕、摄像头、音频都能换掉
+整段换，或只换需要重来的那一截。换进来的屏幕会带上那一次自己的鼠标轨迹。界面改了 20 秒，就重录这 20 秒。
 
-### 4. 跟随滚动与缩放的本地隐私模糊
-框住 API Key、邮箱、账单或私信，默认柔和磨砂模糊带淡入淡出，也可切换马赛克。100% 本地处理不上传云端，滚屏、放大或 3D 倾斜时紧贴不漂移。
+### 四条动效都能切、裁、复制
+摄像头、缩放、隐私打码、3D 倾斜。可以切开、裁掉左边或右边、复制粘贴，切开之后效果仍然连着。
 
-### 5. 不到 7 MB 原生轻快，一次导多画幅，导出前零付费墙
-无需 Electron 与 ffmpeg。一次录制同时导出 `16:9` / `4:3` / `3:4` / `9:16`（以及 `1:1` 与原比例），最高 4K 60fps MP4 与轻量 GIF；取消导出绝不误删旧文件。MIT 彻底开源免费。
+### 不订阅，导出也不收费
+没有水印，导出不设付费墙。原生 Swift / Metal，安装包大约 9.7 MB。一次录制可以导出 16:9、4:3、1:1、3:4、9:16 或原画面，最高 4K，也能导出 GIF。取消导出不会删掉已经做好的文件。
 
-### 6. 界面改版了？经你批准，AI 还能亲自上场重录软件演示
+### 界面改了，AI 可以重录，但要你先点允许
 UI 改版不想重录十遍时，交给 AI 自动操作重录纯软件演示。动手前先在右上角弹出不入画审批弹窗，标明预计时长，你点「允许」才动手；中途随时按 `Esc` 秒停。
 
 <div align="center">
@@ -167,22 +191,9 @@ flowchart LR
 
 ---
 
-## 快速开始
+## 从源码构建
 
-**环境要求：** macOS 15+，Xcode / Swift 6 工具链（或直接从 Releases 下载预编译 DMG/ZIP）。
-
-**极速安装：** Homebrew 一行安装 App 和 `laochen` CLI；`npx skills` 可为 Claude Code、Codex、Cursor、Antigravity 等支持的 Agent 安装 Skill。
-
-```sh
-brew install --cask flashingchen/tap/laochen-studio
-npx skills add FlashingChen/laochen-studio
-```
-
-**预编译版本放行：** `v0.7.0` arm64 DMG 为 **6.7 MiB / 7.0 MB**（ZIP：**6.0 MiB / 6.3 MB**）。当前 GitHub Release 的 DMG/ZIP 采用 ad-hoc 签名、暂未做 Apple 公证。首次打开若被 Gatekeeper 拦截（「无法验证开发者」或「已损坏」），终端执行一次放行即可（或在「系统设置 → 隐私与安全性」里点「仍要打开」）：
-
-```sh
-xattr -cr /Applications/LaochenStudio.app
-```
+**环境要求：** macOS 15+，Xcode / Swift 6 工具链。安装好的版本见[快速开始](#快速开始)。
 
 **安装 `laochen` CLI（推荐）：** 启动 `LaochenStudio.app` 后，直接点菜单栏 **`Laochen Studio → 安装命令行工具 (laochen)…`** 一键安装。手动备选：
 
@@ -190,7 +201,7 @@ xattr -cr /Applications/LaochenStudio.app
 ln -sf /Applications/laochen /usr/local/bin/laochen   # 或 /opt/homebrew/bin/laochen
 ```
 
-**从源码构建：**
+**命令：**
 
 ```sh
 # 编译全部 Target 并运行 5 组测试套件（Core、IPC、Capture、Render、Studio）
@@ -198,6 +209,10 @@ swift build && swift test
 
 # 打包 build/LaochenStudio.app 与 build/laochen CLI
 scripts/build-app.sh
+
+# 公证版 DMG + ZIP。profile 是 `xcrun notarytool store-credentials` 存进钥匙串的名字。
+# 不要把 Apple ID 或密码写进仓库。
+# VERSION=0.7.2 LAOCHEN_NOTARY_PROFILE=<profile> scripts/notarize-release.sh
 
 # 无弹窗检查权限状态
 build/laochen record permissions --json
@@ -246,7 +261,7 @@ laochen-studio/
 │   ├── AppIcon/            # Icon Composer 图标工程与回退 AppIcon.icns
 │   ├── Skill/              # 内置 Agent Skill（SKILL.md）
 │   └── Wallpapers/         # 内置壁纸
-└── scripts/                # build-app.sh、make-icon.sh、采样与快照脚本
+└── scripts/                # build-app.sh、notarize-release.sh、make-icon.sh、采样与快照脚本
 ```
 
 </details>

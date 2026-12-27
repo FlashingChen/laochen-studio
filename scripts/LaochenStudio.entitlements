@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Applied only when LAOCHEN_HARDENED_RUNTIME=1. Camera and microphone access
+	     fail under the hardened runtime without these keys. ScreenCaptureKit,
+	     Accessibility, Input Monitoring, and Metal have no public entitlement;
+	     TCC and the system frameworks cover them. This is not an App Sandbox,
+	     and it must not include get-task-allow. -->
+	<key>com.apple.security.device.camera</key>
+	<true/>
+	<key>com.apple.security.device.audio-input</key>
+	<true/>
+</dict>
+</plist>

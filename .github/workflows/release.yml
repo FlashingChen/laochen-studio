@@ -47,6 +47,10 @@ jobs:
       - name: Run tests
         run: swift test
 
+      # GitHub-hosted runners have no Developer ID certificate and no notarytool
+      # keychain profile, so CI stays ad-hoc. Notarized DMG/ZIP builds are local:
+      # scripts/notarize-release.sh with LAOCHEN_SIGN_IDENTITY and LAOCHEN_NOTARY_PROFILE.
+      # Never commit an Apple ID, app-specific password, or API key.
       - name: Build release app and CLI
         env:
           CONFIG: release

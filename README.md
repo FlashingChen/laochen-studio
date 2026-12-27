@@ -4,9 +4,9 @@
 
 # Laochen Studio
 
-**A free, open-source macOS screen recorder and Screen Studio alternative — under 7 MB, MIT licensed, with no subscriptions or export paywalls.**
+**An agent-first, native open-source macOS screen recorder & lightweight editor — under 10 MB, MIT licensed, with zero subscriptions, watermarks, or export paywalls.**
 
-<sub>Record your webcam and screen together, add scrolling-safe local privacy blur, then make AI rough cuts and multi-aspect exports on the same native timeline. Replace screen, camera, or audio tracks in a full take or just a time range.</sub>
+<sub>Use it yourself for fast recording and editing, or let your AI record, cut dead air, add zooms, and blur private info right on the same native timeline. Open, inspectable `.laochen` project packages — your footage is never locked in.</sub>
 
 [Website](https://studio.chenyuxia.com) · English · [简体中文](README.zh-CN.md)
 
@@ -14,7 +14,7 @@
 [![macOS 15+](https://img.shields.io/badge/macOS-15%2B-000000?style=flat-square&logo=apple&logoColor=white)](#quick-start)
 [![Swift 6](https://img.shields.io/badge/Swift-6-F05138?style=flat-square&logo=swift&logoColor=white)](#quick-start)
 [![Metal](https://img.shields.io/badge/Renderer-Metal-5E5CE6?style=flat-square)](#architecture)
-[![v0.7.0](https://img.shields.io/badge/v0.7.0-7.0%20MB%20DMG-34C759?style=flat-square)](#quick-start)
+[![v0.7.2](https://img.shields.io/badge/v0.7.2-9.7%20MB%20DMG-34C759?style=flat-square)](#quick-start)
 [![MIT License](https://img.shields.io/badge/License-MIT-007AFF?style=flat-square)](LICENSE)
 
 <br />
@@ -27,24 +27,43 @@
 
 ---
 
+## Quick Install
+
+Apple Silicon · macOS 15+ · **v0.7.2** (**9.7 MB DMG** / **8.9 MB ZIP** — under 10 MB)
+
+- **Homebrew** (installs the app and `laochen` CLI):
+  ```sh
+  brew install --cask flashingchen/tap/laochen-studio
+  ```
+- **Direct DMG download:** [LaochenStudio-v0.7.2-macos-arm64.dmg](https://github.com/FlashingChen/laochen-studio/releases/download/v0.7.2/LaochenStudio-v0.7.2-macos-arm64.dmg) (9.7 MB, Apple Silicon macOS 15+; or grab the 8.9 MB ZIP from [Releases](https://github.com/FlashingChen/laochen-studio/releases/latest)). Current builds are ad-hoc signed and not Apple-notarized yet; on first launch, run `xattr -cr /Applications/LaochenStudio.app` if Gatekeeper blocks opening.
+- **Agent Skill** (for Claude Code, Codex, Cursor, Antigravity, and more):
+  ```sh
+  npx skills add FlashingChen/laochen-studio
+  ```
+
+---
+
 ## Core Highlights
 
 ### 1. One Native Timeline, Shared by You and Your AI
 No built-in paid models and no API keys. Bring your existing AI (Claude Code, Codex, Antigravity, or Orca) to trim dead air, remove retakes, speed up idle waits, switch camera cuts, and organize your project library. Nothing is a black box: every edit lands directly on the native timeline with a shared `⌘Z` undo stack and safety checkpoints—tweak or revert anything anytime. Install the CLI in one click from **`Laochen Studio → 安装命令行工具 (laochen)…`**.
 
-### 2. Replace Screen, Camera & Audio Tracks Without Re-Recording Everything
-Replace a whole screen, camera, or audio track, or just the time slot that needs a new take. Fit-to-slot matches the replacement duration automatically. Replacing a screen track from another `.laochen` project brings along its own cursor track, so the pointer stays with the right take. Record your narration first and let AI fill in the software demo, or redo just the 20 seconds affected by a UI update.
+### 2. Camera-Only Recording & Replaceable Screen, Camera, and Audio Tracks
+Talking-head update with no screen? Use camera-only recording (`--camera-only` or the compact HUD camera mode) without even requesting screen-recording permission. Then replace a whole screen, camera, or audio track — or just the time slot that needs a new take — with automatic Fit-to-Slot duration matching. Replacing a screen track from another `.laochen` project brings along its own cursor track.
 
 ### 3. Studio-Ready Camera Framing, Auto-Zoom & 3D Tilt
 Switch smoothly between full-screen camera and rounded picture-in-picture, shrink out of the way automatically during zooms, and remember separate camera placement per aspect ratio. Spring-damped auto-zoom, vector cursor redraw, and subtle 3D tilt segments give walkthroughs polish on the first pass—drag them by hand on the stage, or let your AI arrange them to match your pacing.
 
-### 4. Scrolling-Safe Local Privacy Blur
-Cover API keys, emails, billing dashboards, or DMs with a soft frosted blur (default, with gentle fade-in/out) or mosaic. Masks follow scrolling and moving content, stay locked through zooms and 3D tilts, and render 100% locally—nothing leaves your Mac.
+### 4. Multi-Region Privacy Blur & Mosaic That Stay Locked
+Stack multiple masks over API keys, emails, billing dashboards, or DMs in the same interval, mixing soft blur and pixelation. Masks follow scrolling content and stay locked through zooms and 3D tilts, support copy-paste and clean splitting (splitting a mask never exposes the raw frame underneath), and render 100% locally on your Mac.
 
-### 5. Under 7 MB, Multi-Aspect 4K & GIF, Zero Paywalls
-No Electron, no ffmpeg. Export `16:9`, `4:3`, `3:4`, `9:16`, `1:1`, and `source`—up to 4K 60 fps MP4 or lightweight GIF—from a single recording. Cancelling or failing an export never deletes an existing file. Completely free and MIT licensed.
+### 5. Four Full-Edit Effect Tracks, Open `.laochen` Packages
+Camera, Zoom, Mask, and 3D Tilt tracks all support `S` / `⌘B` split, `Q` / `W` ripple trim, `⌘C` / `⌘V` copy-paste, `⌘D` duplicate, and right-click menus—and a single Camera or Zoom segment stays continuous across main-track cuts. Every edit lives in a plain, inspectable `.laochen` folder (`project.json` + raw media) driven by the native `laochen` CLI and Agent Skill — from approved `laochen act` demo runs to one-command window grid snapshots (`laochen record snapshot --window <id/title> --grid`).
 
-### 6. UI Changed? Click Allow and Let Your AI Re-Record the Demo
+### 6. 9.7 MB Native Swift/Metal, MIT Free Forever — Zero Paywalls
+MIT open source with no subscriptions, watermarks, or export paywalls. At **9.7 MB DMG** (8.9 MB ZIP), the native Swift/Metal app has no Electron or ffmpeg bloat. Export `16:9`, `4:3`, `3:4`, `9:16`, `1:1`, and `source` up to 4K MP4 or native Metal GIF. *(For fairness: Screen Studio now ships a local MCP server too — our difference is MIT free open source, a tiny native footprint, and an open project format.)*
+
+### 7. UI Changed? Click Allow and Let Your AI Re-Record the Demo
 When a UI update would otherwise force ten retakes, your AI can drive and record a clean software demo on its own. A non-captured top-right approval prompt shows the estimated duration and waits for your click to allow; press `Esc` anytime to stop immediately.
 
 <div align="center">
@@ -59,11 +78,12 @@ When a UI update would otherwise force ten retakes, your AI can drive and record
 
 Everything else stays native, fast, and accessible from both the GUI and CLI:
 
-- **Capture, webcam & replaceable tracks**: Display, window (front-to-back hover picker), or area capture; record your webcam and screen together; replace whole screen, camera, mic, or system audio tracks, or just a time range. Duration fits the slot automatically, and a screen take from another `.laochen` project keeps its separate cursor track. Raw media and privacy-safe `cursor.jsonl` (modifiers only, never typed characters) stay isolated.
+- **Capture, camera-only & replaceable tracks**: Display, window (front-to-back hover picker), or area capture; record webcam and screen together or use camera-only mode (`--camera-only`, no screen permission needed); replace whole screen, camera, mic, or system audio tracks, or just a time range. Duration fits the slot automatically, and a screen take from another `.laochen` project keeps its separate cursor track. Raw media and privacy-safe `cursor.jsonl` (modifiers only, never typed characters) stay isolated.
 - **Auto-zoom, cursor & idle compression**: Click/typing activity clusters into critically damped spring camera moves (auto-follow or manual framing); vector cursor redraw with click ripples/pulses; automatic idle speed-up (`8×`) or cut via `laochen edit idle`.
 - **3D tilt segments**: Non-overlapping source-time 3D motion segments (`rotateX/Y/Z`, perspective, scale, X/Y offset) with adjacent-segment blending.
 - **Webcam & styling**: Rounded PiP, `full`, and `hidden` camera segments with border and shrink-on-zoom; solid, OKLab gradient, bundled, or macOS desktop wallpapers with remembered defaults.
-- **Privacy masks that stay put**: Blur (default) or mosaic redactions with smooth fade-in/out that can follow moving content; stays locked through zooms and 3D tilts across screenshots and exports (`--end-rect` / `--keyframes` available via CLI).
+- **Privacy masks that stay put**: Overlay multiple blur and mosaic masks in the same range with smooth fade-in/out and motion tracking; stays locked through zooms and 3D tilts, supports copy-paste and split without exposing unmasked pixels (`--end-rect` / `--keyframes` via CLI).
+- **Four editable effect tracks**: Camera, Zoom, Mask, and 3D Tilt segments support split, left/right trim, copy-paste, duplicate, and context menus; one Camera or Zoom segment spans main-track cuts continuously.
 - **Multi-aspect export**: Export `source`, `16:9`, `4:3`, `1:1`, `3:4`, and `9:16` up to 4K 120 fps, or animated GIF directly from the app and CLI—existing files are never deleted if an export is cancelled or fails.
 - **Logical project library**: Group, rename, duplicate (APFS clone), and trash `.laochen` packages via UI or `laochen project batch` without moving files on disk.
 
@@ -99,7 +119,8 @@ Generate animated GIFs directly from the same deterministic Metal renderer used 
 laochen project dump --json
 laochen project moments --kind click --json
 
-# Contact sheet of evenly spaced frames, range scan, or clean full-res frame
+# Window coordinate-grid snapshot in one command (plus contact sheets & full-res frames)
+laochen record snapshot --window "Feature Flags" --grid --json
 laochen render --frames auto --out /tmp/grid.jpg --json
 laochen render --from 0 --to 18 --every 3 --layer clean --out /tmp/sheet.jpg --json
 laochen render --frame 6.5 --source --layer cursor --width 1280 --out /tmp/check.png --json
@@ -177,7 +198,7 @@ brew install --cask flashingchen/tap/laochen-studio
 npx skills add FlashingChen/laochen-studio
 ```
 
-**Prebuilt Release:** The `v0.7.0` arm64 release DMG is **6.7 MiB / 7.0 MB** (ZIP: **6.0 MiB / 6.3 MB**). GitHub Release builds are ad-hoc signed and not Apple-notarized yet. On first launch, if Gatekeeper warns that the app can't be verified or is damaged, clear quarantine once (or click **Open Anyway** in System Settings → Privacy & Security):
+**Prebuilt Release (`v0.7.2`):** The Apple Silicon arm64 DMG is **9.7 MB** and the ZIP is **8.9 MB** (both under 10 MB) — download the [DMG directly](https://github.com/FlashingChen/laochen-studio/releases/download/v0.7.2/LaochenStudio-v0.7.2-macos-arm64.dmg) or get either from [Releases](https://github.com/FlashingChen/laochen-studio/releases/latest). GitHub Release builds are ad-hoc signed and not Apple-notarized yet. On first launch, if Gatekeeper warns that the app can't be verified, clear quarantine once (or click **Open Anyway** in System Settings → Privacy & Security):
 
 ```sh
 xattr -cr /Applications/LaochenStudio.app

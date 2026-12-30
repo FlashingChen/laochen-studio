@@ -15,7 +15,7 @@
 [![macOS 15+](https://img.shields.io/badge/macOS-15%2B-000000?style=flat-square&logo=apple&logoColor=white)](#快速开始)
 [![Swift 6](https://img.shields.io/badge/Swift-6-F05138?style=flat-square&logo=swift&logoColor=white)](#快速开始)
 [![Metal](https://img.shields.io/badge/Renderer-Metal-5E5CE6?style=flat-square)](#架构设计)
-[![v0.7.2](https://img.shields.io/badge/v0.7.2-9.7%20MB%20DMG-34C759?style=flat-square)](#快速开始)
+[![v0.7.3](https://img.shields.io/badge/v0.7.3-9.8%20MB%20DMG-34C759?style=flat-square)](#快速开始)
 [![MIT License](https://img.shields.io/badge/License-MIT-007AFF?style=flat-square)](LICENSE)
 
 <br />
@@ -30,13 +30,15 @@
 
 ## 极速安装
 
-Apple Silicon · macOS 15+ · 最新正式版 **v0.7.2**（**9.7 MB DMG** / **8.9 MB ZIP**，不到 10 MB）
+**Apple 官方公证。** 下载后双击即可打开，不会被 Gatekeeper 拦截。
+
+Apple Silicon · macOS 15+ · 最新正式版 **v0.7.3**（**9.8 MB DMG** / **8.9 MB ZIP**，不到 10 MB）
 
 - **Homebrew 一行安装**（同时装好 App 与 `laochen` CLI）：
   ```sh
   brew install --cask flashingchen/tap/laochen-studio
   ```
-- **DMG 直链下载：** [LaochenStudio-v0.7.2-macos-arm64.dmg](https://github.com/FlashingChen/laochen-studio/releases/download/v0.7.2/LaochenStudio-v0.7.2-macos-arm64.dmg)（9.7 MB，Apple Silicon macOS 15+；也可从 [Releases](https://github.com/FlashingChen/laochen-studio/releases/latest) 获取 8.9 MB ZIP）。当前版本仍为 ad-hoc 签名、暂未做 Apple 公证，若首次打开被 Gatekeeper 拦截，执行一次 `xattr -cr /Applications/LaochenStudio.app` 即可。
+- **DMG 直链下载：** [LaochenStudio-v0.7.3-macos-arm64.dmg](https://github.com/FlashingChen/laochen-studio/releases/download/v0.7.3/LaochenStudio-v0.7.3-macos-arm64.dmg)（9.8 MB）。[ZIP](https://github.com/FlashingChen/laochen-studio/releases/download/v0.7.3/LaochenStudio-v0.7.3-macos-arm64.zip)（8.9 MB）。已通过 Apple 官方公证，首次打开不用绕过安全拦截。
 - **Agent Skill 一行安装**（支持 Claude Code、Codex、Cursor、Antigravity 等）：
   ```sh
   npx skills add FlashingChen/laochen-studio
@@ -61,8 +63,8 @@ Apple Silicon · macOS 15+ · 最新正式版 **v0.7.2**（**9.7 MB DMG** / **8.
 ### 5. 四类动效轨完整编辑 + 开放可检查的 .laochen 工程包
 Camera（镜头）、Zoom（缩放）、Mask（打码）、3D Tilt（3D 倾斜）四条动效轨全部支持 `S` / `⌘B` 切割、`Q` / `W` 左右裁切、`⌘C` / `⌘V` 复制粘贴、`⌘D` 创建副本和右键菜单；单个 Camera / Zoom 跨主轨切口仍合为一条连续画面显示。所有数据保存在开放的 `.laochen` 文件夹（`project.json` + 原始素材）中，配合原生 `laochen` CLI / Agent Skill（含经批准才执行的 `laochen act` 自动演示与单命令窗口网格快照 `laochen record snapshot --window <id/title> --grid`），人和 AI 都能直接检查与驱动。
 
-### 6. 9.7 MB 原生 Swift/Metal 轻量不臃肿，MIT 永久免费
-MIT 开源、零订阅、无水印、无导出付费墙。安装包仅 **9.7 MB DMG**（ZIP **8.9 MB**），原生 Swift/Metal 架构，不塞 Electron 也不捆绑 ffmpeg；一次录制可导出多种画幅的 4K MP4 与原生 Metal GIF。*（客观说明：Screen Studio 新版也已提供本地 MCP Server；我们的差异在于 MIT 永久免费开源、极小原生体积与完全开放的工程格式。）*
+### 6. 9.8 MB 原生 Swift/Metal 轻量不臃肿，MIT 永久免费
+MIT 开源、零订阅、无水印、无导出付费墙。安装包仅 **9.8 MB DMG**（ZIP **8.9 MB**），原生 Swift/Metal 架构，不塞 Electron 也不捆绑 ffmpeg；一次录制可导出多种画幅的 4K MP4 与原生 Metal GIF。*（客观说明：Screen Studio 新版也已提供本地 MCP Server；我们的差异在于 MIT 永久免费开源、极小原生体积与完全开放的工程格式。）*
 
 ### 7. 界面改版了？经你批准，AI 还能亲自上场重录软件演示
 UI 改版不想重录十遍时，交给 AI 自动操作重录纯软件演示。动手前先在右上角弹出不入画审批弹窗，标明预计时长，你点「允许」才动手；中途随时按 `Esc` 秒停。
@@ -199,11 +201,7 @@ brew install --cask flashingchen/tap/laochen-studio
 npx skills add FlashingChen/laochen-studio
 ```
 
-**预编译版本放行（`v0.7.2`）：** Apple Silicon arm64 DMG 为 **9.7 MB**，ZIP 为 **8.9 MB**（均不到 10 MB）——可直接下载 [DMG 安装包](https://github.com/FlashingChen/laochen-studio/releases/download/v0.7.2/LaochenStudio-v0.7.2-macos-arm64.dmg)，或前往 [Releases](https://github.com/FlashingChen/laochen-studio/releases/latest) 获取。当前 GitHub Release 的 DMG/ZIP 采用 ad-hoc 签名、暂未做 Apple 公证。首次打开若被 Gatekeeper 拦截（「无法验证开发者」），终端执行一次放行即可（或在「系统设置 → 隐私与安全性」里点「仍要打开」）：
-
-```sh
-xattr -cr /Applications/LaochenStudio.app
-```
+**预编译版本（`v0.7.3`）：** **Apple 官方公证。** Apple Silicon DMG 为 **9.8 MB**，ZIP 为 **8.9 MB**（均不到 10 MB）。直接下载 [DMG](https://github.com/FlashingChen/laochen-studio/releases/download/v0.7.3/LaochenStudio-v0.7.3-macos-arm64.dmg) 或 [ZIP](https://github.com/FlashingChen/laochen-studio/releases/download/v0.7.3/LaochenStudio-v0.7.3-macos-arm64.zip)，双击即可打开。Gatekeeper 接受这份 Developer ID 构建，不需要绕过安全拦截。
 
 **安装 `laochen` CLI（推荐）：** 启动 `LaochenStudio.app` 后，直接点菜单栏 **`Laochen Studio → 安装命令行工具 (laochen)…`** 一键安装。手动备选：
 

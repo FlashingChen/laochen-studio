@@ -106,10 +106,12 @@ cp "$BIN_DIR/laochen" "$APP/Contents/MacOS/laochen"
 # No LSUIElement: the app is a normal app when a person opens it. The CLI starts it with `open -g -a ... --args --background`,
 # which keeps it windowless (accessory activation policy, no Dock icon) until the user opens it.
 
-# The app is not signed with the hardened runtime, so no entitlements file is needed (the camera, microphone and
-# screen permissions come from the Info.plist usage strings and the TCC grant). If `--options runtime` is ever added,
-# also sign with com.apple.security.device.camera and com.apple.security.device.audio-input.
-# Signing. macOS ties screen-recording, microphone and input permissions to the app's code signature.
+# Signing. Default builds do not enable the hardened runtime, so camera, microphone, and screen
+# capture rely on the Info.plist usage strings plus the TCC grant. Notarized builds set
+# LAOCHEN_HARDENED_RUNTIME=1, which signs with --options runtime --timestamp and
+# scripts/LaochenStudio.entitlements (camera + microphone). ScreenCaptureKit, Accessibility,
+# Input Monitoring, and Metal need no extra entitlement.
+# macOS ties screen-recording, microphone, and input permissions to the app's code signature.
 # An ad-hoc signature changes with every build, so macOS asks again after each rebuild. A real certificate
 # keeps the same designated requirement (bundle id + team), so the permission survives rebuilds.
 #   LAOCHEN_SIGN_IDENTITY="Apple Development: ..."   use this identity (name or SHA-1)
@@ -147,10 +149,29 @@ if [[ "$IDENTITY" == "-" ]]; then
 else
     echo "==> codesign with $IDENTITY"
 fi
-codesign --force --sign "$IDENTITY" --identifier studio.laochen.cli "$APP/Contents/MacOS/laochen"
-codesign --force --sign "$IDENTITY" --identifier studio.laochen.app "$APP"
-codesign --force --sign "$IDENTITY" --identifier studio.laochen.cli "$BUILD_DIR/laochen"
-codesign --verify --verbose=1 "$APP"
+if [[ "${LAOCHEN_HARDENED_RUNTIME:-}" == "1" ]]; then
+    if [[ "$IDENTITY" == "-" ]]; then
+        echo "error: LAOCHEN_HARDENED_RUNTIME=1 needs LAOCHEN_SIGN_IDENTITY set to a Developer ID Application certificate" >&2
+        exit 1
+    fi
+    ENTITLEMENTS="$ROOT/scripts/LaochenStudio.entitlements"
+    echo "==> hardened runtime + secure timestamp"
+    echo "==> entitlements $ENTITLEMENTS"
+    # Inside-out: sign the nested CLI, then the bundle. --deep is for verification only.
+    codesign --force --options runtime --timestamp --sign "$IDENTITY" \
+        --identifier studio.laochen.cli "$APP/Contents/MacOS/laochen"
+    codesign --force --options runtime --timestamp --entitlements "$ENTITLEMENTS" --sign "$IDENTITY" \
+        --identifier studio.laochen.app "$APP"
+    codesign --force --options runtime --timestamp --sign "$IDENTITY" \
+        --identifier studio.laochen.cli "$BUILD_DIR/laochen"
+    codesign --verify --deep --strict --verbose=2 "$APP"
+    codesign --verify --deep --strict --verbose=2 "$BUILD_DIR/laochen"
+else
+    codesign --force --sign "$IDENTITY" --identifier studio.laochen.cli "$APP/Contents/MacOS/laochen"
+    codesign --force --sign "$IDENTITY" --identifier studio.laochen.app "$APP"
+    codesign --force --sign "$IDENTITY" --identifier studio.laochen.cli "$BUILD_DIR/laochen"
+    codesign --verify --verbose=1 "$APP"
+fi
 codesign -dr - "$APP" 2>&1 | grep designated || true
 
 echo

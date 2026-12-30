@@ -5,9 +5,9 @@
 # Laochen Studio
 <sub>老陈录屏 · 开源原生 macOS 录屏与轻剪工具</sub>
 
-**以 AI 助手为第一公民的原生开源 macOS 录屏和轻量剪辑工具。MIT 开源。Apple 芯片 DMG 实测 9.3 MiB（9.7 MB）。**
+**以 Agent 为第一公民的原生开源 macOS 录屏与轻量剪辑工具——不到 10 MB，MIT 开源，零订阅、零水印、零导出付费墙。**
 
-自己就能把一段演示录完、剪完。也可以把同一条时间线交给你的 AI：它能帮你录屏、删气口、加缩放、给隐私内容打码。
+<sub>既能自己高效录屏剪辑，也能让你的 AI 直接在同一条原生时间线上帮你录屏、删气口、加缩放和打码。工程包 `.laochen` 完全开放可检查，素材与剪辑成果永远属于你自己。</sub>
 
 [官网](https://studio.chenyuxia.com/zh-cn/) · [English](README.md) · 简体中文
 
@@ -18,58 +18,53 @@
 [![v0.7.2](https://img.shields.io/badge/v0.7.2-9.7%20MB%20DMG-34C759?style=flat-square)](#快速开始)
 [![MIT License](https://img.shields.io/badge/License-MIT-007AFF?style=flat-square)](LICENSE)
 
-</div>
+<br />
 
-## 快速开始
+<img src="docs/assets/editor-3d.jpg" width="880" alt="Laochen Studio 编辑器界面：真人出镜画中画、屏幕录制、3D 倾斜与可视化时间线" />
 
-**Homebrew** 会装上 App 和 `laochen` 命令：
-
-```sh
-brew install --cask flashingchen/tap/laochen-studio
-```
-
-**DMG。** [下载 Laochen Studio v0.7.2（Apple 芯片）](https://github.com/FlashingChen/laochen-studio/releases/download/v0.7.2/LaochenStudio-v0.7.2-macos-arm64.dmg)（9.3 MiB / 9.7 MB）。同一版本的 [ZIP](https://github.com/FlashingChen/laochen-studio/releases/download/v0.7.2/LaochenStudio-v0.7.2-macos-arm64.zip) 是 8.5 MiB / 8.9 MB。这个安装包还没有做 Apple 公证。如果系统提示「无法验证开发者」或「已损坏」，终端执行一次下面的命令，或到「系统设置 → 隐私与安全性」里点「仍要打开」：
-
-```sh
-xattr -cr /Applications/LaochenStudio.app
-```
-
-**Agent Skill**，给 Claude Code、Codex、Cursor 和其他支持的助手用：
-
-```sh
-npx skills add FlashingChen/laochen-studio
-```
-
-网页版是同一个产品：[简体中文](https://studio.chenyuxia.com/zh-cn/) · [English](https://studio.chenyuxia.com)。
-
-<div align="center">
-
-<img src="docs/assets/editor-3d.jpg" width="880" alt="Laochen Studio 编辑器：摄像头画中画、屏幕录制、缩放和一条共用的时间线" />
-
-<sub>摄像头、屏幕、缩放，还有一条你和 AI 一起改的时间线。</sub>
+<sub>实时 Metal 舞台：出镜构图、自动跟焦、3D 倾斜与可随时微调的原生时间线。</sub>
 
 </div>
 
 ---
 
-## 你能用它做什么
+## 极速安装
 
-### 隐私打码跟着画面走
-密钥、邮箱、账单、私信用模糊或马赛克盖住。可以叠多块。滚动、放大、倾斜时都贴在原来的内容上。复制、粘贴、切开，接缝不会跳。全部在本机处理，不上传。
+Apple Silicon · macOS 15+ · 最新正式版 **v0.7.2**（**9.7 MB DMG** / **8.9 MB ZIP**，不到 10 MB）
 
-### 只录摄像头，口播不用录屏
-只想对着镜头说话时，单独录摄像头。这时不会申请录屏权限。
+- **Homebrew 一行安装**（同时装好 App 与 `laochen` CLI）：
+  ```sh
+  brew install --cask flashingchen/tap/laochen-studio
+  ```
+- **DMG 直链下载：** [LaochenStudio-v0.7.2-macos-arm64.dmg](https://github.com/FlashingChen/laochen-studio/releases/download/v0.7.2/LaochenStudio-v0.7.2-macos-arm64.dmg)（9.7 MB，Apple Silicon macOS 15+；也可从 [Releases](https://github.com/FlashingChen/laochen-studio/releases/latest) 获取 8.9 MB ZIP）。当前版本仍为 ad-hoc 签名、暂未做 Apple 公证，若首次打开被 Gatekeeper 拦截，执行一次 `xattr -cr /Applications/LaochenStudio.app` 即可。
+- **Agent Skill 一行安装**（支持 Claude Code、Codex、Cursor、Antigravity 等）：
+  ```sh
+  npx skills add FlashingChen/laochen-studio
+  ```
 
-### 屏幕、摄像头、音频都能换掉
-整段换，或只换需要重来的那一截。换进来的屏幕会带上那一次自己的鼠标轨迹。界面改了 20 秒，就重录这 20 秒。
+---
 
-### 四条动效都能切、裁、复制
-摄像头、缩放、隐私打码、3D 倾斜。可以切开、裁掉左边或右边、复制粘贴，切开之后效果仍然连着。
+## 核心亮点
 
-### 不订阅，导出也不收费
-没有水印，导出不设付费墙。原生 Swift / Metal，安装包大约 9.7 MB。一次录制可以导出 16:9、4:3、1:1、3:4、9:16 或原画面，最高 4K，也能导出 GIF。取消导出不会删掉已经做好的文件。
+### 1. 同一条原生时间线，你和你的 AI Agent 都能改
+不收 API Key、无内置收费模型。直接接入你手头的 AI（Claude Code、Codex、Antigravity 或 Orca）去气口、删口误重说、加速空白等待、切镜头、整理项目库。不是黑盒——所有改动直接落在同一条可视化原生时间线上，共享 `⌘Z` 撤销栈与安全检查点，随时可微调、可撤回。菜单栏一键安装 CLI（`Laochen Studio → 安装命令行工具 (laochen)…`）。
 
-### 界面改了，AI 可以重录，但要你先点允许
+### 2. 纯摄像头录制模式 + 三大媒体轨局部/整轨替换
+只录口播不想露屏幕？开启纯摄像头录制模式（`--camera-only` 或录制 HUD 摄像头模式），无需申请屏幕录制权限。录完后，屏幕、摄像头、音频三大媒体轨都支持整轨替换或只替换指定时间段，自动 Fit-to-Slot 对齐时长；跨 `.laochen` 工程替换屏幕轨还会自动带入对应的光标轨迹。
+
+### 3. 录完就体面：出镜构图、平滑跟焦与 3D 倾斜
+支持全屏出镜与圆角画中画自由切换，放大时摄像头自动缩小避让，每个导出画幅独立记住位置。配合平滑弹簧跟焦缩放、矢量光标与自然 3D 倾斜，开录即成片——既可在舞台上手拖微调，也可让 Agent 按节奏编排。
+
+### 4. 多区域叠加本地隐私打码（模糊 / 马赛克），滚屏缩放紧贴不漂移
+同一时间段可叠加多块打码，模糊与马赛克混用，支持复制粘贴与无缝切割（切开 Mask 也不会露出底层原图）。滚屏、跟焦放大或 3D 倾斜时紧贴目标不漂移，100% 本地渲染不上传。
+
+### 5. 四类动效轨完整编辑 + 开放可检查的 .laochen 工程包
+Camera（镜头）、Zoom（缩放）、Mask（打码）、3D Tilt（3D 倾斜）四条动效轨全部支持 `S` / `⌘B` 切割、`Q` / `W` 左右裁切、`⌘C` / `⌘V` 复制粘贴、`⌘D` 创建副本和右键菜单；单个 Camera / Zoom 跨主轨切口仍合为一条连续画面显示。所有数据保存在开放的 `.laochen` 文件夹（`project.json` + 原始素材）中，配合原生 `laochen` CLI / Agent Skill（含经批准才执行的 `laochen act` 自动演示与单命令窗口网格快照 `laochen record snapshot --window <id/title> --grid`），人和 AI 都能直接检查与驱动。
+
+### 6. 9.7 MB 原生 Swift/Metal 轻量不臃肿，MIT 永久免费
+MIT 开源、零订阅、无水印、无导出付费墙。安装包仅 **9.7 MB DMG**（ZIP **8.9 MB**），原生 Swift/Metal 架构，不塞 Electron 也不捆绑 ffmpeg；一次录制可导出多种画幅的 4K MP4 与原生 Metal GIF。*（客观说明：Screen Studio 新版也已提供本地 MCP Server；我们的差异在于 MIT 永久免费开源、极小原生体积与完全开放的工程格式。）*
+
+### 7. 界面改版了？经你批准，AI 还能亲自上场重录软件演示
 UI 改版不想重录十遍时，交给 AI 自动操作重录纯软件演示。动手前先在右上角弹出不入画审批弹窗，标明预计时长，你点「允许」才动手；中途随时按 `Esc` 秒停。
 
 <div align="center">
@@ -84,11 +79,12 @@ UI 改版不想重录十遍时，交给 AI 自动操作重录纯软件演示。�
 
 常规功能保持克制，界面与命令行都能调用：
 
-- **屏幕 / 摄像头 / 音频轨可替换**：显示器、窗口或区域录制，支持摄像头与屏幕同录；可整轨或按时间段替换屏幕、摄像头、麦克风、系统音频，自动 Fit-to-Slot 对齐时长。来自另一份 `.laochen` 项目的屏幕轨会带入独立光标轨迹。原始媒体与脱敏 `cursor.jsonl` 分开保存（只记修饰键，绝不记输入的字符内容）。
+- **纯摄像头模式与三大媒体轨可替换**：显示器、窗口或区域录制，支持摄像头与屏幕同录，也支持纯摄像头录制（`--camera-only`，不申请屏幕录制权限）；可整轨或按时间段替换屏幕、摄像头、麦克风、系统音频，自动 Fit-to-Slot 对齐时长。来自另一份 `.laochen` 项目的屏幕轨会带入独立光标轨迹。原始媒体与脱敏 `cursor.jsonl` 分开保存（只记修饰键，绝不记输入的字符内容）。
 - **自动缩放、矢量光标与静止加速**：基于点击与输入活动自动聚类生成临界阻尼弹簧运镜（支持自动跟随或手动定格）；高分矢量光标与点击波纹/脉冲；`laochen edit idle` 自动加速（`8×`）或剪除无操作片段。
 - **3D 倾斜片段**：锚定源时间的非重叠 3D 变换（`rotateX/Y/Z`、透视、缩放倍率、X/Y 偏移），相邻片段平滑过渡。
 - **摄像头画中画与样式**：圆角小窗 / `full` / `hidden` 片段切换，支持玻璃边框、缩放时自动缩小；纯色、OKLab 渐变、内置或系统壁纸，自动记忆默认样式。
-- **隐私打码不露底**：默认柔和模糊、可选马赛克，平滑淡入淡出且支持跟着画面移动；怎么放大或 3D 倾斜都不会偏，截图和导出全都保护到位（CLI 支持 `--end-rect` / `--keyframes`）。
+- **多区域叠加隐私打码不露底**：同一时段可叠加多块模糊或马赛克，支持复制粘贴与无缝切割；怎么滚屏、放大或 3D 倾斜都不会偏，截图和导出全都保护到位（CLI 支持 `--end-rect` / `--keyframes`）。
+- **四类动效轨完整编辑**：Camera、Zoom、Mask、3D Tilt 均支持切割、左右裁切、复制粘贴、副本与右键菜单；单个 Camera / Zoom 跨主轨切口合为一条连续显示。
 - **多比例导出**：一次导出 `source`、`16:9`、`4:3`、`1:1`、`3:4`、`9:16`，最高 4K 120fps，也能在界面和 CLI 直接导 GIF；取消或失败都不会删掉原有好视频。
 - **逻辑分组项目库**：界面或 `laochen project batch` 管理分组、重命名、APFS 克隆复制与移入废纸篓，不搬动磁盘文件夹。
 
@@ -124,7 +120,8 @@ laochen timemap to-source 6.5 --json
 laochen project dump --json
 laochen project moments --kind click --json
 
-# 生成全片拼图（Contact Sheet）、区间扫描或单帧高清截图
+# 单命令窗口坐标网格快照（另支持全片拼图 Contact Sheet 与高清单帧）
+laochen record snapshot --window "Feature Flags" --grid --json
 laochen render --frames auto --out /tmp/grid.jpg --json
 laochen render --from 0 --to 18 --every 3 --layer clean --out /tmp/sheet.jpg --json
 laochen render --frame 6.5 --source --layer cursor --width 1280 --out /tmp/check.png --json
@@ -191,9 +188,22 @@ flowchart LR
 
 ---
 
-## 从源码构建
+## 快速开始
 
-**环境要求：** macOS 15+，Xcode / Swift 6 工具链。安装好的版本见[快速开始](#快速开始)。
+**环境要求：** macOS 15+，Xcode / Swift 6 工具链（或直接从 Releases 下载预编译 DMG/ZIP）。
+
+**极速安装：** Homebrew 一行安装 App 和 `laochen` CLI；`npx skills` 可为 Claude Code、Codex、Cursor、Antigravity 等支持的 Agent 安装 Skill。
+
+```sh
+brew install --cask flashingchen/tap/laochen-studio
+npx skills add FlashingChen/laochen-studio
+```
+
+**预编译版本放行（`v0.7.2`）：** Apple Silicon arm64 DMG 为 **9.7 MB**，ZIP 为 **8.9 MB**（均不到 10 MB）——可直接下载 [DMG 安装包](https://github.com/FlashingChen/laochen-studio/releases/download/v0.7.2/LaochenStudio-v0.7.2-macos-arm64.dmg)，或前往 [Releases](https://github.com/FlashingChen/laochen-studio/releases/latest) 获取。当前 GitHub Release 的 DMG/ZIP 采用 ad-hoc 签名、暂未做 Apple 公证。首次打开若被 Gatekeeper 拦截（「无法验证开发者」），终端执行一次放行即可（或在「系统设置 → 隐私与安全性」里点「仍要打开」）：
+
+```sh
+xattr -cr /Applications/LaochenStudio.app
+```
 
 **安装 `laochen` CLI（推荐）：** 启动 `LaochenStudio.app` 后，直接点菜单栏 **`Laochen Studio → 安装命令行工具 (laochen)…`** 一键安装。手动备选：
 
@@ -201,7 +211,7 @@ flowchart LR
 ln -sf /Applications/laochen /usr/local/bin/laochen   # 或 /opt/homebrew/bin/laochen
 ```
 
-**命令：**
+**从源码构建：**
 
 ```sh
 # 编译全部 Target 并运行 5 组测试套件（Core、IPC、Capture、Render、Studio）
@@ -209,10 +219,6 @@ swift build && swift test
 
 # 打包 build/LaochenStudio.app 与 build/laochen CLI
 scripts/build-app.sh
-
-# 公证版 DMG + ZIP。profile 是 `xcrun notarytool store-credentials` 存进钥匙串的名字。
-# 不要把 Apple ID 或密码写进仓库。
-# VERSION=0.7.2 LAOCHEN_NOTARY_PROFILE=<profile> scripts/notarize-release.sh
 
 # 无弹窗检查权限状态
 build/laochen record permissions --json
@@ -261,7 +267,7 @@ laochen-studio/
 │   ├── AppIcon/            # Icon Composer 图标工程与回退 AppIcon.icns
 │   ├── Skill/              # 内置 Agent Skill（SKILL.md）
 │   └── Wallpapers/         # 内置壁纸
-└── scripts/                # build-app.sh、notarize-release.sh、make-icon.sh、采样与快照脚本
+└── scripts/                # build-app.sh、make-icon.sh、采样与快照脚本
 ```
 
 </details>

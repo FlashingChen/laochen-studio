@@ -53,8 +53,9 @@ STAGE=""
 DMG_STAGE=""
 cleanup() {
     rm -rf "$WORK"
-    [[ -n "$STAGE" ]] && rm -rf "$STAGE"
-    [[ -n "$DMG_STAGE" ]] && rm -rf "$DMG_STAGE"
+    if [[ -n "${STAGE:-}" ]]; then rm -rf "$STAGE"; fi
+    if [[ -n "${DMG_STAGE:-}" ]]; then rm -rf "$DMG_STAGE"; fi
+    return 0
 }
 trap cleanup EXIT
 

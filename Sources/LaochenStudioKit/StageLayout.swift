@@ -12,6 +12,7 @@ struct StageLayout {
     let sourceAspect: Double
     let cardSize: Vec2
     let style: StyleSettings
+    let isCameraOnly: Bool
 
     /// Inset of the corner-radius grip from the card corner, in points.
     static let radiusGripInset: CGFloat = 16
@@ -23,7 +24,9 @@ struct StageLayout {
         canvas = CanvasSize(width: max(Int(size.width.rounded()), 2), height: max(Int(size.height.rounded()), 2))
         if let s = project.sources.screen.size, s.count == 2, s[1] > 0 { sourceAspect = Double(s[0]) / Double(s[1]) } else { sourceAspect = 16.0 / 9.0 }
         style = project.style
-        cardSize = CardLayout.cardSize(canvas: canvas, padding: project.style.effectivePadding(aspect: canvas.aspectKey), sourceAspect: sourceAspect)
+        isCameraOnly = project.cameraOnly
+        cardSize = CardLayout.cardSize(canvas: canvas, padding: project.cameraOnly ? 0 : project.style.effectivePadding(aspect: canvas.aspectKey),
+                                      sourceAspect: sourceAspect, fillsCanvas: project.cameraOnly)
     }
 
     // MARK: Card
@@ -37,7 +40,9 @@ struct StageLayout {
     }
 
     /// Corner radius in stage points.
-    var cornerRadius: CGFloat { CGFloat(style.cornerRadius * canvas.styleUnit) * size.width / CGFloat(canvas.width) }
+    var cornerRadius: CGFloat {
+        isCameraOnly ? 0 : CGFloat(style.cornerRadius * canvas.styleUnit) * size.width / CGFloat(canvas.width)
+    }
 
     func cardPoint(_ p: CGPoint) -> Vec2 {
         let r = cardRect

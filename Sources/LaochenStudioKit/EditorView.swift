@@ -220,7 +220,7 @@ struct EditorView: View {
                        background: model.overlay == .history ? Palette.control : nil) {
                 model.refreshCheckpoints(); model.overlay = model.overlay == .history ? .none : .history
             }
-            IconButton(symbol: "trash", label: "删除当前项目（移到废纸篓）") {
+            IconButton(symbol: "trash", label: "移到废纸篓") {
                 StudioController.shared.confirmDeleteCurrentProject()
             }
             Spacer(minLength: 12)

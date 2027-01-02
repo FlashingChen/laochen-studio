@@ -83,6 +83,19 @@ struct LibraryView: View {
                     .lineLimit(1).truncationMode(.middle).frame(maxWidth: 180, alignment: .leading)
                 Text("\(model.activeFolderEntries.count) 个项目")
                     .font(.system(size: 11.5, weight: .medium)).foregroundStyle(Palette.faint).fixedSize()
+                Menu {
+                    Button("重命名文件夹…") { groupPrompt = .rename(oldName: name) }
+                    Divider()
+                    Button("删除文件夹…", role: .destructive) { folderToDelete = name }
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 11, weight: .medium)).foregroundStyle(Palette.muted)
+                        .frame(width: 24, height: 24)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(Palette.control.opacity(0.8)))
+                        .contentShape(Rectangle())
+                }
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                .accessibilityLabel("文件夹操作")
             } else {
                 Text("项目").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.ink).fixedSize()
                 if model.loaded {
@@ -167,12 +180,13 @@ struct LibraryView: View {
             }
         } label: {
             HStack(spacing: 5) {
-                Image(systemName: "folder").font(.system(size: 12, weight: .medium))
-                Text(model.folder.lastPathComponent).font(.system(size: 12.5, weight: .medium)).lineLimit(1)
+                Image(systemName: "externaldrive").font(.system(size: 11, weight: .medium)).foregroundStyle(Palette.muted)
+                Text(model.folder.lastPathComponent).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(Palette.faint)
             }
             .foregroundStyle(Palette.ink)
             .padding(.horizontal, 10).frame(height: 28)
-            .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).fill(Palette.control))
+            .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).fill(Palette.control.opacity(0.75)))
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
@@ -246,15 +260,14 @@ struct LibraryView: View {
             emptyState
         } else {
             GeometryReader { g in
-                let folderCols = LibraryLogic.columns(width: g.size.width - 56, minimum: 200, spacing: 16)
                 let cardCols = LibraryLogic.columns(width: g.size.width - 56, minimum: 240, spacing: 18)
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 26) {
+                    VStack(alignment: .leading, spacing: 34) {
                         if !model.folderSummaries.isEmpty {
-                            VStack(alignment: .leading, spacing: 12) {
+                            VStack(alignment: .leading, spacing: 14) {
                                 sectionLabel("文件夹", count: model.folderSummaries.count)
-                                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 16, alignment: .top), count: folderCols),
-                                          alignment: .leading, spacing: 16) {
+                                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 18, alignment: .top), count: cardCols),
+                                          alignment: .leading, spacing: 24) {
                                     ForEach(model.folderSummaries) { folder in
                                         FolderCard(
                                             folder: folder,
@@ -267,7 +280,7 @@ struct LibraryView: View {
                             }
                         }
                         if !model.rootProjects.isEmpty {
-                            VStack(alignment: .leading, spacing: 12) {
+                            VStack(alignment: .leading, spacing: 14) {
                                 sectionLabel("未归类项目", count: model.rootProjects.count)
                                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 18, alignment: .top), count: cardCols),
                                           alignment: .leading, spacing: 20) {
@@ -290,7 +303,7 @@ struct LibraryView: View {
 
     private func sectionLabel(_ title: String, count: Int) -> some View {
         HStack(spacing: 6) {
-            Text(title).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Palette.muted)
+            Text(title).font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.muted)
             Text("\(count)").font(.system(size: 11.5, weight: .medium)).monospacedDigit().foregroundStyle(Palette.faint)
             Spacer(minLength: 0)
         }
@@ -458,90 +471,199 @@ private struct FolderCard: View {
     @State private var hover = false
     @State private var dropTargeted = false
 
+    private let shape = RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            ZStack {
-                RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
-                    .fill(Color.white)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
-                            .fill(dropTargeted ? Palette.accent.opacity(0.12) : (hover ? Palette.accent.opacity(0.04) : Color.clear))
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
-                            .strokeBorder(dropTargeted ? Palette.accent : Palette.hairline.opacity(hover ? 2 : 1),
-                                          lineWidth: dropTargeted ? 2 : 1)
-                    )
-                HStack(spacing: 12) {
-                    folderIcon
-                    Spacer(minLength: 0)
-                    if !previewThumbnails.isEmpty {
-                        HStack(spacing: -18) {
-                            ForEach(Array(previewThumbnails.enumerated()), id: \.offset) { _, img in
-                                Image(decorative: img, scale: 2)
-                                    .resizable().aspectRatio(contentMode: .fill)
-                                    .frame(width: 44, height: 28)
-                                    .clipShape(RoundedRectangle(cornerRadius: 4))
-                                    .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Color.white, lineWidth: 1.5))
-                            }
-                        }
-                        .opacity(0.9)
-                    }
-                    Menu {
-                        folderMenuItems
-                    } label: {
-                        Image(systemName: "ellipsis")
-                            .font(.system(size: 11.5, weight: .medium))
-                            .foregroundStyle(Palette.muted)
-                            .frame(width: 24, height: 24)
-                            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Palette.control.opacity(0.85)))
-                            .contentShape(Rectangle())
-                    }
-                    .menuStyle(.button)
-                    .buttonStyle(.plain)
-                    .menuIndicator(.hidden)
-                    .fixedSize()
-                    .accessibilityLabel("管理文件夹 \(folder.name)")
-                }
-                .padding(.horizontal, 14)
-            }
-            .frame(height: 88)
-            VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 9) {
+            coverStack
+            VStack(alignment: .leading, spacing: 3) {
                 Text(folder.name).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Palette.ink)
                     .lineLimit(1).truncationMode(.middle)
-                Text(dropTargeted ? "松开以移入此文件夹" : "\(folder.count) 个项目")
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(dropTargeted ? Palette.accent : Palette.muted)
+                Text(subtitle).font(.system(size: 11.5, weight: .medium)).foregroundStyle(Palette.muted).lineLimit(1)
             }
             .padding(.horizontal, 2)
         }
         .contentShape(Rectangle())
         .onTapGesture { model.activeFolder = folder.name }
-        .onHover { hover = $0 }
+        .onHover { hovered in withAnimation(Motion.fade) { hover = hovered } }
         .contextMenu { folderMenuItems }
         .dropDestination(for: String.self) { items, _ in
             guard let path = items.first else { return false }
             model.moveProject(path: path, toFolder: folder.name)
             return true
         } isTargeted: { targeted in
-            withAnimation(Motion.fade) { dropTargeted = targeted }
+            withAnimation(Motion.spring) { dropTargeted = targeted }
         }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
         .accessibilityLabel("文件夹 \(folder.name)，\(folder.count) 个项目")
-        .accessibilityAction { model.activeFolder = folder.name }
+        .accessibilityAction(named: "打开") { model.activeFolder = folder.name }
     }
 
-    private var previewThumbnails: [CGImage] {
-        folder.entries.compactMap { model.thumbnails[$0.path] }.prefix(2).map { $0 }
+    private var subtitle: String {
+        let base = "\(folder.count) 个项目"
+        guard let latest = folder.entries.map(\.modifiedAt).max() else { return base }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "zh_CN")
+        f.dateFormat = "M月d日"
+        return "\(base) · \(f.string(from: latest))"
     }
 
-    private var folderIcon: some View {
-        Image(systemName: "folder.fill")
-            .font(.system(size: 38, weight: .regular))
-            .foregroundStyle(LinearGradient(colors: [Color(red: 0.35, green: 0.72, blue: 1.0), Color(red: 0.13, green: 0.52, blue: 0.96)],
-                                            startPoint: .top, endPoint: .bottom))
-            .shadow(color: Color.blue.opacity(0.18), radius: 4, y: 2)
+    // MARK: Cover
+
+    private var coverStack: some View {
+        VStack {
+            ZStack {
+                cover
+                    .background(alignment: .bottom) {
+                        if !folder.entries.isEmpty {
+                            ZStack(alignment: .bottom) {
+                                shape.fill(Color(white: 0.93))
+                                    .overlay(shape.strokeBorder(Color.black.opacity(0.05), lineWidth: 0.5))
+                                    .padding(.horizontal, 12)
+                                    .offset(y: -8)
+                                shape.fill(Color(white: 0.965))
+                                    .overlay(shape.strokeBorder(Color.black.opacity(0.05), lineWidth: 0.5))
+                                    .padding(.horizontal, 6)
+                                    .offset(y: -4)
+                            }
+                        }
+                    }
+                    .scaleEffect(dropTargeted ? 1.02 : 1, anchor: .center)
+            }
+        }
+        .padding(.top, 10)
+        .shadow(color: Color.black.opacity(dropTargeted ? 0.14 : (hover ? 0.10 : 0.035)),
+                radius: dropTargeted || hover ? 10 : 2, y: dropTargeted || hover ? 5 : 1)
+        .animation(Motion.spring, value: dropTargeted)
+    }
+
+    private var cover: some View {
+        ZStack {
+            coverContent
+        }
+        .aspectRatio(16.0 / 9.0, contentMode: .fit)
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(dropTargeted ? Palette.accent : Color.black.opacity(hover ? 0.08 : 0.045),
+                                    lineWidth: dropTargeted ? 2 : 1))
+        .overlay(alignment: .bottomTrailing) { countCapsule }
+        .overlay(alignment: .topTrailing) {
+            Menu { folderMenuItems } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 26, height: 26)
+                    .background {
+                        ZStack {
+                            Circle().fill(.ultraThinMaterial)
+                            Circle().fill(Color.black.opacity(0.46))
+                        }
+                    }
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .padding(8)
+            .opacity(hover || dropTargeted ? 1 : 0)
+            .allowsHitTesting(hover)
+            .accessibilityLabel("管理文件夹 \(folder.name)")
+        }
+        .overlay {
+            if dropTargeted {
+                ZStack {
+                    shape.fill(Palette.accent.opacity(0.10))
+                    Text("松开移入")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 10).frame(height: 22)
+                        .background(Capsule().fill(Palette.accent.opacity(0.9)))
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var coverContent: some View {
+        let items = Array(folder.entries.prefix(4))
+        GeometryReader { g in
+            let w = g.size.width
+            let h = g.size.height
+            switch items.count {
+            case 0:
+                ZStack {
+                    Color(white: 0.94)
+                    VStack(spacing: 6) {
+                        Image(systemName: "folder")
+                            .font(.system(size: 27, weight: .light))
+                            .foregroundStyle(Color.blue.opacity(0.42))
+                        Text("空文件夹").font(.system(size: 11, weight: .medium)).foregroundStyle(Palette.faint)
+                    }
+                }
+                .frame(width: w, height: h)
+            case 1:
+                tile(items[0], width: w, height: h)
+            case 2:
+                HStack(spacing: 2) {
+                    tile(items[0], width: (w - 2) / 2, height: h)
+                    tile(items[1], width: (w - 2) / 2, height: h)
+                }
+                .frame(width: w, height: h, alignment: .leading)
+            case 3:
+                HStack(spacing: 2) {
+                    tile(items[0], width: (w - 2) * 0.6, height: h)
+                    VStack(spacing: 2) {
+                        tile(items[1], width: (w - 2) * 0.4, height: (h - 2) / 2)
+                        tile(items[2], width: (w - 2) * 0.4, height: (h - 2) / 2)
+                    }
+                }
+                .frame(width: w, height: h, alignment: .leading)
+            default:
+                VStack(spacing: 2) {
+                    HStack(spacing: 2) {
+                        tile(items[0], width: (w - 2) / 2, height: (h - 2) / 2)
+                        tile(items[1], width: (w - 2) / 2, height: (h - 2) / 2)
+                    }
+                    HStack(spacing: 2) {
+                        tile(items[2], width: (w - 2) / 2, height: (h - 2) / 2)
+                        tile(items[3], width: (w - 2) / 2, height: (h - 2) / 2)
+                    }
+                }
+                .frame(width: w, height: h)
+            }
+        }
+    }
+
+    @ViewBuilder private func tile(_ entry: LibraryEntry, width: CGFloat, height: CGFloat) -> some View {
+        if let img = model.thumbnails[entry.path] {
+            Image(decorative: img, scale: 1).resizable().interpolation(.high)
+                .aspectRatio(contentMode: .fill)
+                .frame(width: width, height: height)
+                .clipped()
+        } else {
+            ZStack {
+                Color(white: 0.94)
+                Image(systemName: entry.state == .incomplete || entry.state == .unreadable ? "exclamationmark.triangle" : "film")
+                    .font(.system(size: 18, weight: .light)).foregroundStyle(Palette.faint.opacity(0.8))
+            }
+            .frame(width: width, height: height)
+            .clipped()
+        }
+    }
+
+    private var countCapsule: some View {
+        HStack(spacing: 4) {
+            Image(systemName: "folder.fill").font(.system(size: 9, weight: .semibold))
+            Text("\(folder.count)").font(.system(size: 11, weight: .semibold)).monospacedDigit()
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 7).frame(height: 20)
+        .background {
+            ZStack {
+                Capsule().fill(.ultraThinMaterial)
+                Capsule().fill(Color.black.opacity(0.62))
+            }
+        }
+        .padding(8)
     }
 
     @ViewBuilder private var folderMenuItems: some View {
@@ -809,7 +931,7 @@ private struct ProjectCard: View {
                 Image(systemName: placeholderSymbol).font(.system(size: 22, weight: .light)).foregroundStyle(Palette.faint)
             }
         }
-        .aspectRatio(16.0 / 10.0, contentMode: .fit)
+        .aspectRatio(16.0 / 9.0, contentMode: .fit)
         .clipShape(shape)
         .overlay(alignment: .bottomTrailing) {
             if let d = entry.duration {

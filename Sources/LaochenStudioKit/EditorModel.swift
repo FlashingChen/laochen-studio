@@ -606,6 +606,31 @@ final class EditorModel {
         dragEnd("缩放", TimelineScene.resizeOps(project: committedProject, zoomId: id, edge: edge, toTimeline: t))
     }
 
+    func clipResizeChanged(id: String, edge: ResizeEdge, deltaTimeline: Double) {
+        if playback.isPlaying { playback.pause() }
+        skimTime = nil
+        dragChange(TimelineScene.clipResizeOps(project: committedProject, clipId: id, edge: edge, deltaTimeline: deltaTimeline))
+        previewClipResizeFrame(id: id, edge: edge)
+    }
+
+    func clipResizeEnded(id: String, edge: ResizeEdge, deltaTimeline: Double) {
+        let ops = TimelineScene.clipResizeOps(project: committedProject, clipId: id, edge: edge, deltaTimeline: deltaTimeline)
+        dragEnd("裁剪片段", ops)
+        previewClipResizeFrame(id: id, edge: edge)
+    }
+
+    /// Keeps the stage on the edited edge while dragging so newly recovered source frames are immediately visible.
+    private func previewClipResizeFrame(id: String, edge: ResizeEdge) {
+        let p = session.displayProject
+        guard let seg = p.timeMap.segments.first(where: { $0.clipId == id }) else { return }
+        let t: Double
+        switch edge {
+        case .start: t = seg.timelineStart
+        case .end: t = max(seg.timelineStart, seg.timelineEnd - 0.001)
+        }
+        playback.seek(to: min(max(t, 0), p.timelineDuration))
+    }
+
     /// Adds a 2 s zoom at the playhead looking at `center` (normalized card coordinates) and selects it.
     func addZoomAtPlayhead(center: [Double] = [0.5, 0.5], scale: Double = 2) {
         let t = playback.time

@@ -15,7 +15,7 @@
 [![macOS 15+](https://img.shields.io/badge/macOS-15%2B-000000?style=flat-square&logo=apple&logoColor=white)](#快速开始)
 [![Swift 6](https://img.shields.io/badge/Swift-6-F05138?style=flat-square&logo=swift&logoColor=white)](#快速开始)
 [![Metal](https://img.shields.io/badge/Renderer-Metal-5E5CE6?style=flat-square)](#架构设计)
-[![v0.7.4](https://img.shields.io/badge/v0.7.4-9.87%20MB%20DMG-34C759?style=flat-square)](#快速开始)
+[![v0.7.5](https://img.shields.io/badge/v0.7.5-9.96%20MB%20DMG-34C759?style=flat-square)](#快速开始)
 [![MIT License](https://img.shields.io/badge/License-MIT-007AFF?style=flat-square)](LICENSE)
 
 <br />
@@ -32,19 +32,19 @@
 
 **Apple 官方公证。** 下载后双击即可打开，不会被 Gatekeeper 拦截。
 
-Apple Silicon · macOS 15+ · 最新正式版 **v0.7.4**（**9.87 MB DMG** / **9.02 MB ZIP**，不到 10 MB）
+Apple Silicon · macOS 15+ · 最新正式版 **v0.7.5**（**9.96 MB DMG** / **9.06 MB ZIP**，不到 10 MB）
 
 - **Homebrew 一行安装**（同时装好 App 与 `laochen` CLI）：
   ```sh
   brew install --cask flashingchen/tap/laochen-studio
   ```
-- **DMG 直链下载：** [LaochenStudio-v0.7.4-macos-arm64.dmg](https://github.com/FlashingChen/laochen-studio/releases/download/v0.7.4/LaochenStudio-v0.7.4-macos-arm64.dmg)（9.87 MB）。[ZIP](https://github.com/FlashingChen/laochen-studio/releases/download/v0.7.4/LaochenStudio-v0.7.4-macos-arm64.zip)（9.02 MB）。已通过 Apple 官方公证，首次打开不用绕过安全拦截。
+- **DMG 直链下载：** [LaochenStudio-v0.7.5-macos-arm64.dmg](https://github.com/FlashingChen/laochen-studio/releases/download/v0.7.5/LaochenStudio-v0.7.5-macos-arm64.dmg)（9.96 MB）。[ZIP](https://github.com/FlashingChen/laochen-studio/releases/download/v0.7.5/LaochenStudio-v0.7.5-macos-arm64.zip)（9.06 MB）。已通过 Apple 官方公证，首次打开不用绕过安全拦截。
 - **Agent Skill 一行安装**（支持 Claude Code、Codex、Cursor、Antigravity 等）：
   ```sh
   npx skills add FlashingChen/laochen-studio
   ```
 
-**v0.7.4 更新：** Camera Only 纯摄像头录制按全画幅居中裁切铺满画面；编辑器顶栏一键把不满意的录制移到废纸篓；项目库升级为 16:9 叠层拼贴单层文件夹视图，整理归类更清爽。
+**v0.7.5 更新：** 主视频轨片段左右边缘可直接拖拽，既能裁短也能把剪掉的素材无损拉回来；项目库支持拖拽归类和悬停快捷菜单，编辑器顶栏可一键归入项目文件夹。
 
 ---
 
@@ -65,8 +65,8 @@ Apple Silicon · macOS 15+ · 最新正式版 **v0.7.4**（**9.87 MB DMG** / **9
 ### 5. 四类动效轨完整编辑 + 开放可检查的 .laochen 工程包
 Camera（镜头）、Zoom（缩放）、Mask（打码）、3D Tilt（3D 倾斜）四条动效轨全部支持 `S` / `⌘B` 切割、`Q` / `W` 左右裁切、`⌘C` / `⌘V` 复制粘贴、`⌘D` 创建副本和右键菜单；单个 Camera / Zoom 跨主轨切口仍合为一条连续画面显示。所有数据保存在开放的 `.laochen` 文件夹（`project.json` + 原始素材）中，配合原生 `laochen` CLI / Agent Skill（含经批准才执行的 `laochen act` 自动演示与单命令窗口网格快照 `laochen record snapshot --window <id/title> --grid`），人和 AI 都能直接检查与驱动。
 
-### 6. 9.87 MB 原生 Swift/Metal 轻量不臃肿，MIT 永久免费
-MIT 开源、零订阅、无水印、无导出付费墙。安装包仅 **9.87 MB DMG**（ZIP **9.02 MB**），原生 Swift/Metal 架构，不塞 Electron 也不捆绑 ffmpeg；一次录制可导出多种画幅的 4K MP4 与原生 Metal GIF。*（客观说明：Screen Studio 新版也已提供本地 MCP Server；我们的差异在于 MIT 永久免费开源、极小原生体积与完全开放的工程格式。）*
+### 6. 9.96 MB 原生 Swift/Metal 轻量不臃肿，MIT 永久免费
+MIT 开源、零订阅、无水印、无导出付费墙。安装包仅 **9.96 MB DMG**（ZIP **9.06 MB**），原生 Swift/Metal 架构，不塞 Electron 也不捆绑 ffmpeg；一次录制可导出多种画幅的 4K MP4 与原生 Metal GIF。*（客观说明：Screen Studio 新版也已提供本地 MCP Server；我们的差异在于 MIT 永久免费开源、极小原生体积与完全开放的工程格式。）*
 
 ### 7. 界面改版了？经你批准，AI 还能亲自上场重录软件演示
 UI 改版不想重录十遍时，交给 AI 自动操作重录纯软件演示。动手前先在右上角弹出不入画审批弹窗，标明预计时长，你点「允许」才动手；中途随时按 `Esc` 秒停。
@@ -203,7 +203,7 @@ brew install --cask flashingchen/tap/laochen-studio
 npx skills add FlashingChen/laochen-studio
 ```
 
-**预编译版本（`v0.7.4`）：** **Apple 官方公证。** Apple Silicon DMG 为 **9.87 MB**，ZIP 为 **9.02 MB**（均不到 10 MB）。直接下载 [DMG](https://github.com/FlashingChen/laochen-studio/releases/download/v0.7.4/LaochenStudio-v0.7.4-macos-arm64.dmg) 或 [ZIP](https://github.com/FlashingChen/laochen-studio/releases/download/v0.7.4/LaochenStudio-v0.7.4-macos-arm64.zip)，双击即可打开。Gatekeeper 接受这份 Developer ID 构建，不需要绕过安全拦截。
+**预编译版本（`v0.7.5`）：** **Apple 官方公证。** Apple Silicon DMG 为 **9.96 MB**，ZIP 为 **9.06 MB**（均不到 10 MB）。直接下载 [DMG](https://github.com/FlashingChen/laochen-studio/releases/download/v0.7.5/LaochenStudio-v0.7.5-macos-arm64.dmg) 或 [ZIP](https://github.com/FlashingChen/laochen-studio/releases/download/v0.7.5/LaochenStudio-v0.7.5-macos-arm64.zip)，双击即可打开。Gatekeeper 接受这份 Developer ID 构建，不需要绕过安全拦截。
 
 **安装 `laochen` CLI（推荐）：** 启动 `LaochenStudio.app` 后，直接点菜单栏 **`Laochen Studio → 安装命令行工具 (laochen)…`** 一键安装。手动备选：
 

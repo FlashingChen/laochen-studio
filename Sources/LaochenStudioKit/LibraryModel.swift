@@ -3,6 +3,7 @@ import CryptoKit
 import Foundation
 import ImageIO
 import LaochenCore
+import LaochenIPC
 import LaochenRender
 import Observation
 import UniformTypeIdentifiers
@@ -62,6 +63,15 @@ final class LibraryModel {
     private(set) var folder: URL = ProjectsFolder.current
     private(set) var loaded = false
     var query = ""
+    /// Current single-layer folder view: nil = library root (folders + ungrouped projects), non-nil = inside that folder.
+    var activeFolder: String? {
+        didSet {
+            selection = nil
+            renaming = nil
+        }
+    }
+    /// User-created folders that may be empty (persisted as a lightweight name index, never on disk as folders).
+    private(set) var customFolders: [String] = []
     var groupMode: LibraryLogic.GroupMode {
         didSet {
             guard RecordingDefaults.remembering else { return }
@@ -85,10 +95,17 @@ final class LibraryModel {
 
     /// A fixed folder instead of the person's projects folder (snapshots).
     @ObservationIgnored private let fixedFolder: URL?
+    @ObservationIgnored private let folderIndexURL: URL?
 
-    init(host: AppModel, folder: URL? = nil) {
+    static var defaultFolderIndexURL: URL {
+        IPCPaths.supportDirectory.appendingPathComponent("library-folders.json")
+    }
+
+    init(host: AppModel, folder: URL? = nil, folderIndexURL: URL? = nil) {
         self.host = host
         self.fixedFolder = folder
+        // Fixed folders (tests, snapshots) stay in memory unless an index URL is given explicitly.
+        self.folderIndexURL = folderIndexURL ?? (folder == nil ? Self.defaultFolderIndexURL : nil)
         if RecordingDefaults.remembering,
            let raw = UserDefaults.standard.string(forKey: Self.groupModeKey),
            let mode = LibraryLogic.GroupMode(rawValue: raw) {
@@ -96,6 +113,7 @@ final class LibraryModel {
         } else {
             self.groupMode = .project
         }
+        loadCustomFolders()
         observeHost()
     }
 
@@ -103,6 +121,108 @@ final class LibraryModel {
 
     var ungroupedCount: Int {
         entries.reduce(0) { $0 + (ProjectGroupNaming.normalize($1.group) == nil ? 1 : 0) }
+    }
+
+    // MARK: Single-layer folder view
+
+    var folderSummaries: [LibraryLogic.FolderSummary] {
+        LibraryLogic.folders(in: entries, customFolders: customFolders)
+    }
+
+    var allFolderNames: [String] {
+        LibraryLogic.allFolderNames(in: entries, customFolders: customFolders)
+    }
+
+    var isSearching: Bool {
+        !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// Root view projects (ungrouped only); when searching, matches across every folder.
+    var rootProjects: [LibraryEntry] {
+        isSearching ? ProjectLibrary.filter(entries, query: query) : LibraryLogic.ungrouped(entries)
+    }
+
+    var activeFolderEntries: [LibraryEntry] {
+        guard let name = activeFolder else { return [] }
+        return LibraryLogic.entries(entries, inFolder: name)
+    }
+
+    private struct FolderIndexFile: Codable { var folders: [String] }
+
+    private func loadCustomFolders() {
+        guard let url = folderIndexURL, let data = try? Data(contentsOf: url),
+              let decoded = try? JSONDecoder().decode(FolderIndexFile.self, from: data) else { return }
+        var seen = Set<String>()
+        var out: [String] = []
+        for raw in decoded.folders {
+            guard let g = ProjectGroupNaming.normalize(raw), seen.insert(g.lowercased()).inserted else { continue }
+            out.append(g)
+        }
+        customFolders = out
+    }
+
+    private func saveCustomFolders() {
+        customFolders = Array(Set(customFolders)).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        guard let folderIndexURL else { return }
+        do {
+            try FileManager.default.createDirectory(at: folderIndexURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let data = try JSONEncoder().encode(FolderIndexFile(folders: customFolders))
+            try data.write(to: folderIndexURL, options: .atomic)
+        } catch { onError?(error) }
+    }
+
+    @discardableResult
+    func createFolder(named raw: String) throws -> String {
+        let name = try ProjectGroupNaming.validate(raw)
+        if allFolderNames.contains(where: { $0.caseInsensitiveCompare(name) == .orderedSame }) {
+            throw LaochenError(.invalidValue, "文件夹「\(name)」已存在。")
+        }
+        customFolders.append(name)
+        saveCustomFolders()
+        return name
+    }
+
+    /// Renames the logical folder: every member project's `group` moves along, packages stay at the root on disk.
+    func renameFolder(from oldName: String, to rawNew: String) throws {
+        let newName = try ProjectGroupNaming.validate(rawNew)
+        guard oldName.caseInsensitiveCompare(newName) != .orderedSame else { return }
+        guard tryProjectFolderExists(oldName) else {
+            throw LaochenError(.projectNotFound, "文件夹「\(oldName)」不存在。")
+        }
+        if allFolderNames.contains(where: { $0.caseInsensitiveCompare(newName) == .orderedSame }) {
+            throw LaochenError(.invalidValue, "文件夹「\(newName)」已存在。")
+        }
+        _ = try host.renameGroup(from: oldName, to: newName, folder: folder)
+        customFolders.removeAll { $0.caseInsensitiveCompare(oldName) == .orderedSame }
+        customFolders.append(newName)
+        saveCustomFolders()
+        for i in entries.indices where ProjectGroupNaming.normalize(entries[i].group) == oldName {
+            entries[i].group = newName
+        }
+        if activeFolder == oldName { activeFolder = newName }
+        if selectedGroupFilter == oldName { selectedGroupFilter = newName }
+        refresh()
+    }
+
+    /// Dissolves the folder only: its recordings return to the ungrouped root and are never deleted.
+    func deleteFolder(_ name: String) throws {
+        _ = try host.renameGroup(from: name, to: nil, folder: folder)
+        customFolders.removeAll { $0.caseInsensitiveCompare(name) == .orderedSame }
+        saveCustomFolders()
+        for i in entries.indices where ProjectGroupNaming.normalize(entries[i].group) == name {
+            entries[i].group = nil
+        }
+        if activeFolder == name { activeFolder = nil }
+        if selectedGroupFilter == name { selectedGroupFilter = nil }
+        refresh()
+    }
+
+    private func tryProjectFolderExists(_ name: String) -> Bool {
+        allFolderNames.contains { $0.caseInsensitiveCompare(name) == .orderedSame }
+    }
+
+    func moveProject(path: String, toFolder name: String?) {
+        setGroup(path: path, group: name)
     }
 
     var visible: [LibraryEntry] {

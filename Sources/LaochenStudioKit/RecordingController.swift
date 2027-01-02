@@ -29,6 +29,8 @@ final class RecordingController {
     private var session: RecordingSession?
     private var appliesDefaults = false
     private(set) var pendingGroup: String?
+    /// Logical folder selected in the library when 录制 was clicked; consumed by the next recording start.
+    var defaultGUIGroup: String?
 
     init(model: AppModel) { self.model = model }
 
@@ -53,6 +55,7 @@ final class RecordingController {
                                hint: "Run `laochen record stop` first.")
         }
         let validatedGroup = try Self.validatedGroup(group ?? p.group)
+        defaultGUIGroup = nil
         let cameraOnly = p.cameraOnly ?? false
         if cameraOnly && (p.display != nil || p.window != nil || p.area != nil) {
             throw LaochenError(.invalidValue, "--camera-only cannot be combined with --display, --window, or --area.",

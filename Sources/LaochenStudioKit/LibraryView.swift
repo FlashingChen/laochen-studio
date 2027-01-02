@@ -13,13 +13,11 @@ struct LibraryView: View {
     @State private var dropTargeted = false
     @State private var showOrganizePopover = false
     @State private var groupPrompt: GroupPromptState?
+    @State private var folderToDelete: String?
 
     var body: some View {
         VStack(spacing: 0) {
             header
-            if model.groupMode == .project && model.loaded && !model.entries.isEmpty {
-                groupFilterBar
-            }
             content
         }
         .background(Palette.chrome)
@@ -27,6 +25,19 @@ struct LibraryView: View {
             GroupPromptSheet(prompt: prompt, model: model) {
                 groupPrompt = nil
             }
+        }
+        .alert("删除文件夹「\(folderToDelete ?? "")」？", isPresented: Binding(
+            get: { folderToDelete != nil },
+            set: { if !$0 { folderToDelete = nil } }
+        )) {
+            Button("取消", role: .cancel) { folderToDelete = nil }
+            Button("仅移除文件夹", role: .destructive) {
+                if let name = folderToDelete { try? model.deleteFolder(name) }
+                folderToDelete = nil
+            }
+        } message: {
+            let count = model.folderSummaries.first { $0.name == folderToDelete }?.count ?? 0
+            Text("仅移除文件夹分类，里面的 \(count) 个录像会保留并放回根目录，不会删除任何视频文件。磁盘上的文件位置保持不变。")
         }
         .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
             Self.loadURLs(providers) { model.drop($0) }
@@ -42,45 +53,76 @@ struct LibraryView: View {
         }
     }
 
+    private func startRecording() {
+        // Starting 录制 inside a folder puts the finished recording straight into that logical folder.
+        model.host.recording.defaultGUIGroup = model.activeFolder
+        onRecord()
+    }
+
     // MARK: Header
 
     private var header: some View {
         HStack(spacing: 8) {
             Color.clear.frame(width: 76)   // traffic lights
-            Text("项目").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.ink)
-            if model.loaded {
-                Text("\(model.entries.count)").font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.faint).monospacedDigit()
-            }
-            CapsuleSegmented(
-                items: [
-                    SegItem(id: LibraryLogic.GroupMode.project, title: "按项目", symbol: nil, accessibility: "按项目归类"),
-                    SegItem(id: LibraryLogic.GroupMode.date, title: "按时间", symbol: nil, accessibility: "按时间排序"),
-                ],
-                selection: model.groupMode,
-                height: 24
-            ) { mode in
-                withAnimation(Motion.snap) {
-                    model.groupMode = mode
+            if let name = model.activeFolder {
+                Button { model.activeFolder = nil } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "chevron.left").font(.system(size: 11, weight: .semibold))
+                        Text("全部项目").font(.system(size: 12.5, weight: .medium))
+                    }
+                    .foregroundStyle(Palette.ink)
+                    .padding(.horizontal, 10).frame(height: 28)
+                    .background(Capsule().fill(Palette.control))
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(PressScale(scale: 0.97))
+                .fixedSize()
+                .accessibilityLabel("返回全部项目")
+                Text("/").font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.faint)
+                Text(name).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.ink)
+                    .lineLimit(1).truncationMode(.middle).frame(maxWidth: 180, alignment: .leading)
+                Text("\(model.activeFolderEntries.count) 个项目")
+                    .font(.system(size: 11.5, weight: .medium)).foregroundStyle(Palette.faint).fixedSize()
+            } else {
+                Text("项目").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.ink).fixedSize()
+                if model.loaded {
+                    Text("\(model.entries.count)").font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.faint)
+                        .monospacedDigit().fixedSize()
+                }
+                if model.isSearching {
+                    Text("跨文件夹搜索").font(.system(size: 11.5, weight: .medium)).foregroundStyle(Palette.muted).fixedSize()
                 }
             }
-            .frame(width: 128)
-            .padding(.leading, 4)
 
-            Spacer(minLength: 10)
-            SearchField(text: $model.query)
+            Spacer(minLength: 8)
+            SearchField(text: $model.query).frame(maxWidth: 200)
+            Button { groupPrompt = .newFolder } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "folder.badge.plus").font(.system(size: 12, weight: .medium))
+                    Text("新建文件夹").font(.system(size: 12.5, weight: .medium))
+                }
+                .foregroundStyle(Palette.ink).fixedSize()
+                .padding(.horizontal, 10).frame(height: 28)
+                .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).fill(Palette.control))
+                .contentShape(RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
+            }
+            .buttonStyle(PressScale(scale: 0.97))
+            .fixedSize()
+            .accessibilityLabel("新建文件夹")
             aiOrganizeButton
             folderMenu
             PillButton(title: "打开…", symbol: nil) { onOpenPanel() }
-            Button(action: onRecord) {
+            Button(action: startRecording) {
                 HStack(spacing: 6) {
                     Circle().fill(Color.white).frame(width: 8, height: 8)
                     Text("录制").font(.system(size: 12.5, weight: .semibold))
                 }
-                .foregroundStyle(.white)
+                .foregroundStyle(.white).fixedSize()
                 .padding(.horizontal, 14).frame(height: 28)
                 .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).fill(Palette.primary))
             }
             .buttonStyle(PressScale(scale: 0.97))
+            .fixedSize()
             .accessibilityLabel("录制")
         }
         .padding(.leading, 8).padding(.trailing, 14)
@@ -99,6 +141,7 @@ struct LibraryView: View {
                 Text("AI 整理").font(.system(size: 12.5, weight: .medium))
             }
             .foregroundStyle(showOrganizePopover ? Palette.accent : Palette.ink)
+            .fixedSize()
             .padding(.horizontal, 11).frame(height: 28)
             .background(
                 RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
@@ -107,6 +150,7 @@ struct LibraryView: View {
             .contentShape(RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
         }
         .buttonStyle(PressScale(scale: 0.97))
+        .fixedSize()
         .accessibilityLabel("AI 整理")
         .popover(isPresented: $showOrganizePopover, arrowEdge: .bottom) {
             LibraryOrganizePopover(model: model)
@@ -138,167 +182,130 @@ struct LibraryView: View {
         .accessibilityLabel("项目文件夹")
     }
 
-    // MARK: Filter Bar
-
-    private var groupFilterBar: some View {
-        let groups = model.groups
-        let ungrouped = model.ungroupedCount
-        return ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                filterCapsule(title: "全部", count: model.entries.count, selected: model.selectedGroupFilter == nil) {
-                    model.selectedGroupFilter = nil
-                }
-                ForEach(groups) { g in
-                    filterCapsule(title: g.name, count: g.count, selected: model.selectedGroupFilter == g.name) {
-                        model.selectedGroupFilter = (model.selectedGroupFilter == g.name) ? nil : g.name
-                    }
-                }
-                if ungrouped > 0 {
-                    filterCapsule(title: LibraryLogic.ungroupedTitle, count: ungrouped, selected: model.selectedGroupFilter == "") {
-                        model.selectedGroupFilter = (model.selectedGroupFilter == "") ? nil : ""
-                    }
-                }
-            }
-            .padding(.horizontal, 28)
-            .padding(.vertical, 9)
-        }
-        .background(Palette.chrome)
-        .hairline(.bottom)
-    }
-
-    private func filterCapsule(title: String, count: Int, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button {
-            withAnimation(Motion.snap) { action() }
-        } label: {
-            HStack(spacing: 5) {
-                Text(title)
-                    .font(.system(size: 12, weight: selected ? .semibold : .medium))
-                    .foregroundStyle(selected ? Palette.accent : Palette.ink)
-                    .lineLimit(1)
-                Text("\(count)")
-                    .font(.system(size: 11, weight: .medium))
-                    .monospacedDigit()
-                    .foregroundStyle(selected ? Palette.accent.opacity(0.85) : Palette.muted)
-            }
-            .padding(.horizontal, 11)
-            .frame(height: 26)
-            .background(Capsule().fill(selected ? Palette.accent.opacity(0.14) : Palette.control))
-            .overlay(Capsule().strokeBorder(selected ? Palette.accent.opacity(0.35) : .clear, lineWidth: 1))
-            .contentShape(Capsule())
-        }
-        .buttonStyle(PressScale(scale: 0.97))
-        .accessibilityLabel("\(title) \(count)")
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-
     // MARK: Grid
+
 
     @ViewBuilder private var content: some View {
         let now = Date()
-        let sections = model.sections(now: now)
         if !model.loaded {
             Color.clear
-        } else if model.entries.isEmpty {
-            emptyState
-        } else if sections.isEmpty {
-            VStack { Text("无匹配结果").font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.muted) }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else {
-            GeometryReader { g in
-            let columns = LibraryLogic.columns(width: g.size.width - 56, minimum: 240, spacing: 18)
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 26, pinnedViews: []) {
-                    ForEach(sections) { section in
+        } else if model.isSearching {
+            if model.rootProjects.isEmpty {
+                noResultsView(text: "无匹配结果")
+            } else {
+                GeometryReader { g in
+                    let columns = LibraryLogic.columns(width: g.size.width - 56, minimum: 240, spacing: 18)
+                    ScrollView {
                         VStack(alignment: .leading, spacing: 12) {
-                            sectionHeader(section)
+                            HStack(spacing: 6) {
+                                Text("搜索结果").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Palette.muted)
+                                Text("\(model.rootProjects.count)").font(.system(size: 11.5, weight: .medium)).foregroundStyle(Palette.faint)
+                            }
                             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 18, alignment: .top), count: columns),
                                       alignment: .leading, spacing: 20) {
-                                ForEach(section.entries) { e in
-                                    ProjectCard(
-                                        entry: e,
-                                        model: model,
-                                        now: now,
-                                        onNewGroup: { groupPrompt = .create(path: e.path, projectName: e.name) }
-                                    )
+                                ForEach(model.rootProjects) { e in
+                                    ProjectCard(entry: e, model: model, now: now,
+                                                onNewGroup: { groupPrompt = .create(path: e.path, projectName: e.name) })
                                 }
                             }
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 28).padding(.top, 20).padding(.bottom, 40)
                     }
+                    .background(Palette.chrome)
+                    .onTapGesture { model.selection = nil; model.renaming = nil }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 28).padding(.top, 20).padding(.bottom, 40)
             }
-            .background(Palette.chrome)
-            // A click on empty space drops the selection.
-            .onTapGesture { model.selection = nil; model.renaming = nil }
+        } else if let folderName = model.activeFolder {
+            let items = model.activeFolderEntries
+            if items.isEmpty {
+                VStack(spacing: 10) {
+                    Image(systemName: "folder").font(.system(size: 32, weight: .light)).foregroundStyle(Palette.faint)
+                    Text("「\(folderName)」里还没有项目").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.ink)
+                    Text("把根目录或其他项目拖进来，或右键项目选择「移动到文件夹」")
+                        .font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.muted)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                GeometryReader { g in
+                    let columns = LibraryLogic.columns(width: g.size.width - 56, minimum: 240, spacing: 18)
+                    ScrollView {
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 18, alignment: .top), count: columns),
+                                  alignment: .leading, spacing: 20) {
+                            ForEach(items) { e in
+                                ProjectCard(entry: e, model: model, now: now,
+                                            onNewGroup: { groupPrompt = .create(path: e.path, projectName: e.name) })
+                            }
+                        }
+                        .padding(.horizontal, 28).padding(.top, 20).padding(.bottom, 40)
+                    }
+                    .background(Palette.chrome)
+                    .onTapGesture { model.selection = nil; model.renaming = nil }
+                }
+            }
+        } else if model.entries.isEmpty && model.folderSummaries.isEmpty {
+            emptyState
+        } else {
+            GeometryReader { g in
+                let folderCols = LibraryLogic.columns(width: g.size.width - 56, minimum: 200, spacing: 16)
+                let cardCols = LibraryLogic.columns(width: g.size.width - 56, minimum: 240, spacing: 18)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 26) {
+                        if !model.folderSummaries.isEmpty {
+                            VStack(alignment: .leading, spacing: 12) {
+                                sectionLabel("文件夹", count: model.folderSummaries.count)
+                                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 16, alignment: .top), count: folderCols),
+                                          alignment: .leading, spacing: 16) {
+                                    ForEach(model.folderSummaries) { folder in
+                                        FolderCard(
+                                            folder: folder,
+                                            model: model,
+                                            onRename: { groupPrompt = .rename(oldName: folder.name) },
+                                            onDelete: { folderToDelete = folder.name }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        if !model.rootProjects.isEmpty {
+                            VStack(alignment: .leading, spacing: 12) {
+                                sectionLabel("未归类项目", count: model.rootProjects.count)
+                                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 18, alignment: .top), count: cardCols),
+                                          alignment: .leading, spacing: 20) {
+                                    ForEach(model.rootProjects) { e in
+                                        ProjectCard(entry: e, model: model, now: now,
+                                                    onNewGroup: { groupPrompt = .create(path: e.path, projectName: e.name) })
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 28).padding(.top, 20).padding(.bottom, 40)
+                }
+                .background(Palette.chrome)
+                .onTapGesture { model.selection = nil; model.renaming = nil }
             }
         }
     }
 
-    private func sectionHeader(_ section: LibraryLogic.Section) -> some View {
+    private func sectionLabel(_ title: String, count: Int) -> some View {
         HStack(spacing: 6) {
-            let displayTitle = model.groupMode == .date ? Self.localizedSectionTitle(section.title) : section.title
-            Text(displayTitle)
-                .font(.system(size: 12.5, weight: .semibold))
-                .foregroundStyle(Palette.muted)
-            Text("\(section.entries.count)")
-                .font(.system(size: 11.5, weight: .medium))
-                .monospacedDigit()
-                .foregroundStyle(Palette.faint)
-
-            if model.groupMode == .project, let groupName = section.groupName {
-                Menu {
-                    Button("重命名归类…") {
-                        groupPrompt = .rename(oldName: groupName)
-                    }
-                    Divider()
-                    Button("解散归类", role: .destructive) {
-                        model.renameGroup(from: groupName, to: nil)
-                    }
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(Palette.muted)
-                        .frame(width: 24, height: 22)
-                        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Palette.control.opacity(0.75)))
-                        .contentShape(Rectangle())
-                }
-                .menuStyle(.button)
-                .buttonStyle(.plain)
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .accessibilityLabel("管理归类 \(groupName)")
-            }
+            Text(title).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Palette.muted)
+            Text("\(count)").font(.system(size: 11.5, weight: .medium)).monospacedDigit().foregroundStyle(Palette.faint)
             Spacer(minLength: 0)
         }
     }
 
-    private static func localizedSectionTitle(_ title: String) -> String {
-        switch title {
-        case "Today": return "今天"
-        case "Yesterday": return "昨天"
-        case "This Week": return "本周"
-        case "This Month": return "本月"
-        default:
-            let inFmt = DateFormatter()
-            inFmt.locale = Locale(identifier: "en_US_POSIX")
-            inFmt.dateFormat = "MMMM yyyy"
-            if let date = inFmt.date(from: title) {
-                let outFmt = DateFormatter()
-                outFmt.locale = Locale(identifier: "zh_CN")
-                outFmt.dateFormat = "yyyy年M月"
-                return outFmt.string(from: date)
-            }
-            return title
-        }
+    private func noResultsView(text: String) -> some View {
+        VStack { Text(text).font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.muted) }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var emptyState: some View {
         VStack(spacing: 16) {
             Image(systemName: "rectangle.stack").font(.system(size: 30, weight: .light)).foregroundStyle(Palette.faint)
             HStack(spacing: 10) {
-                Button(action: onRecord) {
+                Button(action: startRecording) {
                     Label("录制", systemImage: "record.circle").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
                         .padding(.horizontal, 18).frame(height: 34)
                         .background(RoundedRectangle(cornerRadius: Radius.control + 1, style: .continuous).fill(Palette.primary))
@@ -328,11 +335,13 @@ struct LibraryView: View {
 private enum GroupPromptState: Identifiable {
     case create(path: String, projectName: String)
     case rename(oldName: String)
+    case newFolder
 
     var id: String {
         switch self {
         case .create(let path, _): return "create:\(path)"
         case .rename(let old): return "rename:\(old)"
+        case .newFolder: return "newFolder"
         }
     }
 }
@@ -347,22 +356,31 @@ private struct GroupPromptSheet: View {
 
     private var title: String {
         switch prompt {
-        case .create: "新建项目归类"
-        case .rename: "重命名归类"
+        case .create: "新建文件夹并移入"
+        case .rename: "重命名文件夹"
+        case .newFolder: "新建文件夹"
         }
     }
 
     private var subtitle: String {
         switch prompt {
-        case .create(_, let projectName): "为「\(projectName)」指定所属项目"
-        case .rename(let oldName): "将「\(oldName)」下的所有项目移动到新名称"
+        case .create(_, let projectName): "为「\(projectName)」新建一个文件夹并放入其中"
+        case .rename(let oldName): "将「\(oldName)」下的所有项目归入新名称，文件仍保存在原目录"
+        case .newFolder: "仅用于项目库视图整理，不会在磁盘上新建文件夹"
         }
     }
 
     private var confirmTitle: String {
         switch prompt {
-        case .create: "归类"
+        case .create: "移入"
         case .rename: "保存"
+        case .newFolder: "创建"
+        }
+    }
+
+    private var placeholder: String {
+        switch prompt {
+        case .create, .rename, .newFolder: "输入文件夹名称"
         }
     }
 
@@ -373,7 +391,7 @@ private struct GroupPromptSheet: View {
                 Text(subtitle).font(.system(size: 12)).foregroundStyle(Palette.muted).lineLimit(2)
             }
 
-            TextField("输入项目归类名称", text: $text)
+            TextField(placeholder, text: $text)
                 .textFieldStyle(.plain)
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(Palette.ink)
@@ -410,12 +428,16 @@ private struct GroupPromptSheet: View {
 
     private func submit() {
         do {
-            let valid = try ProjectGroupNaming.validate(text)
             switch prompt {
             case .create(let path, _):
-                model.setGroup(path: path, group: valid)
+                let trimmed = try ProjectGroupNaming.validate(text)
+                let existing = model.allFolderNames.first { $0.caseInsensitiveCompare(trimmed) == .orderedSame }
+                let name = try existing ?? model.createFolder(named: trimmed)
+                model.moveProject(path: path, toFolder: name)
             case .rename(let oldName):
-                model.renameGroup(from: oldName, to: valid)
+                try model.renameFolder(from: oldName, to: text)
+            case .newFolder:
+                _ = try model.createFolder(named: text)
             }
             onDismiss()
         } catch let e as LaochenError {
@@ -423,6 +445,110 @@ private struct GroupPromptSheet: View {
         } catch {
             self.error = error.localizedDescription
         }
+    }
+}
+
+// MARK: - Folder Card
+
+private struct FolderCard: View {
+    var folder: LibraryLogic.FolderSummary
+    var model: LibraryModel
+    var onRename: () -> Void
+    var onDelete: () -> Void
+    @State private var hover = false
+    @State private var dropTargeted = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ZStack {
+                RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+                    .fill(Color.white)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+                            .fill(dropTargeted ? Palette.accent.opacity(0.12) : (hover ? Palette.accent.opacity(0.04) : Color.clear))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+                            .strokeBorder(dropTargeted ? Palette.accent : Palette.hairline.opacity(hover ? 2 : 1),
+                                          lineWidth: dropTargeted ? 2 : 1)
+                    )
+                HStack(spacing: 12) {
+                    folderIcon
+                    Spacer(minLength: 0)
+                    if !previewThumbnails.isEmpty {
+                        HStack(spacing: -18) {
+                            ForEach(Array(previewThumbnails.enumerated()), id: \.offset) { _, img in
+                                Image(decorative: img, scale: 2)
+                                    .resizable().aspectRatio(contentMode: .fill)
+                                    .frame(width: 44, height: 28)
+                                    .clipShape(RoundedRectangle(cornerRadius: 4))
+                                    .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Color.white, lineWidth: 1.5))
+                            }
+                        }
+                        .opacity(0.9)
+                    }
+                    Menu {
+                        folderMenuItems
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(Palette.muted)
+                            .frame(width: 24, height: 24)
+                            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Palette.control.opacity(0.85)))
+                            .contentShape(Rectangle())
+                    }
+                    .menuStyle(.button)
+                    .buttonStyle(.plain)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .accessibilityLabel("管理文件夹 \(folder.name)")
+                }
+                .padding(.horizontal, 14)
+            }
+            .frame(height: 88)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(folder.name).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Palette.ink)
+                    .lineLimit(1).truncationMode(.middle)
+                Text(dropTargeted ? "松开以移入此文件夹" : "\(folder.count) 个项目")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(dropTargeted ? Palette.accent : Palette.muted)
+            }
+            .padding(.horizontal, 2)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { model.activeFolder = folder.name }
+        .onHover { hover = $0 }
+        .contextMenu { folderMenuItems }
+        .dropDestination(for: String.self) { items, _ in
+            guard let path = items.first else { return false }
+            model.moveProject(path: path, toFolder: folder.name)
+            return true
+        } isTargeted: { targeted in
+            withAnimation(Motion.fade) { dropTargeted = targeted }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel("文件夹 \(folder.name)，\(folder.count) 个项目")
+        .accessibilityAction { model.activeFolder = folder.name }
+    }
+
+    private var previewThumbnails: [CGImage] {
+        folder.entries.compactMap { model.thumbnails[$0.path] }.prefix(2).map { $0 }
+    }
+
+    private var folderIcon: some View {
+        Image(systemName: "folder.fill")
+            .font(.system(size: 38, weight: .regular))
+            .foregroundStyle(LinearGradient(colors: [Color(red: 0.35, green: 0.72, blue: 1.0), Color(red: 0.13, green: 0.52, blue: 0.96)],
+                                            startPoint: .top, endPoint: .bottom))
+            .shadow(color: Color.blue.opacity(0.18), radius: 4, y: 2)
+    }
+
+    @ViewBuilder private var folderMenuItems: some View {
+        Button("打开文件夹") { model.activeFolder = folder.name }
+        Divider()
+        Button("重命名文件夹…") { onRename() }
+        Button("删除文件夹…") { onDelete() }
     }
 }
 
@@ -634,6 +760,7 @@ private struct ProjectCard: View {
         .contentShape(Rectangle())
         .onTapGesture(count: 2) { model.open(entry.path) }
         .simultaneousGesture(TapGesture().onEnded { if model.renaming != entry.path { model.selection = entry.path } })
+        .draggable(entry.path)
         .onHover { hover = $0 }
         .contextMenu { menu }
         .accessibilityElement(children: .combine)
@@ -643,7 +770,7 @@ private struct ProjectCard: View {
 
     private var meta: String {
         var parts = [Self.localizedDateLabel(entry.modifiedAt, now: now)]
-        if model.groupMode == .date, let g = entry.group {
+        if (model.groupMode == .date || model.isSearching), let g = entry.group {
             parts.append(g)
         }
         switch entry.state {
@@ -720,23 +847,23 @@ private struct ProjectCard: View {
     @ViewBuilder private var menu: some View {
         Button("打开") { model.open(entry.path) }.disabled(!openable)
         Divider()
-        Menu("归类到项目") {
-            ForEach(model.groups) { g in
+        Menu("移动到文件夹") {
+            ForEach(model.allFolderNames, id: \.self) { name in
                 Button {
-                    model.setGroup(path: entry.path, group: g.name)
+                    model.moveProject(path: entry.path, toFolder: name)
                 } label: {
-                    if entry.group == g.name {
-                        Label(g.name, systemImage: "checkmark")
+                    if ProjectGroupNaming.normalize(entry.group) == name {
+                        Label(name, systemImage: "checkmark")
                     } else {
-                        Text(g.name)
+                        Text(name)
                     }
                 }
             }
-            if !model.groups.isEmpty { Divider() }
-            Button("新建项目归类…") { onNewGroup() }
-            if entry.group != nil {
+            if !model.allFolderNames.isEmpty { Divider() }
+            Button("新建文件夹并移入…") { onNewGroup() }
+            if ProjectGroupNaming.normalize(entry.group) != nil {
                 Divider()
-                Button("移出归类") { model.setGroup(path: entry.path, group: nil) }
+                Button("移出文件夹（回到根目录）") { model.moveProject(path: entry.path, toFolder: nil) }
             }
         }
         .disabled(!openable)

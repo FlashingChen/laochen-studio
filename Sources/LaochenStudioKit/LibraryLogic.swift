@@ -109,4 +109,51 @@ enum LibraryLogic {
         if videoExtensions.contains(ext) { return .importVideo(url) }
         return .ignore
     }
+
+    // MARK: Single-layer folders (logical view only; packages stay flat on disk)
+
+    struct FolderSummary: Equatable, Identifiable {
+        var id: String { name }
+        var name: String
+        var entries: [LibraryEntry]
+        var count: Int { entries.count }
+    }
+
+    /// All logical folders: every non-empty `group` in `entries` plus persisted (possibly empty) custom folders,
+    /// deduplicated and sorted by name. Counts reflect projects currently carrying that group.
+    static func folders(in entries: [LibraryEntry], customFolders: [String]) -> [FolderSummary] {
+        var byName: [String: [LibraryEntry]] = [:]
+        for name in customFolders {
+            if let g = ProjectGroupNaming.normalize(name) { byName[g] = byName[g] ?? [] }
+        }
+        for e in ProjectLibrary.sorted(entries) {
+            if let g = ProjectGroupNaming.normalize(e.group) { byName[g, default: []].append(e) }
+        }
+        return byName.map { FolderSummary(name: $0.key, entries: $0.value) }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    static func allFolderNames(in entries: [LibraryEntry], customFolders: [String]) -> [String] {
+        folders(in: entries, customFolders: customFolders).map(\.name)
+    }
+
+    /// Projects at the library root: only those without a `group`.
+    static func ungrouped(_ entries: [LibraryEntry]) -> [LibraryEntry] {
+        ProjectLibrary.sorted(entries.filter { ProjectGroupNaming.normalize($0.group) == nil })
+    }
+
+    static func entries(_ entries: [LibraryEntry], inFolder name: String) -> [LibraryEntry] {
+        let target = ProjectGroupNaming.normalize(name)
+        return ProjectLibrary.sorted(entries.filter { ProjectGroupNaming.normalize($0.group) == target })
+    }
+}
+
+/// Testable core of deleting the open project from the editor: pauses playback first, then goes through the
+/// host's normal trash path (which closes the session, fires `onClose` and bumps `libraryRevision`).
+enum EditorDeleteFlow {
+    @MainActor
+    static func perform(host: AppModel, path: String, pausePlayback: () -> Void) throws {
+        pausePlayback()
+        _ = try host.trash(path: path)
+    }
 }

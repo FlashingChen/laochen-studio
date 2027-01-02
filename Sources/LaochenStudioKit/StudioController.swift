@@ -340,6 +340,41 @@ final class StudioController {
         showLibrary()
     }
 
+    /// Native confirmation (project name + destructive 移到废纸篓 / 取消), then trashes and returns to the library.
+    func confirmDeleteCurrentProject() {
+        guard let editor = currentEditor else { return }
+        let alert = NSAlert()
+        alert.messageText = "将「\(editor.projectName)」移到废纸篓？"
+        alert.informativeText = "整个录制工程（含屏幕录像与剪辑信息）将被移到废纸篓，可在废纸篓中恢复。"
+        let deleteButton = alert.addButton(withTitle: "移到废纸篓")
+        deleteButton.hasDestructiveAction = true
+        alert.addButton(withTitle: "取消")
+        let handle: (NSApplication.ModalResponse) -> Void = { [weak self] response in
+            guard response == .alertFirstButtonReturn, let self else { return }
+            do { _ = try self.deleteCurrentProject() } catch { self.alert(error) }
+        }
+        if let window = editorWindow {
+            alert.beginSheetModal(for: window) { response in
+                Task { @MainActor in handle(response) }
+            }
+        } else {
+            handle(alert.runModal())
+        }
+    }
+
+    /// Deletes the open project through the host's safe trash path and cleanly returns to the project library.
+    @discardableResult
+    func deleteCurrentProject() throws -> Bool {
+        guard let path = model.currentPath else { return false }
+        try EditorDeleteFlow.perform(host: model, path: path, pausePlayback: { currentEditor?.playback.pause() })
+        library.selection = nil
+        withAnimation(Motion.fade) { showingLibrary = true }
+        library.refresh()
+        showEditor()
+        updateTitle()
+        return true
+    }
+
     /// Renames a project from the editor title; the editor is rebuilt on the moved package at the same moment.
     func rename(path: String, to name: String) {
         let time = editors[path]?.playback.time

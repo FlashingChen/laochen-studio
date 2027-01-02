@@ -337,7 +337,8 @@ struct StageOverlay: View {
                 })
                 .accessibilityLabel("画面卡片")
 
-            ForEach(StageLayout.Edge.allCases, id: \.self) { edge in
+            if !layout.isCameraOnly {
+                ForEach(StageLayout.Edge.allCases, id: \.self) { edge in
                 let horizontal = edge == .left || edge == .right
                 let id = "edge\(edge)"
                 Capsule()
@@ -362,9 +363,11 @@ struct StageOverlay: View {
                             withAnimation(Motion.snap) { activeGrip = nil }
                         })
                     .accessibilityLabel("边距")
+                }
             }
 
-            Circle()
+            if !layout.isCameraOnly {
+                Circle()
                 .fill(Color.white)
                 .overlay(Circle().strokeBorder(Palette.accent, lineWidth: 1.5))
                 .frame(width: 10, height: 10)
@@ -383,7 +386,8 @@ struct StageOverlay: View {
                         model.stageEdit("样式", layout.radiusOps(to: v.location), ended: true)
                         withAnimation(Motion.snap) { activeGrip = nil }
                     })
-                .accessibilityLabel("圆角")
+                    .accessibilityLabel("圆角")
+            }
         }
     }
 }

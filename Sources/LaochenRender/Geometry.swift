@@ -246,7 +246,14 @@ public enum CardLayout {
 
     /// The unzoomed screen card: the source aspect fitted in the canvas minus padding, centered.
     /// Padding is a fraction of the canvas' SHORT side on every edge.
-    public static func cardSize(canvas: CanvasSize, padding: Double, sourceAspect: Double) -> Vec2 {
+    /// With `fillsCanvas`, the card covers the whole canvas at the source aspect (center-cropped by the canvas)
+    /// instead of fitting inside it. `padding` is ignored in that mode so no wallpaper gap can open up.
+    public static func cardSize(canvas: CanvasSize, padding: Double, sourceAspect: Double, fillsCanvas: Bool = false) -> Vec2 {
+        if fillsCanvas {
+            let w = Double(canvas.width), h = Double(canvas.height)
+            if w / h > sourceAspect { return Vec2(w, w / sourceAspect) }
+            return Vec2(h * sourceAspect, h)
+        }
         let pad = padding * Double(min(canvas.width, canvas.height))
         let aw = max(Double(canvas.width) - 2 * pad, 1), ah = max(Double(canvas.height) - 2 * pad, 1)
         if aw / ah > sourceAspect { return Vec2(ah * sourceAspect, ah) }

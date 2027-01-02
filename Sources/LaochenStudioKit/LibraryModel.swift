@@ -221,8 +221,53 @@ final class LibraryModel {
         allFolderNames.contains { $0.caseInsensitiveCompare(name) == .orderedSame }
     }
 
-    func moveProject(path: String, toFolder name: String?) {
-        setGroup(path: path, group: name)
+    @discardableResult
+    func moveProject(path: String, toFolder name: String?) -> Bool {
+        // Reuse an existing folder's exact spelling when moving case-insensitively.
+        let target: String?
+        if let normalized = ProjectGroupNaming.normalize(name) {
+            target = allFolderNames.first { $0.caseInsensitiveCompare(normalized) == .orderedSame } ?? normalized
+        } else {
+            target = nil
+        }
+        do {
+            let updated = try host.setGroup(path: path, to: target)
+            if let i = entries.firstIndex(where: { $0.path == updated.path }) {
+                entries[i] = updated
+            }
+            return true
+        } catch {
+            onError?(error)
+            return false
+        }
+    }
+
+    /// Shared by the library's "新建文件夹并移入" and the editor toolbar's native folder menu.
+    /// Creates the logical folder only when needed, then moves through `ProjectLibraryHost` so open
+    /// sessions and `project.json` stay in sync without moving packages on disk.
+    @discardableResult
+    func createFolderAndMove(path: String, named rawName: String) throws -> String {
+        let trimmed = try ProjectGroupNaming.validate(rawName)
+        let folderName: String
+        if let existing = allFolderNames.first(where: { $0.caseInsensitiveCompare(trimmed) == .orderedSame }) {
+            folderName = existing
+        } else {
+            folderName = try createFolder(named: trimmed)
+        }
+        let updated = try host.setGroup(path: path, to: folderName)
+        if let i = entries.firstIndex(where: { $0.path == updated.path }) {
+            entries[i] = updated
+        } else {
+            entries.append(updated)
+        }
+        return folderName
+    }
+
+    /// Executes a dropped project payload onto a folder (`nil` = ungrouped root).
+    @discardableResult
+    func handleProjectDrop(_ payloads: [String], toFolder name: String?) -> Bool {
+        guard let path = payloads.lazy.compactMap(ProjectDragPayload.parse).first else { return false }
+        return moveProject(path: path, toFolder: name)
     }
 
     var visible: [LibraryEntry] {

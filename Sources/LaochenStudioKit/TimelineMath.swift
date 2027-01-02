@@ -35,6 +35,8 @@ enum TimelineMetrics {
     /// Half the height of the tallest waveform bar in the clip's wave strip.
     static let waveHalf = 10.0
     static let edgeGrab = 7.0
+    /// Minimum source duration left when trimming a clip edge in the GUI.
+    static let minClipTrimDuration = 0.1
     static let minZoomDuration = 0.3
     static let minTiltDuration = 0.3
     static let minMaskDuration = 0.2
@@ -87,6 +89,7 @@ struct TimelineViewport: Equatable {
 }
 
 enum ZoomEdge: Equatable { case start, end }
+typealias ResizeEdge = ZoomEdge
 
 enum TimelineHit: Equatable {
     case zoomEdge(String, ZoomEdge)
@@ -109,6 +112,7 @@ enum TimelineHit: Equatable {
     case idleBadge(Int)
     /// The speed label on a sped-up clip: a click puts it back to normal speed.
     case speedBadge(String)
+    case clipEdge(id: String, edge: ResizeEdge)
     case clip(String)
     case empty
 }
@@ -379,6 +383,18 @@ struct TimelineScene: Equatable {
                 if let r = Self.badgeRect(x0: v.x(c.start), x1: v.x(c.end), width: Self.speedBadgeWidth), r.contains(point) {
                     return .speedBadge(c.id)
                 }
+            }
+            // Keep handles inside their own block: adjacent clips sharing a cut never steal each other's edge.
+            for c in clips {
+                let a = v.x(c.start), b = v.x(c.end)
+                guard px >= a, px <= b else { continue }
+                let grab = min(TimelineMetrics.edgeGrab, (b - a) * 0.25)
+                let nearStart = px <= a + grab, nearEnd = px >= b - grab
+                if nearStart && nearEnd {
+                    return .clipEdge(id: c.id, edge: abs(px - a) <= abs(px - b) ? .start : .end)
+                }
+                if nearStart { return .clipEdge(id: c.id, edge: .start) }
+                if nearEnd { return .clipEdge(id: c.id, edge: .end) }
             }
             let t = v.time(forX: px)
             if let c = clips.first(where: { t >= $0.start && t < $0.end }) ?? (t == duration ? clips.last : nil) { return .clip(c.id) }
@@ -748,6 +764,40 @@ struct TimelineScene: Equatable {
         let start = max(t, clip.start)
         let newDuration = max(0, duration - (clip.end - start))
         return ([.deleteRange(DeleteRangeOp(start: start, end: clip.end, source: false, ripple: true))], min(start, newDuration))
+    }
+
+    /// Trims one clip's source edge by a pointer delta in timeline seconds. Kept in source space so deleted
+    /// intervals between adjacent clips can be pulled back without re-playing a neighbour's footage.
+    static func clipResizeOps(
+        project p: Project,
+        clipId: String,
+        edge: ResizeEdge,
+        deltaTimeline: Double
+    ) -> [EditOp]? {
+        guard deltaTimeline.isFinite,
+              let idx = p.timeline.clips.firstIndex(where: { $0.id == clipId }) else { return nil }
+        let clips = p.timeline.clips
+        let clip = clips[idx]
+        let minLength = TimelineMetrics.minClipTrimDuration
+        let deltaSource = deltaTimeline * clip.speed
+        let sourceDuration = p.sources.screen.duration
+        switch edge {
+        case .start:
+            let prev = idx > 0 ? clips[idx - 1] : nil
+            let lower = prev.map { $0.sourceEnd <= clip.sourceStart ? max(0, $0.sourceEnd) : 0 } ?? 0
+            let upper = clip.sourceEnd - minLength
+            guard upper >= lower - 1e-9 else { return nil }
+            let newStart = min(max(clip.sourceStart + deltaSource, lower), max(lower, upper))
+            return [.trim(TrimOp(clip: clipId, start: newStart))]
+        case .end:
+            let next = idx + 1 < clips.count ? clips[idx + 1] : nil
+            let upper = next.map { $0.sourceStart >= clip.sourceEnd ? min(sourceDuration, $0.sourceStart) : sourceDuration }
+                ?? sourceDuration
+            let lower = clip.sourceStart + minLength
+            guard upper >= lower - 1e-9 else { return nil }
+            let newEnd = max(min(clip.sourceEnd + deltaSource, upper), lower)
+            return [.trim(TrimOp(clip: clipId, end: newEnd))]
+        }
     }
 }
 

@@ -8,6 +8,8 @@ struct TimelineActions {
     var resizeChanged: (String, ZoomEdge, Double) -> Void = { _, _, _ in }
     var resizeEnded: (String, ZoomEdge, Double) -> Void = { _, _, _ in }
     var selectClip: (String?) -> Void = { _ in }
+    var clipResizeChanged: (String, ResizeEdge, Double) -> Void = { _, _, _ in }
+    var clipResizeEnded: (String, ResizeEdge, Double) -> Void = { _, _, _ in }
     var selectRange: (ClosedRange<Double>?) -> Void = { _ in }
     var selectTilt: (String?) -> Void = { _ in }
     var tiltResizeChanged: (String, ZoomEdge, Double) -> Void = { _, _, _ in }
@@ -124,6 +126,7 @@ final class TimelineCanvasView: NSView {
         case idle
         case scrub
         case resize(String, ZoomEdge)
+        case clipResize(String, ResizeEdge, Double)
         /// Pressed on a clip or empty space; becomes `scrub` past the drag slop, else it was a click (seek/select).
         case pendingScrub(startTime: Double, startX: Double)
         /// Pressed on a zoom body; becomes `move` past the drag slop, else it was a click (select).
@@ -171,6 +174,11 @@ final class TimelineCanvasView: NSView {
     private var snapGuide: Double? { didSet { if snapGuide != oldValue { positionGuide() } } }
     /// The segment under the pointer: a little stronger, with its grips showing.
     private var hoverSegment: String? { didSet { if hoverSegment != oldValue { setNeedsDisplay(lanesRect) } } }
+    private var hoverClipId: String? {
+        didSet { if hoverClipId != oldValue { setNeedsDisplay(CGRect(x: 0, y: CGFloat(TimelineMetrics.clipY) - 2, width: bounds.width, height: CGFloat(TimelineMetrics.clipH) + 4)) } }
+    }
+    private var lastClipResizeTime = 0.0
+    private var clipResizeMoved = false
     /// The zoom lane down to the last visible auxiliary lane: what hover feedback redraws (not the filmstrip or the waveforms).
     private var lanesRect: CGRect {
         let bottom = scene.height - 4
@@ -639,6 +647,11 @@ final class TimelineCanvasView: NSView {
             ctx.setStrokeColor((selected ? Self.accent : Self.ink.withAlphaComponent(0.06)).cgColor)
             ctx.setLineWidth(selected ? 2 : 1)
             ctx.strokePath()
+            let resizing: Bool
+            if case .clipResize(let activeId, _, _) = mode { resizing = activeId == c.id } else { resizing = false }
+            if selected || hoverClipId == c.id || resizing {
+                drawClipHandles(ctx, rect)
+            }
             if c.isSpedUp, let pill = TimelineScene.badgeRect(x0: Double(x0), x1: Double(x1), width: TimelineScene.speedBadgeWidth) {
                 let label = c.speed == c.speed.rounded() ? "\(Int(c.speed))×" : String(format: "%.1f×", c.speed)
                 drawBadge(label, symbol: nil, in: pill, hot: hoverBadge == .speedBadge(c.id), ctx: ctx)
@@ -751,6 +764,18 @@ final class TimelineCanvasView: NSView {
         for hx in marks {
             ctx.addPath(roundedPath(CGRect(x: hx, y: rect.midY - 5, width: 2, height: 10)))
             ctx.fillPath()
+        }
+    }
+
+    private func drawClipHandles(_ ctx: CGContext, _ rect: CGRect) {
+        guard rect.width >= 18 else { return }
+        for x in [rect.minX + 4, rect.maxX - 9] {
+            let pill = CGRect(x: x, y: rect.midY - 10, width: 5, height: 20)
+            ctx.setFillColor(Self.accent.cgColor)
+            ctx.addPath(roundedPath(pill, radius: 2.5))
+            ctx.fillPath()
+            ctx.setFillColor(NSColor.white.withAlphaComponent(0.85).cgColor)
+            ctx.fill(CGRect(x: x + 2, y: pill.minY + 5, width: 1, height: 10))
         }
     }
 
@@ -1048,13 +1073,14 @@ final class TimelineCanvasView: NSView {
         hoverDot = nil
         hoverSegment = nil
         hoverBadge = nil
+        hoverClipId = nil
     }
 
     override func mouseMoved(with event: NSEvent) {
         let p = convert(event.locationInWindow, from: nil)
         let hit = scene.duration > 0 && p.y >= 34 ? scene.hit(at: p, viewport: viewport) : .empty
         switch hit {
-        case .zoomEdge, .tiltEdge, .maskEdge, .cameraEdge: NSCursor.resizeLeftRight.set()
+        case .zoomEdge, .tiltEdge, .maskEdge, .cameraEdge, .clipEdge: NSCursor.resizeLeftRight.set()
         case .zoomBody, .tiltBody, .maskBody, .cameraBody: NSCursor.openHand.set()
         case .speedBadge: NSCursor.pointingHand.set()
         default: NSCursor.arrow.set()
@@ -1068,8 +1094,9 @@ final class TimelineCanvasView: NSView {
             hoverSegment = id
         default: hoverSegment = nil
         }
+        if case .clipEdge(let id, _) = hit { hoverClipId = id } else { hoverClipId = nil }
         // Skimming: while paused the stage follows the pointer, so the timeline is a scrubbable contact sheet.
-        skimTime = !isPlaying && scene.duration > 0 && p.x >= CGFloat(TimelineMetrics.gutter) ? timeAt(p) : nil
+        skimTime = mode == .idle && !isPlaying && scene.duration > 0 && p.x >= CGFloat(TimelineMetrics.gutter) ? timeAt(p) : nil
         // Free lane space shows a dot (snapped, like the drag that would start there), not a segment to click.
         switch hit {
         case .zoomLane:
@@ -1227,6 +1254,12 @@ final class TimelineCanvasView: NSView {
             hoverBadge = nil
             actions.normalSpeed(id)
             mode = .idle
+        case .clipEdge(let id, let edge):
+            actions.selectClip(id)
+            let t = timeAt(p)
+            mode = .clipResize(id, edge, t)
+            lastClipResizeTime = t
+            clipResizeMoved = false
         case .clip, .empty, .idleBadge:
             mode = .pendingScrub(startTime: timeAt(p), startX: Double(p.x))
         }
@@ -1240,6 +1273,11 @@ final class TimelineCanvasView: NSView {
         case .resize(let id, let edge):
             lastResizeTime = snapped(timeAt(p), zoom: id)
             actions.resizeChanged(id, edge, lastResizeTime)
+        case .clipResize(let id, let edge, let startTime):
+            clipResizeMoved = true
+            lastClipResizeTime = timeAt(p)
+            NSCursor.resizeLeftRight.set()
+            actions.clipResizeChanged(id, edge, lastClipResizeTime - startTime)
         case .pendingScrub(_, let startX):
             if abs(Double(p.x) - startX) > TimelineMetrics.dragSlop {
                 mode = .scrub
@@ -1389,6 +1427,10 @@ final class TimelineCanvasView: NSView {
             ghostCamera = nil
             hoverDot = nil
             if let slot { actions.addCamera(slot) }
+        case .clipResize(let id, let edge, let startTime):
+            if clipResizeMoved { actions.clipResizeEnded(id, edge, lastClipResizeTime - startTime) }
+            clipResizeMoved = false
+            needsDisplay = true
         case .pendingScrub(let t, _):
             // A plain click: seek there and select the clip under it.
             actions.seek(t)
@@ -1501,6 +1543,8 @@ struct TimelineRepresentable: NSViewRepresentable {
             resizeChanged: { m.timelineResizeChanged(id: $0, edge: $1, to: $2) },
             resizeEnded: { m.timelineResizeEnded(id: $0, edge: $1, to: $2) },
             selectClip: { id in if id == nil { m.clearSelection() } else { m.selectClip(id) } },
+            clipResizeChanged: { m.clipResizeChanged(id: $0, edge: $1, deltaTimeline: $2) },
+            clipResizeEnded: { m.clipResizeEnded(id: $0, edge: $1, deltaTimeline: $2) },
             selectRange: { m.selectRange($0) },
             selectTilt: { m.selectTilt($0) },
             tiltResizeChanged: { m.tiltResizeChanged(id: $0, edge: $1, to: $2) },

@@ -213,7 +213,10 @@ struct EditorView: View {
             ProjectTitle(name: model.projectName) { name in
                 StudioController.shared.rename(path: AppModel.key(model.session.package.url), to: name)
             }
-            .padding(.trailing, 4)
+            .padding(.trailing, 2)
+            EditorGroupMenuButton(path: AppModel.key(model.session.package.url),
+                                  currentGroup: model.session.project.group)
+            .padding(.trailing, 2)
             IconButton(symbol: "arrow.uturn.backward", label: "撤销", enabled: model.canUndo) { model.undo() }
             IconButton(symbol: "arrow.uturn.forward", label: "重做", enabled: model.canRedo) { model.redo() }
             IconButton(symbol: "clock.arrow.circlepath", label: "历史记录与检查点",

@@ -14,6 +14,7 @@ struct LibraryView: View {
     @State private var showOrganizePopover = false
     @State private var groupPrompt: GroupPromptState?
     @State private var folderToDelete: String?
+    @State private var backDropTargeted = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -72,11 +73,19 @@ struct LibraryView: View {
                     }
                     .foregroundStyle(Palette.ink)
                     .padding(.horizontal, 10).frame(height: 28)
-                    .background(Capsule().fill(Palette.control))
+                    .background(Capsule().fill(backDropTargeted ? Palette.accent.opacity(0.16) : Palette.control))
+                    .overlay {
+                        Capsule().strokeBorder(backDropTargeted ? Palette.accent : .clear, lineWidth: 1.5)
+                    }
+                    .scaleEffect(backDropTargeted ? 1.05 : 1)
                     .contentShape(Capsule())
                 }
                 .buttonStyle(PressScale(scale: 0.97))
                 .fixedSize()
+                .onDrop(of: ProjectMoveDropDelegate.typeIdentifiers,
+                        delegate: ProjectMoveDropDelegate(targetFolder: nil, model: model,
+                                                          isTargeted: $backDropTargeted))
+                .help("把项目拖到这里移出文件夹")
                 .accessibilityLabel("返回全部项目")
                 Text("/").font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.faint)
                 Text(name).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.ink)
@@ -343,6 +352,52 @@ struct LibraryView: View {
     }
 }
 
+private struct ProjectMoveDropDelegate: DropDelegate {
+    static let typeIdentifiers = [UTType.plainText.identifier, UTType.utf8PlainText.identifier]
+
+    let targetFolder: String?
+    let model: LibraryModel
+    @Binding var isTargeted: Bool
+
+    func validateDrop(info: DropInfo) -> Bool {
+        info.hasItemsConforming(to: Self.typeIdentifiers)
+    }
+
+    func dropEntered(info: DropInfo) {
+        withAnimation(Motion.spring) { isTargeted = true }
+    }
+
+    func dropExited(info: DropInfo) {
+        withAnimation(Motion.spring) { isTargeted = false }
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        DropProposal(operation: .move)
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        let providers = info.itemProviders(for: Self.typeIdentifiers)
+        guard !providers.isEmpty else { return false }
+        isTargeted = false
+        Task { @MainActor in
+            for provider in providers {
+                guard let raw = await Self.loadString(provider) else { continue }
+                if model.handleProjectDrop([raw], toFolder: targetFolder) { break }
+            }
+        }
+        return true
+    }
+
+    private static func loadString(_ provider: NSItemProvider) async -> String? {
+        await withCheckedContinuation { continuation in
+            provider.loadObject(ofClass: NSString.self) { object, _ in
+                let value = object.map { String(describing: $0) }
+                continuation.resume(returning: value)
+            }
+        }
+    }
+}
+
 // MARK: - Group Prompt Sheet
 
 private enum GroupPromptState: Identifiable {
@@ -443,10 +498,7 @@ private struct GroupPromptSheet: View {
         do {
             switch prompt {
             case .create(let path, _):
-                let trimmed = try ProjectGroupNaming.validate(text)
-                let existing = model.allFolderNames.first { $0.caseInsensitiveCompare(trimmed) == .orderedSame }
-                let name = try existing ?? model.createFolder(named: trimmed)
-                model.moveProject(path: path, toFolder: name)
+                try model.createFolderAndMove(path: path, named: text)
             case .rename(let oldName):
                 try model.renameFolder(from: oldName, to: text)
             case .newFolder:
@@ -487,13 +539,9 @@ private struct FolderCard: View {
         .onTapGesture { model.activeFolder = folder.name }
         .onHover { hovered in withAnimation(Motion.fade) { hover = hovered } }
         .contextMenu { folderMenuItems }
-        .dropDestination(for: String.self) { items, _ in
-            guard let path = items.first else { return false }
-            model.moveProject(path: path, toFolder: folder.name)
-            return true
-        } isTargeted: { targeted in
-            withAnimation(Motion.spring) { dropTargeted = targeted }
-        }
+        .onDrop(of: ProjectMoveDropDelegate.typeIdentifiers,
+                delegate: ProjectMoveDropDelegate(targetFolder: folder.name, model: model,
+                                                  isTargeted: $dropTargeted))
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
         .accessibilityLabel("文件夹 \(folder.name)，\(folder.count) 个项目")
@@ -882,9 +930,19 @@ private struct ProjectCard: View {
         .contentShape(Rectangle())
         .onTapGesture(count: 2) { model.open(entry.path) }
         .simultaneousGesture(TapGesture().onEnded { if model.renaming != entry.path { model.selection = entry.path } })
-        .draggable(entry.path)
         .onHover { hover = $0 }
         .contextMenu { menu }
+        // Legacy NSItemProvider drag + matching DropDelegate is far more reliable on macOS than mixing
+        // `.draggable` with double-tap gestures and nested Transferable destinations.
+        .onDrag {
+            NSItemProvider(item: ProjectDragPayload.encode(path: entry.path) as NSString,
+                           typeIdentifier: UTType.plainText.identifier)
+        } preview: {
+            Label("移动「\(entry.name)」", systemImage: "folder")
+                .font(.system(size: 12, weight: .medium))
+                .padding(.horizontal, 10).padding(.vertical, 7)
+                .background(Capsule().fill(.regularMaterial))
+        }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
         .accessibilityAction(named: "打开") { model.open(entry.path) }
@@ -950,6 +1008,28 @@ private struct ProjectCard: View {
                 .padding(.horizontal, 7).frame(height: 20).background(Capsule().fill(Color.white.opacity(0.92))).padding(7)
             }
         }
+        .overlay(alignment: .topTrailing) {
+            Menu { hoverMenuItems } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 26, height: 26)
+                    .background {
+                        ZStack {
+                            Circle().fill(.ultraThinMaterial)
+                            Circle().fill(Color.black.opacity(0.46))
+                        }
+                    }
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .padding(8)
+            .opacity(hover ? 1 : 0)
+            .allowsHitTesting(hover)
+            .accessibilityLabel("项目操作 \(entry.name)")
+        }
         .overlay(shape.strokeBorder(selected ? Palette.accent : Palette.hairline.opacity(hover ? 2.2 : 1), lineWidth: selected ? 2 : 1))
         .shadow(color: Color.black.opacity(hover && openable ? 0.10 : 0.04), radius: hover && openable ? 10 : 2, y: hover && openable ? 5 : 1)
         .opacity(openable || entry.state == .recording ? 1 : 0.7)
@@ -969,6 +1049,16 @@ private struct ProjectCard: View {
     @ViewBuilder private var menu: some View {
         Button("打开") { model.open(entry.path) }.disabled(!openable)
         Divider()
+        moveMenuItems
+        menuActions
+    }
+
+    @ViewBuilder private var hoverMenuItems: some View {
+        moveMenuItems
+        menuActions
+    }
+
+    @ViewBuilder private var moveMenuItems: some View {
         Menu("移动到文件夹") {
             ForEach(model.allFolderNames, id: \.self) { name in
                 Button {
@@ -988,8 +1078,10 @@ private struct ProjectCard: View {
                 Button("移出文件夹（回到根目录）") { model.moveProject(path: entry.path, toFolder: nil) }
             }
         }
-        .disabled(!openable)
         Divider()
+    }
+
+    @ViewBuilder private var menuActions: some View {
         Button("重命名") { model.beginRename(entry.path) }.disabled(entry.state == .recording)
         Button("复制") { model.duplicate(entry.path) }.disabled(!openable)
         Button("在访达中显示") { model.reveal(entry.path) }

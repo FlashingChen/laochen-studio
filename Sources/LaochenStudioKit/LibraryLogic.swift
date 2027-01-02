@@ -157,3 +157,22 @@ enum EditorDeleteFlow {
         _ = try host.trash(path: path)
     }
 }
+
+/// Typed payload for dragging a library project onto a folder (or the root-folder back button).
+/// Base64 keeps arbitrary file paths (spaces, Chinese, newlines) unambiguous and lets drop targets
+/// ignore ordinary text dragged from elsewhere.
+enum ProjectDragPayload {
+    static let prefix = "laochen-project:v1:"
+
+    static func encode(path: String) -> String {
+        prefix + Data(path.utf8).base64EncodedString()
+    }
+
+    static func parse(_ raw: String) -> String? {
+        guard raw.hasPrefix(prefix) else { return nil }
+        let token = String(raw.dropFirst(prefix.count))
+        guard let data = Data(base64Encoded: token), !data.isEmpty,
+              let path = String(data: data, encoding: .utf8), !path.isEmpty else { return nil }
+        return path
+    }
+}

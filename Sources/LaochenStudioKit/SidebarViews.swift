@@ -1498,8 +1498,9 @@ struct StylePanel: View {
     var body: some View {
         let s = model.project.style
         PanelScroll {
-            ControlGroup {
-                FieldHeader(title: "壁纸", value: nil)
+            if !model.project.cameraOnly {
+                ControlGroup {
+                    FieldHeader(title: "壁纸", value: nil)
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
                     ForEach(wallpapers) { w in
                         let on = s.background.type == .image && s.background.path == Wallpapers.packagePath(for: URL(fileURLWithPath: w.path))
@@ -1532,11 +1533,12 @@ struct StylePanel: View {
                     }
                 }
             }
-            ControlGroup {
-                OpSlider(model: model, title: "阴影", valueText: String(format: "%.0f%%", s.shadow.opacity * 100), value: s.shadow.opacity * 100, range: 0...100, step: 5,
-                         label: "阴影强度", commitLabel: "样式") { EditorOps.style(shadow: ShadowPatch(opacity: $0 / 100)) }
-                OpSlider(model: model, title: "阴影柔度", valueText: String(format: "%.0f", s.shadow.radius), value: s.shadow.radius, range: 0...120, step: 5,
-                         label: "阴影柔度", commitLabel: "样式") { EditorOps.style(shadow: ShadowPatch(radius: $0)) }
+                ControlGroup {
+                    OpSlider(model: model, title: "阴影", valueText: String(format: "%.0f%%", s.shadow.opacity * 100), value: s.shadow.opacity * 100, range: 0...100, step: 5,
+                             label: "阴影强度", commitLabel: "样式") { EditorOps.style(shadow: ShadowPatch(opacity: $0 / 100)) }
+                    OpSlider(model: model, title: "阴影柔度", valueText: String(format: "%.0f", s.shadow.radius), value: s.shadow.radius, range: 0...120, step: 5,
+                             label: "阴影柔度", commitLabel: "样式") { EditorOps.style(shadow: ShadowPatch(radius: $0)) }
+                }
             }
             ControlGroup {
                 FieldHeader(title: "光标", value: nil)

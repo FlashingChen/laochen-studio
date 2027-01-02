@@ -123,4 +123,48 @@ final class StageLayoutTests: XCTestCase {
             XCTAssertEqual(s.padding ?? -1, 0.008, accuracy: 0.002, "\(e)")
         }
     }
+
+    func testCameraOnlyStageGeometryMatchesCenterCroppedRenderForMasksAndZoom() throws {
+        var p = Project.makeCameraOnly(name: "CO", size: [640, 360], fps: 30, duration: 10)
+        p.style.padding = 0.15
+        p.style.cornerRadius = 30
+        p.zoomSegments = [ZoomSegment(id: "z1", start: 2, end: 10, center: [0.4, 0.55], scale: 2)]
+        let composer = FrameComposer(project: p, cursor: nil)
+        for (size, source) in [(CGSize(width: 400, height: 300), CGSize(width: 640, height: 360)),
+                               (CGSize(width: 270, height: 480), CGSize(width: 640, height: 360))] {
+            let layout = StageLayout(size: size, project: p)
+            XCTAssertTrue(layout.isCameraOnly)
+            XCTAssertEqual(layout.cornerRadius, 0)
+            XCTAssertGreaterThanOrEqual(layout.cardRect.width, size.width - 1e-6)
+            XCTAssertGreaterThanOrEqual(layout.cardRect.height, size.height - 1e-6)
+            XCTAssertEqual(layout.cardRect.midX, size.width / 2, accuracy: 1e-6)
+            XCTAssertEqual(layout.cardRect.midY, size.height / 2, accuracy: 1e-6)
+
+            func stagePoint(_ d: FrameDescription, _ n: Vec2) -> CGPoint {
+                let local = Vec2((n.x - 0.5) * d.cardSize.x, (n.y - 0.5) * d.cardSize.y)
+                let c = d.localToCanvas.apply(local)!
+                return CGPoint(x: c.x * size.width / CGFloat(layout.canvas.width),
+                               y: c.y * size.height / CGFloat(layout.canvas.height))
+            }
+            let flat = try composer.compose(timelineTime: 0.5, canvas: layout.canvas, sourceSize: source, shutter: 0)
+            // A source-normalized mask rectangle maps to the exact same stage rectangle through the renderer.
+            for n in [Vec2(0.125, 0.2), Vec2(0.875, 0.8), Vec2(0.5, 0.5)] {
+                let drawn = stagePoint(flat, n)
+                let overlay = layout.stagePoint(n)
+                XCTAssertEqual(drawn.x, overlay.x, accuracy: 0.01)
+                XCTAssertEqual(drawn.y, overlay.y, accuracy: 0.01)
+            }
+            // The zoom framing box also coincides with the settled rendered view on all four canvas edges.
+            let z = p.zoomSegments[0]
+            let r = ZoomFraming.visibleRect(center: StageLayout.center(z), scale: z.scale, canvas: layout.canvas, cardSize: layout.cardSize)
+            let box = layout.framingRect(z)
+            let zoomed = try composer.compose(timelineTime: 4, canvas: layout.canvas, sourceSize: source, shutter: 0)
+            let a = stagePoint(zoomed, Vec2(r.minX, r.minY))
+            let b = stagePoint(zoomed, Vec2(r.maxX, r.maxY))
+            XCTAssertEqual(a.x, 0, accuracy: 1); XCTAssertEqual(a.y, 0, accuracy: 1)
+            XCTAssertEqual(b.x, size.width, accuracy: 1); XCTAssertEqual(b.y, size.height, accuracy: 1)
+            XCTAssertEqual(box.minX, layout.stagePoint(Vec2(r.minX, r.minY)).x, accuracy: 1e-6)
+            XCTAssertEqual(box.maxY, layout.stagePoint(Vec2(r.maxX, r.maxY)).y, accuracy: 1e-6)
+        }
+    }
 }

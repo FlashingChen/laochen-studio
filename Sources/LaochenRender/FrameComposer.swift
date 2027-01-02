@@ -234,7 +234,9 @@ public struct FrameComposer: Sendable {
         let style = project.style
         let unit = canvas.styleUnit
         let sourceAspect = sourceSize.height > 0 ? Double(sourceSize.width / sourceSize.height) : 16.0 / 9.0
-        let cardSize = CardLayout.cardSize(canvas: canvas, padding: style.effectivePadding(aspect: canvas.aspectKey), sourceAspect: sourceAspect)
+        let fillsCanvas = project.cameraOnly
+        let padding = fillsCanvas ? 0 : style.effectivePadding(aspect: canvas.aspectKey)
+        let cardSize = CardLayout.cardSize(canvas: canvas, padding: padding, sourceAspect: sourceAspect, fillsCanvas: fillsCanvas)
         let main = try pose(at: t, canvas: canvas, cardSize: cardSize)
 
         // Motion blur: measure how far the card corners and the cursor travel during the shutter, and take one
@@ -306,8 +308,9 @@ public struct FrameComposer: Sendable {
 
         return FrameDescription(
             timelineTime: t, sourceTime: main.source, speed: main.speed, canvas: canvas, background: style.background,
-            cardSize: cardSize, cornerRadius: style.cornerRadius * unit, shadowRadius: style.shadow.radius * unit,
-            shadowOpacity: style.shadow.opacity, shadowOffsetY: style.shadow.offsetY * unit,
+            cardSize: cardSize, cornerRadius: fillsCanvas ? 0 : style.cornerRadius * unit,
+            shadowRadius: fillsCanvas ? 0 : style.shadow.radius * unit,
+            shadowOpacity: fillsCanvas ? 0 : style.shadow.opacity, shadowOffsetY: fillsCanvas ? 0 : style.shadow.offsetY * unit,
             zoom: main.zoom, tilt: main.tilt, camera: main.camera, localToCanvas: main.h, canvasToLocal: main.hInv,
             cursor: main.cursor, clicks: clicks, cursorPosition: main.cursorPos,
             cardSamples: cardSamples, cursorSamples: cursorSamples, cardOpacity: cardOpacity, webcam: webcam,

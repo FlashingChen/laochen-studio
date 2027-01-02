@@ -173,10 +173,15 @@ extension AppModel {
     func trash(path: String) throws -> String {
         let key = try packageKey(path)
         try ensureMovable(key, action: "trash")
-        if sessions[key] != nil { _ = try close(path: key) }
+        let wasOpen = sessions[key] != nil
+        if wasOpen { _ = try close(path: key) }
         let trashedURL: URL
         do { trashedURL = try trasher(URL(fileURLWithPath: key)) }
-        catch { throw LaochenError(.ioError, "Could not move \(URL(fileURLWithPath: key).lastPathComponent) to the Trash: \(error.localizedDescription)") }
+        catch {
+            // A failed move to the Trash leaves the package on disk: restore the open session cleanly.
+            if wasOpen { _ = try? open(path: key) }
+            throw LaochenError(.ioError, "Could not move \(URL(fileURLWithPath: key).lastPathComponent) to the Trash: \(error.localizedDescription)")
+        }
         updateRecents { $0.remove(key) }
         libraryChanged()
         return trashedURL.path

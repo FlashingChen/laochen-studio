@@ -367,6 +367,7 @@ final class RecordModel {
         p.camera = camera
         p.cameraDevice = cameraID
         p.fromGUI = true
+        p.group = host.recording.defaultGUIGroup
         return p
     }
 

@@ -14,7 +14,7 @@
 [![macOS 15+](https://img.shields.io/badge/macOS-15%2B-000000?style=flat-square&logo=apple&logoColor=white)](#quick-start)
 [![Swift 6](https://img.shields.io/badge/Swift-6-F05138?style=flat-square&logo=swift&logoColor=white)](#quick-start)
 [![Metal](https://img.shields.io/badge/Renderer-Metal-5E5CE6?style=flat-square)](#architecture)
-[![v0.7.3](https://img.shields.io/badge/v0.7.3-9.8%20MB%20DMG-34C759?style=flat-square)](#quick-start)
+[![v0.7.4](https://img.shields.io/badge/v0.7.4-9.87%20MB%20DMG-34C759?style=flat-square)](#quick-start)
 [![MIT License](https://img.shields.io/badge/License-MIT-007AFF?style=flat-square)](LICENSE)
 
 <br />
@@ -31,17 +31,19 @@
 
 **Apple Notarized.** Download and double-click to open. Gatekeeper does not block this build.
 
-Apple Silicon · macOS 15+ · **v0.7.3** (**9.8 MB DMG** / **8.9 MB ZIP** — under 10 MB)
+Apple Silicon · macOS 15+ · **v0.7.4** (**9.87 MB DMG** / **9.02 MB ZIP** — under 10 MB)
 
 - **Homebrew** (installs the app and `laochen` CLI):
   ```sh
   brew install --cask flashingchen/tap/laochen-studio
   ```
-- **Direct DMG download:** [LaochenStudio-v0.7.3-macos-arm64.dmg](https://github.com/FlashingChen/laochen-studio/releases/download/v0.7.3/LaochenStudio-v0.7.3-macos-arm64.dmg) (9.8 MB). [ZIP](https://github.com/FlashingChen/laochen-studio/releases/download/v0.7.3/LaochenStudio-v0.7.3-macos-arm64.zip) (8.9 MB). Apple notarized Developer ID, so the first open does not need a quarantine bypass.
+- **Direct DMG download:** [LaochenStudio-v0.7.4-macos-arm64.dmg](https://github.com/FlashingChen/laochen-studio/releases/download/v0.7.4/LaochenStudio-v0.7.4-macos-arm64.dmg) (9.87 MB). [ZIP](https://github.com/FlashingChen/laochen-studio/releases/download/v0.7.4/LaochenStudio-v0.7.4-macos-arm64.zip) (9.02 MB). Apple notarized Developer ID, so the first open does not need a quarantine bypass.
 - **Agent Skill** (for Claude Code, Codex, Cursor, Antigravity, and more):
   ```sh
   npx skills add FlashingChen/laochen-studio
   ```
+
+**In v0.7.4:** Camera Only recordings fill the frame with a clean aspect-fill center crop, the editor toolbar trashes a bad take in one click, and the library uses tidy 16:9 stacked-collage folders.
 
 ---
 
@@ -62,8 +64,8 @@ Stack multiple masks over API keys, emails, billing dashboards, or DMs in the sa
 ### 5. Four Full-Edit Effect Tracks, Open `.laochen` Packages
 Camera, Zoom, Mask, and 3D Tilt tracks all support `S` / `⌘B` split, `Q` / `W` ripple trim, `⌘C` / `⌘V` copy-paste, `⌘D` duplicate, and right-click menus—and a single Camera or Zoom segment stays continuous across main-track cuts. Every edit lives in a plain, inspectable `.laochen` folder (`project.json` + raw media) driven by the native `laochen` CLI and Agent Skill — from approved `laochen act` demo runs to one-command window grid snapshots (`laochen record snapshot --window <id/title> --grid`).
 
-### 6. 9.8 MB Native Swift/Metal, MIT Free Forever — Zero Paywalls
-MIT open source with no subscriptions, watermarks, or export paywalls. At **9.8 MB DMG** (8.9 MB ZIP), the native Swift/Metal app has no Electron or ffmpeg bloat. Export `16:9`, `4:3`, `3:4`, `9:16`, `1:1`, and `source` up to 4K MP4 or native Metal GIF. *(For fairness: Screen Studio now ships a local MCP server too — our difference is MIT free open source, a tiny native footprint, and an open project format.)*
+### 6. 9.87 MB Native Swift/Metal, MIT Free Forever — Zero Paywalls
+MIT open source with no subscriptions, watermarks, or export paywalls. At **9.87 MB DMG** (9.02 MB ZIP), the native Swift/Metal app has no Electron or ffmpeg bloat. Export `16:9`, `4:3`, `3:4`, `9:16`, `1:1`, and `source` up to 4K MP4 or native Metal GIF. *(For fairness: Screen Studio now ships a local MCP server too — our difference is MIT free open source, a tiny native footprint, and an open project format.)*
 
 ### 7. UI Changed? Click Allow and Let Your AI Re-Record the Demo
 When a UI update would otherwise force ten retakes, your AI can drive and record a clean software demo on its own. A non-captured top-right approval prompt shows the estimated duration and waits for your click to allow; press `Esc` anytime to stop immediately.
@@ -200,7 +202,7 @@ brew install --cask flashingchen/tap/laochen-studio
 npx skills add FlashingChen/laochen-studio
 ```
 
-**Prebuilt Release (`v0.7.3`):** **Apple Notarized.** The Apple Silicon DMG is **9.8 MB** and the ZIP is **8.9 MB** (both under 10 MB). Download the [DMG](https://github.com/FlashingChen/laochen-studio/releases/download/v0.7.3/LaochenStudio-v0.7.3-macos-arm64.dmg) or the [ZIP](https://github.com/FlashingChen/laochen-studio/releases/download/v0.7.3/LaochenStudio-v0.7.3-macos-arm64.zip) and double-click to open. Gatekeeper accepts this Developer ID build.
+**Prebuilt Release (`v0.7.4`):** **Apple Notarized.** The Apple Silicon DMG is **9.87 MB** and the ZIP is **9.02 MB** (both under 10 MB). Download the [DMG](https://github.com/FlashingChen/laochen-studio/releases/download/v0.7.4/LaochenStudio-v0.7.4-macos-arm64.dmg) or the [ZIP](https://github.com/FlashingChen/laochen-studio/releases/download/v0.7.4/LaochenStudio-v0.7.4-macos-arm64.zip) and double-click to open. Gatekeeper accepts this Developer ID build.
 
 **Install the `laochen` CLI (recommended):** Launch `LaochenStudio.app` and choose **`Laochen Studio → 安装命令行工具 (laochen)…`** from the menu bar to link the CLI automatically. Manual fallback:
 
